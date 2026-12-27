@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- clay-and-crown.svg on the grid of a Mac's icons: a tile of 824 in a square of 1024. -->
+  <g transform="translate(72.533 72.533) scale(6.8667)">
+    <rect x="4" y="4" width="120" height="120" rx="27" fill="#3a231a"/>
+    <rect x="6" y="6" width="116" height="116" rx="25" fill="none" stroke="#b85c35" stroke-width="4"/>
+    <path d="M26 104h76v-6H26z" fill="#8f8778"/>
+    <path d="M34 74h60v24H34z" fill="#c9a982"/>
+    <path d="M56 98V82a8 8 0 0 1 16 0v16z" fill="#3a231a"/>
+    <path d="M18 78C30 70 48 56 58 44h12c10 12 28 26 40 34-14 5-78 5-92 0z" fill="#d9b566"/>
+    <path d="M64 44h6c10 12 28 26 40 34-7 2.500-26 3.800-46 3.800z" fill="#b8924a"/>
+    <path d="M44 40 40 18l13 9 11-14 11 14 13-9-4 22z" fill="#f0c04a"/>
+    <path d="M64 13l11 14 13-9-4 22H64z" fill="#cf9a2e"/>
+    <circle cx="64" cy="33" r="3.500" fill="#b8402a"/>
+    <path d="M22 110l6 6 6-6 6 6 6-6 6 6 6-6 6 6 6-6 6 6 6-6 6 6 6-6 6 6 6-6" fill="none" stroke="#b85c35" stroke-width="2.500"/>
+  </g>
+</svg>

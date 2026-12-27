@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>Clay &amp; Crown</string>
+    <key>CFBundleDisplayName</key>
+    <string>Clay &amp; Crown</string>
+    <key>CFBundleIdentifier</key>
+    <string>io.github.adamgomulka.clay-and-crown</string>
+    <key>CFBundleExecutable</key>
+    <string>Clay &amp; Crown</string>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleShortVersionString</key>
+    <string>VERSION</string>
+    <key>CFBundleVersion</key>
+    <string>VERSION</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>MINIMUM</string>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.strategy-games</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <!-- Others at the table wait for this machine even while its window is covered. -->
+    <key>LSAppNapIsDisabled</key>
+    <true/>
+    <!-- Asked once, when a match is hosted or looked for. -->
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Play Together finds and joins matches on your own network.</string>
+</dict>
+</plist>
