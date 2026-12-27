@@ -5,7 +5,7 @@ use crate::audio::{Audio, Sfx};
 use crate::render::gpu::Gpu;
 use crate::render::models::Id as M;
 use crate::render::world::*;
-use cc_sim::units::{Pose, Unit};
+use cc_sim::units::{Order, Pose, Unit};
 use cc_sim::*;
 use glam::{Vec3, vec3};
 use rayon::prelude::*;
@@ -370,6 +370,12 @@ impl Scene {
         }
         if u.carry > 0 && u.kind == UnitKind::Settler {
             self.moving.push(Inst { mesh: r.mesh(M::Load(u.carry_res as u8)), flags: owner, phase: 0.0, ..inst });
+        }
+        // A shimmer over a patient while someone is seeing to him.
+        if let Order::Tend { who, .. } = u.order && u.pose == Pose::Pick && self.rng.unit() < dt * 6.0 && let Some(t) = w.units.get(who) {
+            let (x, z) = t.pos.to_f32();
+            let now = self.clock;
+            self.puff(vec3(x, ground(&w.map, x, z) + 0.35, z), 1, [0.75, 1.5, 0.55, 0.75], 0.030, 0.16, 1.0, 0.55, 0.0, now);
         }
         // Hooves raise dust.
         if mounted && u.pose == Pose::Walk && self.rng.unit() < dt * 5.0 && y > WATER {

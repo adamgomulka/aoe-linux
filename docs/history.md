@@ -88,7 +88,7 @@ The eight are the societies Cline calls the "G8" of their time [C2, preface].
 | Cypriots | Copper, trade, metalwork | Some thirty thousand pounds of copper in one shipment to Egypt [C1, ch. 2]; early lead in ironworking [C2, ch. 3] |
 | Canaanites | Timber, trade; Maryannu | Cedar fetched from Lebanon [C1, ch. 1]; the merchants of Ugarit [C1, ch. 3 and 4], who sold purple cloth and made swords for the pharaoh [A]. A king's charter made a man a *maryannu*, just below the nobility. They are known from Mittanni and lands once under it, Ugarit among them. Many fought from chariots, but not all [BE, p. 180]. The viceroy at Carchemish accused Ugarit of keeping the best of them for itself [O, p. 22] |
 | Assyrians | Armour, plunder; Sapper | Took what they needed by conquest and tribute [C2, ch. 6; PO]. Tunnels at sieges are known from the Mari age and from the Hittites, one of whose commanders wrote that he could not take a city by battering, undermining or a ramp [BE, p. 402]. Tiglath-Pileser I (about 1100 BC) had mountain roads cut with bronze picks or axes [B, ch. 41; OL, pp. 171, 175], and took a city behind a triple wall of burnt brick, though how is not said [OL, p. 179]. That Assyrians dug under walls in this period is an inference |
-| Babylonians | Fields, learning, clay | River farming and scribes. Ruled by the Kassites in this period [C1, ch. 1] |
+| Babylonians | Fields, learning; Physician | River farming and scribes. Ruled by the Kassites in this period [C1, ch. 1]. Kings asked each other for physicians, from the Mari age on [C1, ch. 1 and 2]. Muwatalli of Hatti had one from Babylon, who married there and never went home [B, ch. 34]. That any marched with an army is an inference |
 
 Simplified: each strength stands for one thing a people was known for. None was alone in it.
 
@@ -344,6 +344,9 @@ of them: the land is drawn from descriptions and is far smaller than the real on
 minutes, and a man in the game stands for a hundred or more. Nobody knows what was said. The
 words are written for the game, though many follow a letter or an inscription.
 
+The tables use one more grade. **Invented** marks what no source says, added so that the story
+can be played.
+
 A king is one unit, and losing him loses the story. Kings of the time did lead in person, or said
 that they had.
 
@@ -419,7 +422,8 @@ The date is Cline's in 2014 [C1, ch. 2]. Many others prefer 1457 BC.
 - What the Eqwesh, Lukka and Teresh wore, and whether the Shekelesh wore horns.
 - Whether the raiders' ships had oars, and where their crews came from.
 - The six lands are types of country, not real places.
-- Dress and arms of Kassite Babylonia and Middle Assyria, which are thinly recorded.
+- Dress and arms of Kassite Babylonia and Middle Assyria, which are thinly recorded. The
+  Physician's fringed robe is a guess.
 - Siege tunnels: a text for Assyria itself in this period. The Hittites have one.
 - What Aramaeans, Sutians, Mushki and Kaska wore and carried, chariots aside.
 - What the third man in a Hittite chariot did.

@@ -352,7 +352,8 @@ impl Game {
             cx.text(Font::Bold, 18.0, tx + 232.0, y + 29.0, BONE, &format!("{} / {}", u.hp.max(0), u.max_hp));
             if u.owner != GAIA {
                 let (a, r) = (self.w.unit_armor(u.owner, u.kind), self.w.unit_range(u.owner, u.kind));
-                let mut s = format!("Attack {}     Armour {} blade, {} pierce", self.w.unit_attack(u.owner, u.kind), a[0].max(0), a[1]);
+                let does = if u.kind.heals() { format!("Mends {} a second", units::MEND * TPS as i32 / d.reload as i32) } else { format!("Attack {}", self.w.unit_attack(u.owner, u.kind)) };
+                let mut s = format!("{does}     Armour {} blade, {} pierce", a[0].max(0), a[1]);
                 if d.shot.is_some() {
                     s += &format!("     Reach {:.1}", r as f32 / ONE as f32);
                 }

@@ -79,7 +79,7 @@ impl Civ {
             Civ::Cyprus => ["Settlers mine copper 25% faster", "Merchants take a smaller cut", "Crafts at the Bronze Workshop cost 25% less"],
             Civ::Canaan => ["Settlers cut timber 20% faster", "Merchants take a smaller cut", "Fields the Maryannu, an archer in a light chariot"],
             Civ::Assyria => ["Infantry have +1 armour", "Destroyed buildings yield plunder", "Fields the Sapper, who undermines walls"],
-            Civ::Babylon => ["Fields hold 40% more food", "Crafts are learned 30% faster", "Settlers dig clay 25% faster"],
+            Civ::Babylon => ["Fields hold 40% more food", "Crafts are learned 30% faster", "Sends the Physician, who mends the wounded"],
         }
     }
     /// Far from the sea: raided overland, by tribes driven on by drought.
@@ -158,6 +158,7 @@ pub enum UnitKind {
     HornedRaider,
     HornedShip,
     King,
+    Physician,
 }
 
 pub struct UnitDef {
@@ -206,13 +207,13 @@ const SHIP: UnitDef = UnitDef {
 pub const RADIUS_MAX: i32 = 640;
 
 impl UnitKind {
-    pub const ALL: [UnitKind; 29] = [
+    pub const ALL: [UnitKind; 30] = [
         UnitKind::Settler, UnitKind::Levy, UnitKind::Spearman, UnitKind::Swordsman, UnitKind::RoyalGuard,
         UnitKind::Slinger, UnitKind::Archer, UnitKind::Outrunner, UnitKind::Chariot, UnitKind::Ram,
         UnitKind::SiegeTower, UnitKind::NubianBowman, UnitKind::PanoplyBearer, UnitKind::Sapper, UnitKind::Maryannu,
         UnitKind::Gazelle, UnitKind::FishingBoat, UnitKind::Merchantman, UnitKind::Galley, UnitKind::BoardingShip, UnitKind::HeavyChariot,
         UnitKind::SeaRaider, UnitKind::RaiderShip, UnitKind::LandRaider, UnitKind::ChariotWarrior, UnitKind::GreatShield,
-        UnitKind::HornedRaider, UnitKind::HornedShip, UnitKind::King,
+        UnitKind::HornedRaider, UnitKind::HornedShip, UnitKind::King, UnitKind::Physician,
     ];
     pub fn def(self) -> &'static UnitDef {
         &UNITS[self as usize]
@@ -258,6 +259,10 @@ impl UnitKind {
             _ => false,
         }
     }
+    /// Mends the wounded instead of making more of them.
+    pub fn heals(self) -> bool {
+        self == UnitKind::Physician
+    }
     /// Can be sent to uncover the map by itself.
     pub fn explores(self) -> bool {
         matches!(self, UnitKind::Outrunner | UnitKind::Galley)
@@ -273,7 +278,7 @@ const RAIDERS_SHIP: UnitDef = UnitDef {
     cost: [0, 100, 0, 0], era: Era::Great, ..SHIP
 };
 
-static UNITS: [UnitDef; 29] = [
+static UNITS: [UnitDef; 30] = [
     UnitDef { name: "Settler", desc: "Gathers, builds and repairs. The root of everything.", class: Class::Worker, hp: 32,
         speed: spd(115), sight: 6, atk: 3, reload: 32, bonus: &[(Class::Beast, 5)], radius: 260, cost: [50, 0, 0, 0],
         train: 380, from: BuildingKind::Palace, ..BASE },
@@ -347,6 +352,9 @@ static UNITS: [UnitDef; 29] = [
     UnitDef { name: "King", desc: "The king himself in his chariot, with the best team in the land. If he falls, all is lost.", class: Class::Rider, hp: 420,
         atk: 15, dmg: Dmg::Pierce, range: ONE * 9 / 2, reload: 24, shot: Some(ShotKind::Arrow), armor: [4, 6], speed: spd(195), sight: 10,
         radius: 400, bonus: &[(Class::Archer, 5)], cost: [0; 4], era: Era::Great, from: BuildingKind::Palace, ..BASE },
+    UnitDef { name: "Physician", desc: "Babylonian healer, of the kind that kings asked each other for. Mends the wounded, one at a time, and does not fight.", hp: 45,
+        atk: 0, speed: spd(110), sight: 8, reload: 20, armor: [0, 1], radius: 270, cost: [70, 0, 30, 0], train: 480, era: Era::Late,
+        civ: Some(Civ::Babylon), ..BASE },
 ];
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]

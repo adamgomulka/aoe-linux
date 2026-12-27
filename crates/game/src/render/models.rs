@@ -856,6 +856,32 @@ fn unit(k: UnitKind) -> Model {
                 m.spike(h + vec3(0.0, -0.02, 0.40), h + vec3(0.0, 0.14, 0.40), 0.034, 0.018, PALE);
             });
         }
+        Physician => {
+            // How such a man dressed is not recorded; a long fringed robe and a beard are a guess
+            // from Babylonian figures in general. Bandages in the bag, salve in the jar.
+            const ROBE: Paint = p(0xd8c69c);
+            let l = Look { tunic: ROBE, trim: TEAMC, legs: SKIN, skin: SKIN };
+            body(m0, &l, 0.0, false);
+            m0.part(part::BODY).taper(vec3(0.0, 0.05, 0.0), (0.162, 0.126), (0.118, 0.090), 0.36, ROBE);
+            for (y, c) in [(0.05, TEAMC), (0.16, LINEN), (0.26, TEAMC)] {
+                let k = (y - 0.05) / 0.36;
+                m0.taper(vec3(0.0, y, 0.0), (0.167 - 0.044 * k, 0.131 - 0.036 * k), (0.162 - 0.044 * k, 0.126 - 0.036 * k), 0.032, c);
+            }
+            m0.spike(vec3(-0.15, 0.64, 0.075), vec3(0.12, 0.42, 0.095), 0.046, 0.040, TEAMC);
+            // Satchel on a strap.
+            m0.spike(vec3(0.12, 0.66, 0.06), vec3(-0.16, 0.42, 0.06), 0.012, 0.012, LEATHER);
+            m0.cube(vec3(-0.19, 0.27, 0.0), 0.075, 0.16, 0.19, LEATHER).cube(vec3(-0.19, 0.38, 0.0), 0.085, 0.055, 0.20, DARKWOOD);
+            for z in [-0.045f32, 0.035] {
+                m0.with(Mat4::from_translation(vec3(-0.19, 0.44, z)) * Mat4::from_rotation_z(FRAC_PI_2), |m| { m.lathe(vec3(0.0, -0.03, 0.0), &[(0.030, 0.0), (0.030, 0.06)], 8, LINEN); });
+            }
+            head(m0, SKIN, 0.0, None);
+            m0.part(part::HEAD).taper(vec3(0.0, 0.585, 0.078), (0.040, 0.016), (0.074, 0.040), 0.185, HAIR);
+            arm(m0, false, &l, 0.0, |_, _| {});
+            arm(m0, true, &l, 0.0, |m, h| {
+                m.lathe(h + vec3(0.0, -0.055, 0.05), &[(0.028, 0.0), (0.058, 0.045), (0.050, 0.095), (0.026, 0.115), (0.036, 0.135)], 9, p(0xb5673d));
+                m.lathe(h + vec3(0.0, 0.080, 0.05), &[(0.038, 0.0), (0.020, 0.018)], 8, LINEN);
+            });
+        }
         Outrunner => {
             // After Egyptian pictures of mounted scouts: a cloth for a saddle, a quiver, a mace.
             horse(m0, p(0x9b6b42), p(0x3a271a), false);

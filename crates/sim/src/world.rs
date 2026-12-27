@@ -508,7 +508,7 @@ impl World {
             Res::Food if from == Some(NodeKind::Fish) => pct += 15 * (pl.civ == Civ::Egypt) as i32 + 25 * (pl.civ == Civ::Crete) as i32 + 25 * pl.has(Tech::DragNets) as i32,
             Res::Food => pct += 15 * (pl.civ == Civ::Egypt) as i32 + 15 * pl.has(Tech::Irrigation) as i32,
             Res::Timber => pct += 20 * (pl.civ == Civ::Canaan) as i32 + 20 * pl.has(Tech::SharpAxes) as i32,
-            Res::Clay => pct += 25 * (pl.civ == Civ::Babylon) as i32 + 20 * pl.has(Tech::KilnWorks) as i32,
+            Res::Clay => pct += 20 * pl.has(Tech::KilnWorks) as i32,
             Res::Metal => pct += 25 * (pl.civ == Civ::Cyprus) as i32 + 20 * pl.has(Tech::DeepShafts) as i32,
         }
         // Fish do not mind a drought.

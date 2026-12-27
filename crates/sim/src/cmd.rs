@@ -34,6 +34,8 @@ pub enum Cmd {
     DeleteUnit { unit: Id },
     DeleteBuilding { building: Id },
     Resign,
+    /// Physicians see to someone; the rest walk there.
+    Tend { units: Vec<Id>, who: Id, queue: bool },
 }
 
 /// Tiles of a straight wall between two points, connected orthogonally.
@@ -73,8 +75,22 @@ impl World {
                 if self.target_owner(target).is_none_or(|o| self.friends(o, p)) || !self.target_seen(p, target) {
                     return;
                 }
+                let at = match target {
+                    Target::Unit(t) => self.units.get(t).map(|t| t.pos),
+                    Target::Building(b) => self.bldgs.get(b).map(|b| b.rect().center()),
+                };
                 for id in self.own_units(p, &units) {
-                    self.give(id, Order::Attack { target, home: None }, queue);
+                    // Those who cannot fight come along.
+                    let armed = self.units.get(id).is_some_and(|u| u.kind.def().atk > 0);
+                    self.give(id, match at { Some(to) if !armed => Order::AttackMove { to }, _ => Order::Attack { target, home: None } }, queue);
+                }
+            }
+            Cmd::Tend { units, who, queue } => {
+                let Some(t) = self.units.get(who).filter(|t| self.friends(t.owner, p)) else { return };
+                let to = t.pos;
+                for id in self.own_units(p, &units) {
+                    let heals = id != who && self.units.get(id).is_some_and(|u| u.kind.heals());
+                    self.give(id, if heals { Order::Tend { who, home: None } } else { Order::Move { to } }, queue);
                 }
             }
             Cmd::Gather { units, node, queue } => {

@@ -302,18 +302,19 @@ impl Ai {
         if v.army.len() as i32 >= cap {
             return;
         }
+        let healers = v.army.iter().filter(|i| w.units.get(**i).is_some_and(|u| u.kind.heals())).count();
         for b in w.bldgs.iter().filter(|b| b.owner == me && b.done && b.queue.len() < 2) {
             if matches!(b.kind, BuildingKind::Palace | BuildingKind::Harbour) {
                 continue;
             }
-            let mut picks: Vec<UnitKind> = b.kind.trains().filter(|k| w.can_train(me, *k).is_ok() && *k != UnitKind::Outrunner).collect();
+            let mut picks: Vec<UnitKind> = b.kind.trains().filter(|k| w.can_train(me, *k).is_ok() && *k != UnitKind::Outrunner && (!k.heals() || healers * 9 < v.army.len())).collect();
             if picks.is_empty() {
                 continue;
             }
             // Favour later units; vary with the clock so the mix stays broad.
             picks.sort_by_key(|k| (k.def().era, k.def().cost.iter().sum::<i32>()));
             let span = picks.len().min(3);
-            let k = picks[picks.len() - 1 - (w.tick as usize / 97 + b.id.idx()) % span];
+            let k = picks.iter().copied().find(|k| k.heals()).unwrap_or(picks[picks.len() - 1 - (w.tick as usize / 97 + b.id.idx()) % span]);
             if k.def().class == Class::Siege && v.army.iter().filter(|i| w.units.get(**i).is_some_and(|u| u.kind.def().class == Class::Siege)).count() >= 5 {
                 continue;
             }

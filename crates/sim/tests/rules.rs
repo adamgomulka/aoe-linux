@@ -360,6 +360,51 @@ fn each_people_has_its_strengths() {
 }
 
 #[test]
+fn physicians_mend_the_wounded_and_never_fight() {
+    let mut c = cfg(3, [None, None]);
+    c.map = MapKind::OpenSteppe;
+    let mut w = World::new(c);
+    let n = w.map.n / 2;
+    let (x, y) = w.map.nearest_free(n, n, None, 20).unwrap();
+    let put = |w: &mut World, p: u8, k: UnitKind, dx: i32| {
+        let (x, y) = w.map.nearest_free(x + dx, y, None, 6).unwrap();
+        w.spawn(p, k, V2::tile(x, y))
+    };
+    let hp = |w: &World, i: Id| w.units.get(i).map_or(0, |u| u.hp);
+    let who = put(&mut w, 0, UnitKind::Physician, 0);
+    let hurt: Vec<Id> = [3, 5].map(|d| put(&mut w, 0, UnitKind::Swordsman, d)).to_vec();
+    let ram = put(&mut w, 0, UnitKind::Ram, -3);
+    let full = hp(&w, hurt[0]);
+    for i in hurt.iter().chain([&ram]) {
+        w.units.get_mut(*i).unwrap().hp = 10;
+    }
+    let home = w.units.get(who).unwrap().pos;
+    run(&mut w, 60 * TPS);
+    assert_eq!([hp(&w, hurt[0]), hp(&w, hurt[1]), hp(&w, ram)], [full, full, 10], "he sees to people, one after the other, and leaves timber alone");
+    let u = w.units.get(who).unwrap();
+    assert!(u.idle() && u.pos.dist(home) < 3 * ONE, "and goes back to his place");
+    // Sent along with an army he stops for whoever falls behind, then follows.
+    let to = V2::tile(x + 14, y);
+    w.units.get_mut(hurt[0]).unwrap().hp = 40;
+    w.step(&[(0, Cmd::Move { units: vec![who], to, attack: true, queue: false })]);
+    run(&mut w, 40 * TPS);
+    assert_eq!(hp(&w, hurt[0]), full);
+    assert!(w.units.get(who).unwrap().pos.dist(to) < 2 * ONE);
+    // Told to attack, he only walks there; an enemy beside him comes to no harm.
+    let foe = put(&mut w, 1, UnitKind::Settler, 16);
+    run(&mut w, 1);
+    w.step(&[(0, Cmd::Attack { units: vec![who], target: Target::Unit(foe), queue: false })]);
+    run(&mut w, 10 * TPS);
+    assert_eq!(hp(&w, foe), UnitKind::Settler.def().hp);
+    // Asked for by name.
+    w.units.get_mut(hurt[1]).unwrap().hp = 20;
+    w.step(&[(0, Cmd::Tend { units: vec![who], who: hurt[1], queue: false })]);
+    assert!(matches!(w.units.get(who).unwrap().order, units::Order::Tend { .. }));
+    run(&mut w, 60 * TPS);
+    assert_eq!(hp(&w, hurt[1]), full);
+}
+
+#[test]
 fn assyrians_carry_off_plunder() {
     for (civ, gain) in [(Civ::Assyria, true), (Civ::Egypt, false)] {
         let mut c = cfg(3, [None, None]);

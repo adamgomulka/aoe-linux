@@ -875,6 +875,19 @@ impl Game {
                     return;
                 }
             }
+            // Physicians see to a wounded friend; whoever is with them comes along.
+            Hit::Unit(who) if self.w.units.get(who).is_some_and(|u| self.w.can_tend(self.me, u)) && self.healers().iter().any(|i| *i != who) => {
+                let healers = self.healers();
+                let rest: Vec<Id> = units.into_iter().filter(|i| !healers.contains(i)).collect();
+                let to = self.w.units.get(who).unwrap().pos;
+                self.cmds.push(Cmd::Tend { units: healers, who, queue });
+                if !rest.is_empty() {
+                    self.cmds.push(Cmd::Move { units: rest, to: at, attack: false, queue });
+                }
+                self.mark(to, GOOD);
+                cx.au.play(Sfx::Order);
+                return;
+            }
             // A laden ship sent onto dry land puts its people ashore there.
             Hit::Ground if !self.w.map.wet(at.tx(), at.ty()) && !self.laden().is_empty() => {
                 let laden = self.laden();
@@ -903,6 +916,10 @@ impl Game {
         self.cmds.push(cmd);
         self.mark(to, color);
         cx.au.play(if arms { Sfx::OrderArms } else { Sfx::Order });
+    }
+    /// Selected physicians.
+    fn healers(&self) -> Vec<Id> {
+        self.mine().into_iter().filter(|i| self.w.units.get(*i).unwrap().kind.heals()).collect()
     }
     /// Selected ships with someone aboard.
     fn laden(&self) -> Vec<Id> {
@@ -1235,6 +1252,7 @@ impl Game {
             Order::Explore => "Exploring".into(),
             Order::Board { .. } => "Going aboard".into(),
             Order::Land { .. } => "Putting people ashore".into(),
+            Order::Tend { .. } => "Tending the wounded".into(),
         }
     }
 }

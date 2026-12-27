@@ -90,7 +90,7 @@ fn emblem(c: Civ) -> M {
         Civ::Cyprus => M::Prop(Prop::Metal),
         Civ::Canaan => M::Unit(UnitKind::Maryannu),
         Civ::Assyria => M::Unit(UnitKind::Sapper),
-        Civ::Babylon => M::Building(BuildingKind::Monument, true),
+        Civ::Babylon => M::Unit(UnitKind::Physician),
     }
 }
 

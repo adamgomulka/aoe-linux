@@ -78,9 +78,12 @@ not charge with the rest. Hold Ctrl as you drag to take him along.
 | **Cypriots** | Copper, trade, metal crafts | | Flourish |
 | **Canaanites** | Timber and trade | Maryannu, a chartered bowman in the lightest chariot | Flourish |
 | **Assyrians** | Armour and plunder | Sapper, who undermines walls | Hold firm |
-| **Babylonians** | Fields, clay, faster learning | | Hold firm |
+| **Babylonians** | Fields, faster learning | Physician, who mends the wounded | Hold firm |
 
 Egypt's Royal Guard are Sherden in horned helmets, sea raiders taken into the king's service.
+
+A Physician looks after wounded people and animals nearby without being told. Send him with an
+army by attack-move and he stops for whoever is hurt, or right-click someone to have them seen to.
 
 In place of the War Chariot, Mycenaeans and Minoans have the Chariot Warrior, who rides to the
 fight and steps down to strike.

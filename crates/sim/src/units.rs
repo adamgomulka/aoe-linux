@@ -33,6 +33,8 @@ pub enum Order {
     Board { ship: Id },
     /// Sail to `at`, then set everyone down and send them to `to`.
     Land { at: V2, to: V2 },
+    /// Mend someone. `home` as for `Attack`.
+    Tend { who: Id, home: Option<V2> },
 }
 
 /// What a unit is visibly doing, for the renderer.
@@ -91,6 +93,8 @@ pub struct Unit {
 }
 
 pub const REACH: i32 = ONE * 95 / 100;
+/// Health a physician gives back each time his hands are free.
+pub const MEND: i32 = 5;
 /// How far people can be from a ship to climb aboard or jump ashore.
 pub const BOARD: i32 = ONE * 32 / 10;
 
@@ -165,6 +169,11 @@ impl World {
             Order::Idle => {
                 if u.owner == GAIA {
                     self.graze(u);
+                } else if u.kind.heals() {
+                    if (self.tick as usize + i).is_multiple_of(10) && let Some(who) = self.patient(u, u.kind.def().sight * ONE) {
+                        u.order = Order::Tend { who, home: Some(u.pos) };
+                        u.halt();
+                    }
                 } else if u.kind.military()
                     && (self.tick as usize + i).is_multiple_of(10)
                     && let Some(t) = self.acquire(u, u.kind.def().sight * ONE)
@@ -175,6 +184,15 @@ impl World {
             }
             Order::Move { .. } => {
                 if u.nav == Nav::There {
+                    u.done();
+                }
+            }
+            Order::AttackMove { to } if u.kind.heals() => {
+                if (self.tick as usize + i).is_multiple_of(8) && let Some(who) = self.patient(u, 5 * ONE) {
+                    u.order = Order::Tend { who, home: None };
+                    u.halt();
+                    u.resume = Some(to);
+                } else if u.nav == Nav::There {
                     u.done();
                 }
             }
@@ -194,6 +212,7 @@ impl World {
             Order::Explore => self.explore(u),
             Order::Board { ship } => self.board(u, i, ship),
             Order::Land { to, .. } => self.land(u, to),
+            Order::Tend { who, home } => self.tend(u, i, who, home),
             Order::DropOff { .. } => {
                 if u.carry == 0 || !self.haul(u) {
                     u.done();
@@ -231,6 +250,9 @@ impl World {
 
     /// Best enemy to attack within `r`, preferring soldiers over buildings.
     pub(crate) fn acquire(&self, u: &Unit, r: i32) -> Option<Target> {
+        if u.kind.def().atk == 0 {
+            return None;
+        }
         let mut best: Option<(i64, Target)> = None;
         let siege = u.kind == UnitKind::Ram;
         let (sea, c) = (u.kind.sea(), self.region_of(u));
@@ -363,6 +385,61 @@ impl World {
             u.begin(Order::Move { to: h });
         } else {
             u.done();
+        }
+    }
+
+    /// The nearest friend within `r` who needs a physician and can be walked to.
+    fn patient(&self, u: &Unit, r: i32) -> Option<Id> {
+        let c = self.region_of(u);
+        let mut best: Option<(i32, Id)> = None;
+        self.near(u.pos, r, |o| {
+            if self.can_tend(u.owner, o) && self.region_of(o) == c {
+                let d = o.pos.dist(u.pos);
+                if best.is_none_or(|b| (d, o.id) < b) {
+                    best = Some((d, o.id));
+                }
+            }
+        });
+        best.map(|b| b.1)
+    }
+    /// Wounded, of flesh and blood, and on the same side.
+    pub fn can_tend(&self, p: u8, o: &Unit) -> bool {
+        self.friends(p, o.owner) && o.hp > 0 && o.hp < o.max_hp && !o.kind.sea() && o.kind.def().class != Class::Siege
+    }
+
+    fn tend(&mut self, u: &mut Unit, i: usize, who: Id, home: Option<V2>) {
+        let far = home.is_some_and(|h| u.pos.dist(h) > (u.kind.def().sight + 5) * ONE);
+        let Some((at, body)) = self.units.get(who).filter(|t| !far && self.can_tend(u.owner, t)).map(|t| (t.pos, t.kind.def().radius)) else {
+            // On to the next, or back to where he was.
+            if !far && let Some(who) = self.patient(u, 5 * ONE) {
+                u.order = Order::Tend { who, home };
+                u.halt();
+            } else if let Some(to) = u.resume {
+                u.begin(Order::AttackMove { to });
+            } else if let Some(h) = home.filter(|h| u.pos.dist(*h) > 2 * ONE) {
+                u.begin(Order::Move { to: h });
+            } else {
+                u.done();
+            }
+            return;
+        };
+        let gap = at.dist(u.pos) - body - u.kind.def().radius;
+        if gap <= ONE * 6 / 10 {
+            u.halt();
+            u.face = at - u.pos;
+            u.pose = Pose::Pick;
+            if u.cooldown == 0 {
+                u.cooldown = u.kind.def().reload;
+                u.swing = 0;
+                let t = self.units.get_mut(who).unwrap();
+                t.hp = (t.hp + MEND).min(t.max_hp);
+            }
+            return;
+        }
+        // He may have moved on, or be hemmed in for the moment.
+        if u.nav == Nav::Rest || (self.tick as usize + i).is_multiple_of(if u.nav == Nav::There { 20 } else { 6 }) && (u.nav == Nav::There || u.goal != Goal::Point(at)) {
+            u.nav = Nav::Rest;
+            u.head(Goal::Point(at));
         }
     }
 
