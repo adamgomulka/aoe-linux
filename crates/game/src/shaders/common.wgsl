@@ -43,6 +43,11 @@ struct Mesh {
 
 const FOG_INK = vec3f(0.012, 0.011, 0.014);
 
+/// What lies under water is lit as the surface above it, so shadows of ships float too.
+fn surfaced(w: vec3f) -> vec3f {
+    if w.y >= g.map.y - 0.01 { return w; }
+    return mix(g.cam.xyz, w, (g.map.y - g.cam.y) / (w.y - g.cam.y));
+}
 fn lin(c: vec3f) -> vec3f { return c * c * (c * 0.305306011 + 0.682171111) + c * 0.012522878; }
 fn unpack_rgb(c: u32) -> vec3f { return lin(unpack4x8unorm(c).rgb); }
 

@@ -75,38 +75,55 @@ fn head(cx: &mut Cx, r: R, t: &str) {
     cx.text(Font::Title, 44.0, r.x + 36.0, r.y + 32.0, BONE, t);
 }
 
+/// The picture that stands for a people.
+fn emblem(c: Civ) -> M {
+    match c {
+        Civ::Egypt => M::Unit(UnitKind::NubianBowman),
+        Civ::Hatti => M::Unit(UnitKind::HeavyChariot),
+        Civ::Mycenae => M::Unit(UnitKind::PanoplyBearer),
+        Civ::Crete => M::Unit(UnitKind::Galley),
+        Civ::Cyprus => M::Prop(Prop::Metal),
+        Civ::Canaan => M::Unit(UnitKind::Maryannu),
+        Civ::Assyria => M::Unit(UnitKind::Sapper),
+        Civ::Babylon => M::Building(BuildingKind::Monument, true),
+    }
+}
+
 fn new_game(cx: &mut Cx, s: &mut Setup, go: &mut Vec<Go>) {
     let [w, h] = cx.ui.size;
-    let r = R::new(w / 2.0 - 620.0, h / 2.0 - 390.0, 1240.0, 780.0);
+    let r = R::new(w / 2.0 - 620.0, h / 2.0 - 405.0, 1240.0, 810.0);
     head(cx, r, "New Game");
     let (x, mut y) = (r.x + 36.0, r.y + 104.0);
     cx.text(Font::Bold, 20.0, x, y, OCHRE, "Your people");
     y += 32.0;
     let cw = (r.w - 72.0 - 36.0) / 4.0;
-    let unique = [UnitKind::NubianBowman, UnitKind::PanoplyBearer, UnitKind::Sapper, UnitKind::Maryannu];
     for (i, c) in Civ::ALL.into_iter().enumerate() {
-        let q = R::new(x + i as f32 * (cw + 12.0), y, cw, 232.0);
+        let q = R::new(x + (i % 4) as f32 * (cw + 12.0), y + (i / 4) as f32 * 98.0, cw, 88.0);
         let on = s.civ == c;
         cx.spot(c.name(), q);
         let hot = cx.hot(q);
         cx.ui.frame(q, if on { CELL_HI } else { CELL }, if on || hot { OCHRE } else { LINE }, 6.0, if on { 2.5 } else { 1.5 });
-        cx.icon(M::Unit(unique[i]), R::new(q.x + q.w - 106.0, q.y + 6.0, 100.0, 100.0), WHITE);
-        cx.text(Font::Title, 30.0, q.x + 16.0, q.y + 14.0, BONE, c.name());
-        cx.para(17.0, q.x + 16.0, q.y + 54.0, 150.0, DIM, c.epithet());
-        let mut ty = q.y + 116.0;
-        for t in c.traits() {
-            ty = cx.para(17.0, q.x + 16.0, ty, q.w - 30.0, BONE, t) + 4.0;
-        }
+        cx.icon(emblem(c), R::new(q.x + q.w - 84.0, q.y + 4.0, 80.0, 80.0), WHITE);
+        cx.text(Font::Title, 26.0, q.x + 14.0, q.y + 8.0, BONE, c.name());
+        cx.para(16.0, q.x + 14.0, q.y + 42.0, q.w - 104.0, DIM, c.epithet());
         if hot && cx.click {
             s.civ = c;
             cx.au.play(crate::audio::Sfx::Click);
         }
     }
-    y += 254.0;
+    y += 204.0;
+    for (i, t) in s.civ.traits().into_iter().enumerate() {
+        cx.text(Font::Body, 18.0, x + i as f32 * 392.0, y, BONE, t);
+    }
+    let fate = ["Flourishes when the age falls", "Holds firm when the age falls", "Struggles when the age falls", "Falls hard, and rises later", "Falls hardest of all"][s.civ.fragility() as usize - 1];
+    cx.text(Font::Body, 18.0, x, y + 25.0, DIM, fate);
+    y += 56.0;
+    y += 12.0;
+    let lw = (r.w - 72.0 - 50.0) / 6.0;
     cx.text(Font::Bold, 20.0, x, y, OCHRE, "Land");
     y += 30.0;
     for (i, k) in MapKind::ALL.into_iter().enumerate() {
-        if cx.button(R::new(x + i as f32 * (cw + 12.0), y, cw, 46.0), k.name(), s.map == k) {
+        if cx.button(R::new(x + i as f32 * (lw + 10.0), y, lw, 46.0), k.name(), s.map == k) {
             s.map = k;
         }
     }
@@ -244,18 +261,19 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
     let (a, b) = (r.x + 36.0, r.x + 660.0);
     let mut y = r.y + 108.0;
     let steps = [
-        (M::Unit(UnitKind::Settler), "Put settlers to work", "Select settlers and right-click berries, trees, clay pits or metal veins. They carry goods to the nearest building that takes them."),
-        (M::Building(BuildingKind::Dwelling, false), "House your people", "Each Dwelling holds six. Keep the Palace training settlers and build Dwellings before you run out of room."),
+        (M::Unit(UnitKind::Settler), "Put settlers to work", "Select settlers and right-click berries, trees, clay pits or copper veins. They carry goods to the nearest building that takes them."),
+        (M::Building(BuildingKind::Dwelling, false), "House your people", "Each House holds six. Keep the Palace training settlers and build Houses before you run out of room."),
         (M::Building(BuildingKind::Field, false), "Plant fields", "Berries and gazelles run out. One settler works each Field, and it is resown for timber."),
         (M::Prop(Prop::Era(1)), "Enter a new era", "Raise two different buildings of your current era, then advance at the Palace. New eras open soldiers, crafts and buildings."),
-        (M::Prop(Prop::Swords), "Fight with the right arms", "Spears stop riders. Riders run down archers. Archers wear down infantry. Blades cut through spears. Rams and stone throwers break walls."),
-        (M::Building(BuildingKind::Monument, true), "Win", "Destroy every rival, or raise a Monument in the Crown Era and defend it for eight minutes."),
+        (M::Unit(UnitKind::Merchantman), "Take to the sea", "Build a Harbour on a shore. Right-click a Merchantman to board it, then right-click dry land to go ashore."),
+        (M::Prop(Prop::Swords), "Fight with the right arms", "Spears stop chariots. Chariots run down archers. Archers wear down infantry. Swords cut through spears. Rams and siege towers break walls."),
+        (M::Building(BuildingKind::Monument, true), "Win", "Destroy every rival, or raise a Great Temple in the Age of Great Kings and defend it for eight minutes."),
     ];
     for (i, t, d) in steps {
-        cx.icon(i, R::new(a, y, 84.0, 84.0), WHITE);
+        cx.icon(i, R::new(a, y, 76.0, 76.0), WHITE);
         cx.text(Font::Bold, 21.0, a + 100.0, y, OCHRE, t);
         let end = cx.para(18.0, a + 100.0, y + 28.0, 490.0, BONE, d);
-        y = (y + 104.0).max(end + 18.0);
+        y = (y + 90.0).max(end + 12.0);
     }
     let mut y = r.y + 108.0;
     for (k, d) in [
@@ -269,7 +287,8 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
         ("Middle drag", "Pull the view"),
         ("[ and ]", "Turn the view; Home resets it"),
         ("Ctrl + 1 to 9", "Make a group; the number recalls it"),
-        (".", "Next idle settler"),
+        ("D, with a scout", "Outrunners and Galleys explore by themselves"),
+        (".", "Next idle settler or fishing boat"),
         ("H", "Your Palace"),
         ("Space", "Jump to the latest alarm"),
         ("Delete", "Destroy what is selected"),
@@ -280,7 +299,7 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
     ] {
         cx.text(Font::Bold, 19.0, b, y, OCHRE, k);
         cx.text(Font::Body, 19.0, b + 200.0, y, BONE, d);
-        y += 34.0;
+        y += 32.5;
     }
     if cx.button(R::new(r.x + r.w - 200.0, r.y + r.h - 74.0, 164.0, 50.0), "Back", false) {
         go.push(Go::Back);

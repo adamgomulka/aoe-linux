@@ -27,8 +27,9 @@ fn trace(@builtin(global_invocation_id) id: vec3u) {
     if any(id.xy >= vec2u(g.screen.xy)) { return; }
     let d = textureLoad(t_depth, id.xy, 0);
     if d <= 0.0 { textureStore(out, id.xy, vec4f(1.0)); return; }
-    let w = world_at(vec2f(id.xy) + 0.5, d);
-    let n = normalize(textureLoad(t_nrm, id.xy, 0).xyz * 2.0 - 1.0);
+    let seen = world_at(vec2f(id.xy) + 0.5, d);
+    let w = surfaced(seen);
+    let n = select(vec3f(0.0, 1.0, 0.0), normalize(textureLoad(t_nrm, id.xy, 0).xyz * 2.0 - 1.0), all(w == seen));
     let far = distance(w, g.cam.xyz);
     let o = w + n * (0.012 + far * 0.0004);
     // 4x4 stratified pattern; the filter pass averages exactly one full pattern.

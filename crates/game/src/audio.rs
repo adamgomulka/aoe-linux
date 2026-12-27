@@ -27,7 +27,7 @@ pub enum Sfx {
     Loose,
     Stick,
     Heave,
-    Crash,
+    Splash,
     Collapse,
     Fall,
     Ready,
@@ -40,7 +40,7 @@ pub enum Sfx {
 }
 const ALL: [Sfx; 25] = [
     Sfx::Click, Sfx::Deny, Sfx::Select, Sfx::SelectArms, Sfx::Order, Sfx::OrderArms, Sfx::Place, Sfx::Chop, Sfx::Dig, Sfx::Hammer,
-    Sfx::Clash, Sfx::Thud, Sfx::Loose, Sfx::Stick, Sfx::Heave, Sfx::Crash, Sfx::Collapse, Sfx::Fall, Sfx::Ready, Sfx::Built,
+    Sfx::Clash, Sfx::Thud, Sfx::Loose, Sfx::Stick, Sfx::Heave, Sfx::Splash, Sfx::Collapse, Sfx::Fall, Sfx::Ready, Sfx::Built,
     Sfx::Learned, Sfx::Alarm, Sfx::Era, Sfx::Win, Sfx::Lose,
 ];
 
@@ -156,7 +156,7 @@ const WOODY: [(f32, f32); 3] = [(1.0, 0.8), (2.4, 0.3), (4.1, 0.12)];
 const DRUM: [(f32, f32); 2] = [(1.0, 1.0), (1.59, 0.35)];
 
 fn make(s: Sfx) -> Vec<f32> {
-    let mut b = Buf::new(match s { Sfx::Era | Sfx::Win | Sfx::Lose => 4.5, Sfx::Collapse | Sfx::Alarm => 2.2, Sfx::Learned | Sfx::Built | Sfx::Ready | Sfx::Crash => 1.4, _ => 0.6 }, s as u64 * 77 + 5);
+    let mut b = Buf::new(match s { Sfx::Era | Sfx::Win | Sfx::Lose => 4.5, Sfx::Collapse | Sfx::Alarm => 2.2, Sfx::Learned | Sfx::Built | Sfx::Ready | Sfx::Splash => 1.4, _ => 0.6 }, s as u64 * 77 + 5);
     match s {
         Sfx::Click => b.tone(0.0, 900.0, 700.0, 0.018, &WOODY, 0.4),
         Sfx::Deny => b.tone(0.0, 190.0, 150.0, 0.09, &WOODY, 0.6).tone(0.12, 160.0, 120.0, 0.10, &WOODY, 0.6),
@@ -173,7 +173,7 @@ fn make(s: Sfx) -> Vec<f32> {
         Sfx::Loose => b.noise(0.0, 0.07, 900.0, 4200.0, 0.30).tone(0.0, 210.0, 150.0, 0.05, &WOODY, 0.28),
         Sfx::Stick => b.tone(0.0, 380.0, 250.0, 0.025, &WOODY, 0.4).noise(0.0, 0.015, 800.0, 4000.0, 0.3),
         Sfx::Heave => b.tone(0.0, 120.0, 60.0, 0.16, &DRUM, 0.7).noise(0.02, 0.18, 250.0, 1400.0, 0.4),
-        Sfx::Crash => b.tone(0.0, 95.0, 42.0, 0.25, &DRUM, 1.0).noise(0.0, 0.22, 120.0, 2600.0, 0.8),
+        Sfx::Splash => b.noise(0.0, 0.10, 300.0, 3800.0, 0.55).noise(0.08, 0.45, 180.0, 1700.0, 0.50).tone(0.0, 120.0, 60.0, 0.12, &DRUM, 0.4),
         Sfx::Collapse => {
             for i in 0..9 {
                 let t = i as f32 * 0.13 + 0.02 * (i % 3) as f32;

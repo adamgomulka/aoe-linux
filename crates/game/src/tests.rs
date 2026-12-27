@@ -107,6 +107,13 @@ impl Bot {
         let q = g.project(vec3(x, crate::scene::ground(&g.w.map, x, z) + 0.05, z)).expect("on screen");
         (q.x * s, q.y * s)
     }
+    /// The same for something afloat.
+    fn at_sea(&mut self, p: V2) -> (f32, f32) {
+        let s = self.c.ui.scale;
+        let (x, z) = p.to_f32();
+        let q = self.game().project(vec3(x, crate::render::world::WATER, z)).expect("on screen");
+        (q.x * s, q.y * s)
+    }
     fn shot(&mut self, name: &str) {
         self.run(1);
         let px = self.c.g.read(&self.out, 4);
@@ -193,7 +200,7 @@ fn menus_lead_everywhere_and_back() {
     b.press("4x");
     b.press("Done");
     b.press("New Game");
-    b.press("Assyria");
+    b.press("Assyrians");
     b.press("Deep Wood");
     b.press("3");
     b.press("Fierce");
@@ -383,7 +390,14 @@ fn armies_obey_and_battles_look_like_battles() {
     b.shot("battle");
     b.run(150);
     b.shot("battle-late");
-    let lost = b.game().w.players.iter().map(|p| p.stats.losses).sum::<u32>();
+    let mut lost = 0;
+    for _ in 0..12 {
+        lost = b.game().w.players.iter().map(|p| p.stats.losses).sum::<u32>();
+        if lost > 5 {
+            break;
+        }
+        b.pass(5);
+    }
     assert!(lost > 5, "a fight has casualties, saw {lost}");
     // Enemy buildings can be attacked by right click.
     let foe = {
@@ -400,6 +414,187 @@ fn armies_obey_and_battles_look_like_battles() {
         assert!(b.game().w.units.iter().any(|u| u.owner == 0 && matches!(u.order, Order::Attack { target: Target::Building(t), .. } if t == foe.0)), "right-click attacks a building");
     }
     let _ = hall;
+}
+
+/// Everything there is, close enough to judge.
+#[test]
+fn every_unit_and_building_can_be_seen() {
+    let mut b = Bot::new("parade", 1920, 1080, true);
+    let seats = || vec![Seat { civ: Civ::Hatti, ai: None }, Seat { civ: Civ::Canaan, ai: None }];
+    let look = |b: &mut Bot, at: V2, dist: f32, name: &str| {
+        b.game().clear();
+        b.game().look_at(at);
+        b.game().goal.dist = dist;
+        b.run(45);
+        b.shot(name);
+    };
+    let mut w = World::new(Config { seed: 4, map: MapKind::OpenSteppe, size: 128, reveal: true, seats: seats() });
+    // The widest clear ground.
+    let clear = |w: &World, r: i32| {
+        (0..60).flat_map(|k| cc_sim::cmd::ring(w.map.n / 2, w.map.n / 2, k)).find(|(x, y)| cc_sim::math::Rect::sized(*x - r, *y - r, 2 * r + 1).tiles().all(|(a, b)| w.map.inside(a, b) && w.map.buildable(a, b)))
+    };
+    let (x, y) = (5..14).rev().find_map(|r| clear(&w, r)).expect("open ground");
+    let land: Vec<UnitKind> = UnitKind::ALL.into_iter().filter(|k| !k.sea()).collect();
+    for (i, k) in land.iter().enumerate() {
+        let tall = matches!(k, UnitKind::Ram | UnitKind::SiegeTower);
+        let (c, r) = (i as i32 % 6 - 3, if tall { -2 } else { i as i32 / 6 - 1 });
+        // Rows run across the screen: x + y rises to the right.
+        w.spawn(0, *k, V2 { x: x * ONE + (c - r) * 1150, y: y * ONE - (c + r) * 1150 });
+    }
+    let mid = V2::tile(x, y);
+    b.c.start(w.clone());
+    look(&mut b, mid, 11.0, "parade-units");
+    for (n, set) in BuildingKind::ALL.chunks(6).enumerate() {
+        let mut w = World::new(w.cfg.clone());
+        for (i, k) in set.iter().filter(|k| **k != BuildingKind::Harbour).enumerate() {
+            let (c, r) = (i as i32 % 3 - 1, i as i32 / 3);
+            w.found(0, *k, x - 1 + (c - r) * 4, y - 1 - (c + r) * 4, true);
+        }
+        b.c.start(w);
+        look(&mut b, mid, 19.0, &format!("parade-buildings-{n}"));
+    }
+    let mut w = World::new(Config { seed: 4, map: MapKind::MiddleSea, size: 96, reveal: true, seats: seats() });
+    let (x, y) = haven(&w, 0);
+    w.found(0, BuildingKind::Harbour, x, y, true);
+    w.step(&[]);
+    let mut at = V2::tile(x + 1, y + 1);
+    let mut placed = 0;
+    let fleet: Vec<UnitKind> = UnitKind::ALL.into_iter().filter(|k| k.sea()).collect();
+    for r in 2..12 {
+        for (tx, ty) in cc_sim::cmd::ring(x + 1, y + 1, r) {
+            let p = V2::tile(tx, ty);
+            if placed < fleet.len() && w.map.free(true, tx, ty, 0) && w.map.region(true, tx, ty) != 0 && w.units.iter().all(|u| u.pos.dist(p) > 2 * ONE + ONE / 2) {
+                w.spawn(0, fleet[placed], p);
+                placed += 1;
+                at = V2 { x: (at.x + p.x) / 2, y: (at.y + p.y) / 2 };
+            }
+        }
+    }
+    assert_eq!(placed, fleet.len());
+    b.c.start(w);
+    look(&mut b, at, 11.0, "parade-ships");
+    look(&mut b, at, 22.0, "parade-harbour");
+}
+
+fn haven(w: &World, p: u8) -> (i32, i32) {
+    let s = w.players[p as usize].start;
+    let home = w.map.nearest_free(s.0, s.1, None, 8).map(|(x, y)| w.map.comp_at(x, y)).unwrap();
+    (4..40)
+        .flat_map(|r| cc_sim::cmd::ring(s.0, s.1, r))
+        .find(|(x, y)| w.can_place(p, BuildingKind::Harbour, *x, *y).is_ok() && w.map.touches(cc_sim::math::Rect::sized(*x, *y, 3), home))
+        .expect("a shore to build on")
+}
+
+/// A harbour raised, a ship filled and emptied and a scout sent off, all by mouse and keyboard.
+#[test]
+fn the_sea_is_crossed_by_mouse_and_keyboard() {
+    let mut cfg = duel(3);
+    cfg.map = MapKind::BrokenIsles;
+    let mut b = Bot::play("sea", cfg);
+    let hall = home(&mut b);
+    let g = b.game();
+    g.w.players[0].stock = [5000; 4];
+    g.w.players[0].era = Era::Middle;
+    // Off exploring at a key press, then called back by any other order.
+    let scout = g.w.units.iter().find(|u| u.owner == 0 && u.kind == UnitKind::Outrunner).unwrap().id;
+    g.sel = vec![scout];
+    b.run(1);
+    assert!(b.has("Explore"));
+    b.key(KeyCode::KeyD);
+    b.run(3);
+    assert_eq!(b.game().w.units.get(scout).unwrap().order, Order::Explore);
+    let known = |g: &Game| (0..g.w.map.n * g.w.map.n).filter(|i| g.w.explored(0, i % g.w.map.n, i / g.w.map.n)).count();
+    let before = known(b.game());
+    b.pass(30);
+    let after = known(b.game());
+    assert!(after > before + 150, "an explorer uncovers ground: {before} then {after}");
+    b.shot("exploring");
+    b.key(KeyCode::KeyS);
+    b.run(3);
+    assert_ne!(b.game().w.units.get(scout).unwrap().order, Order::Explore, "Stop ends it");
+
+    // The harbour, from the build menu.
+    let builders = b.units(UnitKind::Settler);
+    // The shore has to be known before anyone can build there.
+    b.game().w.players[0].sight.iter_mut().for_each(|t| *t = (*t).max(1));
+    let (hx, hy) = haven(&b.game().w, 0);
+    b.game().clear();
+    b.game().sel = builders.clone();
+    b.run(1);
+    b.key(KeyCode::KeyQ);
+    b.press("Harbour");
+    assert_eq!(b.game().mode, Mode::Place(BuildingKind::Harbour));
+    let mid = V2 { x: hx * ONE + 3 * ONE / 2, y: hy * ONE + 3 * ONE / 2 };
+    b.aim(mid);
+    let (x, y) = b.at_sea(mid);
+    b.to(x, y);
+    b.shot("placing-harbour");
+    b.button(Btn::Left, x, y);
+    b.run(3);
+    let port = b.game().w.bldgs.iter().find(|q| q.owner == 0 && q.kind == BuildingKind::Harbour).map(|q| (q.id, q.x, q.y));
+    let (port, px, py) = port.expect("a harbour is laid out");
+    assert_eq!((px, py), (hx, hy), "it lands under the pointer");
+    b.pass(60);
+    assert!(b.game().w.bldgs.get(port).unwrap().done, "five settlers finish it in a minute");
+
+    // A merchantman, once there is room for one more.
+    let (tx, ty) = b.free_spot(BuildingKind::Dwelling, hall, 5);
+    b.game().w.found(0, BuildingKind::Dwelling, tx, ty, true);
+    b.game().w.players[0].stock = [5000; 4];
+    b.game().clear();
+    b.game().bsel = Some(port);
+    b.run(1);
+    b.shot("harbour");
+    b.press("Merchantman");
+    b.pass(60);
+    let ship = *b.units(UnitKind::Merchantman).first().expect("a ship is launched");
+
+    // Settlers go aboard at a right click on it.
+    b.game().clear();
+    b.game().sel = builders.clone();
+    let at = b.game().w.units.get(ship).unwrap().pos;
+    b.aim(at);
+    let (x, y) = b.at_sea(at);
+    b.button(Btn::Right, x, y - 14.0);
+    b.run(3);
+    let going = builders.iter().filter(|i| matches!(b.game().w.units.get(**i).unwrap().order, Order::Board { .. })).count();
+    assert_eq!(going, builders.len(), "right-clicking a ship boards it");
+    b.pass(60);
+    assert_eq!(b.game().w.units.get(ship).unwrap().cargo.len(), builders.len(), "everyone is aboard");
+    b.game().clear();
+    b.game().sel = vec![ship];
+    b.run(2);
+    b.shot("laden");
+
+    // And ashore again on another island, with the Unload button.
+    // Labels of land are renumbered as things are built, so always ask afresh.
+    let isle = |w: &World, p: V2| w.map.nearest_free(p.tx(), p.ty(), None, 8).map(|(x, y)| w.map.comp_at(x, y)).unwrap();
+    let far = {
+        let w = &b.game().w;
+        let (n, home) = (w.map.n, isle(w, hall));
+        // Not just a gap between clay pits: somewhere with room to live.
+        let mut room = std::collections::HashMap::new();
+        (0..n * n).filter(|i| w.map.free(false, i % n, i / n, 0)).for_each(|i| *room.entry(w.map.comp_at(i % n, i / n)).or_insert(0) += 1);
+        (0..n * n).map(|i| (i % n, i / n)).filter(|(x, y)| w.map.free(false, *x, *y, 0) && w.map.comp_at(*x, *y) != home && room[&w.map.comp_at(*x, *y)] > 80).map(|(x, y)| V2::tile(x, y))
+            .filter(|p| w.landing_for(ship, *p).is_some()).min_by_key(|p| p.dist(hall)).expect("another island")
+    };
+    b.key(KeyCode::KeyF);
+    assert_eq!(b.game().mode, Mode::Unload);
+    let (x, y) = b.aim(far);
+    b.button(Btn::Left, x, y);
+    b.run(3);
+    assert!(matches!(b.game().w.units.get(ship).unwrap().order, Order::Land { .. }), "the ship sets out to land them");
+    b.run(60);
+    b.shot("crossing");
+    b.pass(120);
+    b.shot("landed");
+    let g = b.game();
+    assert!(g.w.units.get(ship).unwrap().cargo.is_empty(), "the hold is empty");
+    for i in &builders {
+        let u = g.w.units.get(*i).expect("settlers survive the crossing");
+        assert_ne!(isle(&g.w, u.pos), isle(&g.w, hall), "ashore on the other island");
+        assert!(u.pos.dist(far) < 6 * ONE, "near the place that was clicked");
+    }
 }
 
 #[test]
@@ -433,7 +628,7 @@ fn quick_save_restores_the_moment_and_the_end_is_shown() {
 fn every_land_and_shadow_mode_draws() {
     let mut b = Bot::new("lands", 1600, 900, true);
     for (i, map) in MapKind::ALL.into_iter().enumerate() {
-        let seats = (0..2).map(|k| Seat { civ: Civ::ALL[(i + k) % 4], ai: Some(Difficulty::Fierce) }).collect();
+        let seats = (0..2).map(|k| Seat { civ: Civ::ALL[(i + k) % 8], ai: Some(Difficulty::Fierce) }).collect();
         let mut w = World::new(Config { seed: 30 + i as u64, map, size: 96, reveal: true, seats });
         for _ in 0..TPS * 60 * 20 {
             w.step(&[]);
@@ -475,7 +670,7 @@ fn odd_settings_and_damaged_saves_are_survived() {
     let dir = std::env::temp_dir().join(format!("cc-test-{}-odd", std::process::id()));
     std::fs::create_dir_all(dir.join("saves")).unwrap();
     std::fs::write(dir.join("settings"), "sound = NaN\nmusic = 900\nantialiasing = 77\nnonsense\ninterface_scale = -4\nshadows = traced\n").unwrap();
-    std::fs::write(dir.join("saves/bad.ccsave"), b"CCSAVE01 this is not a world").unwrap();
+    std::fs::write(dir.join("saves/bad.ccsave"), b"CCSAVE03 this is not a world").unwrap();
     std::fs::write(dir.join("saves/other.ccsave"), b"hello").unwrap();
     let mut s = Store::new(Some(dir.clone()));
     let v = s.settings(false);

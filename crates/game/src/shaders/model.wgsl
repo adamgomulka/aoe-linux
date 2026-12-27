@@ -55,7 +55,6 @@ fn swing(part: u32, anim: u32, ph: f32, kind: u32) -> f32 {
         }
         case 5u: { if anim == PICK { return 0.35; } return idle * 0.5; }
         case 10u, 11u: { if anim == WALK { return t * 0.5; } return 0.0; }
-        case 14u: { if anim == FIGHT { return mix(-1.35, 0.35, smoothstep(0.0, 0.06, ph)) - 1.7 * smoothstep(0.3, 0.95, ph); } return 0.35; }
         default: { return 0.0; }
     }
 }
@@ -66,7 +65,14 @@ fn place(v: VIn, i: Inst) -> VOut {
     let anim = (i.flags >> 8u) & 0xffu;
     var p = v.pos;
     var n = normalize(vec3f(v.nrm.xyz));
-    if part > 0u && part != 12u && part != 13u {
+    if part == 1u && (m.kind & 8u) != 0u {
+        // Oars sweep along the hull and lift on the way back.
+        if anim == WALK {
+            let r = max(abs(v.pos.x) - 0.2, 0.0);
+            p.z -= cos(i.phase * 6.2831853) * r * 0.6;
+            p.y += max(sin(i.phase * 6.2831853), 0.0) * r * 0.55;
+        }
+    } else if part > 0u && part != 12u && part != 13u {
         let c = m.pivots[part].xyz;
         let a = swing(part, anim, i.phase, m.kind);
         p = rx(p - c, a) + c;
@@ -100,7 +106,7 @@ fn place(v: VIn, i: Inst) -> VOut {
         w += vec3f(sin(t * 1.7 + w.z * 0.6), 0.0, cos(t * 1.4 + w.x * 0.7)) * h * (0.012 + 0.03 * gust);
     }
     if part == 13u {
-        let far = v.col.r;
+        let far = select(v.col.r, 0.3, (m.kind & 8u) != 0u);
         w += (n * 0.09 + vec3f(0.0, 0.02, 0.0)) * sin(t * 4.2 - far * 5.0 + i.pos.x * 3.0 + v.pos.x) * far;
     }
     out.world = w;

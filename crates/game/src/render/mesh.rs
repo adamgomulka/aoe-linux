@@ -40,7 +40,6 @@ pub mod part {
     pub const AXLE_F: i8 = 11;
     pub const LEAF: i8 = 12;
     pub const CLOTH: i8 = 13;
-    pub const THROW: i8 = 14;
     pub const LOG: i8 = 15;
 }
 
@@ -68,6 +67,8 @@ impl Model {
         self
     }
     pub fn pivot(&mut self, p: i8, at: Vec3) -> &mut Self {
+        // Joints move with whatever they are part of.
+        let at = self.xf.transform_point3(at);
         self.pivots[p as usize] = [at.x, at.y, at.z, 0.0];
         self.part = p;
         self

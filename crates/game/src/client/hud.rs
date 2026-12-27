@@ -117,7 +117,7 @@ impl Game {
         cx.icon(M::Prop(Prop::People), R::new(x, q.y + 4.0, 42.0, 42.0), WHITE);
         cx.text(Font::Bold, 24.0, x + 42.0, q.y + 9.0, if pop >= cap { BAD } else { BONE }, &format!("{pop}/{cap}"));
         if cx.hot(R::new(x, q.y, 130.0, q.h)) {
-            cx.tip = Some(Tip { title: "People".into(), body: format!("{pop} of {cap} housed. Dwellings and Hearthhalls make room, up to {POP_LIMIT}."), cost: None, why: None });
+            cx.tip = Some(Tip { title: "People".into(), body: format!("{pop} of {cap} housed. Houses and Palaces make room, up to {POP_LIMIT}."), cost: None, why: None });
         }
 
         // Era, and progress toward the next.
@@ -130,7 +130,7 @@ impl Game {
             cx.bar(R::new(e.x + 62.0, e.y + 38.0, 224.0, 6.0), 1.0 - j.left as f32 / j.total as f32, OCHRE);
         }
         if let Some((p, at)) = self.w.monument {
-            let who = if p == self.me { "Your Monument stands. Hold it for".to_string() } else { format!("{} wins in", self.pname(p)) };
+            let who = if p == self.me { "Your Great Temple stands. Hold it for".to_string() } else { format!("{} wins in", self.pname(p)) };
             let t = format!("{who} {}", clock(at.saturating_sub(self.w.tick)));
             let tw = cx.ui.width(Font::Bold, 21.0, &t) + 40.0;
             cx.panel(R::new(w / 2.0 - tw / 2.0, 68.0, tw, 38.0));
@@ -288,7 +288,13 @@ impl Game {
                 cx.text(Font::Bold, 19.0, tx, y + 88.0, OCHRE, &t);
                 if u.carry > 0 {
                     cx.icon(res_icon(u.carry_res), R::new(tx, y + 110.0, 28.0, 28.0), WHITE);
-                    cx.text(Font::Bold, 19.0, tx + 32.0, y + 114.0, BONE, &format!("{} of {}", u.carry, self.w.carry_cap(self.me)));
+                    cx.text(Font::Bold, 19.0, tx + 32.0, y + 114.0, BONE, &format!("{} of {}", u.carry, self.w.carry_cap(self.me, u.kind)));
+                }
+                if d.hold > 0 {
+                    let w = cx.text(Font::Bold, 19.0, tx, y + 114.0, BONE, &format!("Aboard: {} of {}", u.aboard(), d.hold));
+                    for (i, c) in u.cargo.iter().enumerate() {
+                        cx.icon(M::Unit(c.kind), R::new(tx + w + 14.0 + i as f32 * 36.0, y + 106.0, 34.0, 34.0), WHITE);
+                    }
                 }
             } else {
                 cx.para(18.0, tx, y + 88.0, q.w - 190.0, DIM, d.desc);
@@ -535,9 +541,9 @@ impl Game {
         let won = self.outcome == Some(true);
         cx.text(Font::Title, 56.0, q.x + 36.0, q.y + 28.0, if won { OCHRE } else { BONE }, if won { "Victory" } else { "Defeat" });
         let why = match (won, self.w.winner, self.w.monument) {
-            (true, _, Some((p, _))) if p == self.me => "Your Monument stood the test. The age is yours.".to_string(),
+            (true, _, Some((p, _))) if p == self.me => "Your Great Temple stood the test. Your name outlives the age.".to_string(),
             (true, ..) => "No rival remains.".into(),
-            (false, Some(p), Some((m, _))) if m == p => format!("{} held a Monument to the end.", self.pname(p)),
+            (false, Some(p), Some((m, _))) if m == p => format!("{} held a Great Temple to the end.", self.pname(p)),
             (false, ..) => "Your people are scattered.".into(),
         };
         cx.text(Font::Body, 21.0, q.x + 38.0, q.y + 98.0, DIM, &format!("{why}  Match time {}.", clock(self.w.tick)));

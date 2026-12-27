@@ -29,6 +29,11 @@ struct Felled {
     tint: u32,
     t: f32,
 }
+/// A ship going down.
+struct Sunk {
+    inst: Inst,
+    t: f32,
+}
 struct Ruin {
     x: f32,
     z: f32,
@@ -41,6 +46,7 @@ pub struct Scene {
     corpses: Vec<Corpse>,
     felled: Vec<Felled>,
     ruins: Vec<Ruin>,
+    sunk: Vec<Sunk>,
     pub moving: Vec<Inst>,
     pub decals: Vec<Decal>,
     parts: Vec<Particle>,
@@ -68,6 +74,14 @@ pub fn ground(map: &Map, x: f32, z: f32) -> f32 {
 pub fn footing(map: &Map, x: f32, z: f32) -> f32 {
     ground(map, x, z).max(WATER - 0.24)
 }
+/// Height at which a unit is drawn: hulls float, feet stand.
+pub fn level(map: &Map, k: UnitKind, x: f32, z: f32) -> f32 {
+    if k.sea() { WATER } else { footing(map, x, z) }
+}
+/// Height of a building's floor. A Harbour stands on piles over the water.
+fn floor(map: &Map, k: BuildingKind, x: f32, z: f32) -> f32 {
+    if k == BuildingKind::Harbour { WATER + 0.30 } else { ground(map, x, z) }
+}
 pub fn yaw_of(v: V2) -> f32 {
     (v.x as f32).atan2(v.y as f32)
 }
@@ -75,7 +89,7 @@ pub fn yaw_of(v: V2) -> f32 {
 impl Scene {
     pub fn new(n: i32) -> Scene {
         Scene {
-            vis: Vec::new(), corpses: Vec::new(), felled: Vec::new(), ruins: Vec::new(), moving: Vec::new(), decals: Vec::new(), parts: Vec::new(),
+            vis: Vec::new(), corpses: Vec::new(), felled: Vec::new(), ruins: Vec::new(), sunk: Vec::new(), moving: Vec::new(), decals: Vec::new(), parts: Vec::new(),
             fog: vec![0; (n * n * 2) as usize], town: 0, wild: 0, worn: Vec::new(), rng: Rng(4), clock: 0.0, mini_at: 0.0, heat: 0.0,
         }
     }
@@ -143,7 +157,8 @@ impl Scene {
                 return clear.then(|| Inst { pos, yaw, mesh: r_.mesh(M::Stump), scale: scale * 0.9, ..Default::default() });
             }
             let var = if nd.kind == NodeKind::Carcass { 0 } else { (h % 2) as u8 };
-            (nd.amount > 0).then(|| Inst { pos: [fx, ground(m, fx, fz), fz], yaw: unit_f(h) * TAU, mesh: r_.mesh(M::Node(nd.kind, var)), scale: 1.02, ..Default::default() })
+            let y = if nd.kind == NodeKind::Fish { WATER } else { ground(m, fx, fz) };
+            (nd.amount > 0).then(|| Inst { pos: [fx, y, fz], yaw: unit_f(h) * TAU, mesh: r_.mesh(M::Node(nd.kind, var)), scale: 1.02, ..Default::default() })
         }));
         // Loose ground cover, thinner on big maps to stay within the instance budget.
         let thin = (128.0 * 128.0) / (m.n * m.n) as f32;
@@ -209,11 +224,12 @@ impl Scene {
             let zoom = (22.0 / cam.dist).clamp(0.45, 1.0);
             ((0.5 + side / cam.dist * 0.7).clamp(0.05, 0.95), near.sqrt() * zoom)
         };
+        const FOAM: [f32; 4] = [0.80, 0.88, 0.88, 0.45];
         const DUST: [f32; 4] = [0.50, 0.40, 0.28, 0.35];
         for e in &w.events {
             let at3 = |p: V2, up: f32| {
                 let (x, z) = p.to_f32();
-                vec3(x, ground(&w.map, x, z) + up, z)
+                vec3(x, ground(&w.map, x, z).max(WATER) + up, z)
             };
             let sees = |p: V2| w.visible(me, p);
             let mut snd = |s: Sfx, p: V2, v: f32| {
@@ -226,14 +242,9 @@ impl Scene {
                     self.puff(at3(*at, 0.5), 2, [2.4, 1.7, 0.8, 0.7], 0.03, 1.4, 0.22, 1.2, 5.0, now);
                     self.heat = (self.heat + 0.05).min(1.0);
                 }
-                Event::Loose { kind, at } if sees(*at) => snd(if *kind == ShotKind::Boulder { Sfx::Heave } else { Sfx::Loose }, *at, 0.4),
-                Event::Land { kind, at } if sees(*at) => {
-                    if *kind == ShotKind::Boulder {
-                        snd(Sfx::Crash, *at, 0.9);
-                        self.puff(at3(*at, 0.1), 16, DUST, 0.20, 2.6, 1.1, 1.6, 0.6, now);
-                    } else {
-                        snd(Sfx::Stick, *at, 0.35);
-                    }
+                Event::Loose { at, .. } if sees(*at) => snd(Sfx::Loose, *at, 0.4),
+                Event::Land { at, .. } if sees(*at) => {
+                    snd(Sfx::Stick, *at, 0.35);
                     self.heat = (self.heat + 0.03).min(1.0);
                 }
                 Event::Work { at, pose } if sees(*at) => {
@@ -244,6 +255,13 @@ impl Scene {
                     };
                     snd(s, *at, 0.4);
                     self.puff(at3(*at, 0.4), 3, c, 0.035, 0.9, 0.45, 1.1, 4.5, now);
+                }
+                Event::Boarded { at, .. } | Event::Landed { at, .. } if sees(*at) => snd(Sfx::Heave, *at, 0.35),
+                Event::Died { kind, owner, at, face } if kind.sea() && (sees(*at) || *owner == me) => {
+                    snd(Sfx::Splash, *at, 1.0);
+                    let (x, z) = at.to_f32();
+                    self.sunk.push(Sunk { inst: Inst { pos: [x, WATER, z], yaw: yaw_of(*face), mesh: r.mesh(M::Unit(*kind)), flags: *owner as u32, ..Default::default() }, t: 0.0 });
+                    self.puff(at3(*at, 0.05), 18, FOAM, 0.16, 1.6, 1.3, 1.1, 2.0, now);
                 }
                 Event::Died { kind, owner, at, face } if sees(*at) || *owner == me => {
                     snd(Sfx::Fall, *at, 0.5);
@@ -316,11 +334,21 @@ impl Scene {
             Pose::Pick => (5, ((t + i as f32 * 3.0) / 34.0).fract()),
             Pose::Hammer => (6, ((t + u.id.0 as f32) / 24.0 + 0.65).fract()),
         };
-        let y = footing(&w.map, x, z);
+        let sea = u.kind.sea();
+        // Hulls ride a slow swell, each in its own time.
+        let swell = if sea { (self.clock * 1.3 + (u.id.0 % 31) as f32).sin() * 0.018 } else { 0.0 };
+        let y = level(&w.map, u.kind, x, z) + swell;
         let owner = if u.owner == GAIA { 6 } else { u.owner as u32 };
-        let big = if def.class == Class::Siege { 1.05 } else { 0.9 };
-        let inst = Inst { pos: [x, y, z], yaw: v.yaw, mesh: r.mesh(M::Unit(u.kind)), flags: owner | anim << 8, phase, scale: big, ..Default::default() };
+        let big = match def.class { Class::Siege => 1.05, Class::Ship => 1.0, _ => 0.9 };
+        let inst = Inst { pos: [x, y, z], yaw: v.yaw, mesh: r.mesh(M::Unit(u.kind)), flags: owner | anim << 8, phase, scale: big, pitch: swell * 1.6, ..Default::default() };
         self.moving.push(inst);
+        if sea && speed > 0.2 && self.rng.unit() < dt * 14.0 {
+            // Wake off the stern.
+            let (s, c) = v.yaw.sin_cos();
+            let back = def.radius as f32 / ONE as f32 * 0.9;
+            let now = self.clock;
+            self.puff(vec3(x - s * back, WATER + 0.02, z - c * back), 1, [0.78, 0.87, 0.88, 0.26], 0.13, 0.22, 1.3, 0.02, 0.0, now);
+        }
         if u.carry > 0 && u.kind == UnitKind::Settler {
             self.moving.push(Inst { mesh: r.mesh(M::Load(u.carry_res as u8)), flags: owner, phase: 0.0, ..inst });
         }
@@ -352,12 +380,12 @@ impl Scene {
             let p = b.progress();
             self.moving.push(building_inst(r, w, b.kind, b.owner, c.0, c.1, p));
             if b.kind != BuildingKind::Field {
-                self.moving.push(Inst { pos: [c.0, ground(&w.map, c.0, c.1), c.1], mesh: r.mesh(M::Scaffold(s.clamp(1, 4) as u8)), scale: 1.0, ..Default::default() });
+                self.moving.push(Inst { pos: [c.0, floor(&w.map, b.kind, c.0, c.1), c.1], mesh: r.mesh(M::Scaffold(s.clamp(1, 4) as u8)), scale: 1.0, ..Default::default() });
             }
         }
         for b in w.bldgs.iter().filter(|b| b.done && w.building_visible(me, b)) {
             let (x, z) = b.rect().center().to_f32();
-            let y = ground(&w.map, x, z);
+            let y = floor(&w.map, b.kind, x, z);
             let hurt = b.hp as f32 / b.max_hp as f32;
             let s = b.kind.def().size as f32;
             let roll = self.rng.unit();
@@ -369,7 +397,7 @@ impl Scene {
                 }
             } else if roll < dt * 1.6 {
                 match b.kind {
-                    BuildingKind::Palace => self.puff(vec3(x, y + 2.75, z), 1, [0.60, 0.57, 0.54, 0.20], 0.16, 0.05, 3.6, 0.55, -0.06, now),
+                    BuildingKind::Palace => self.puff(vec3(x - 0.8, y + 2.05, z - 0.8), 1, [0.60, 0.57, 0.54, 0.20], 0.16, 0.05, 3.6, 0.55, -0.06, now),
                     BuildingKind::Smithy => self.puff(vec3(x + 0.72, y + 1.9, z - 0.55), 1, [0.22, 0.20, 0.19, 0.35], 0.13, 0.05, 3.0, 0.6, -0.08, now),
                     _ => {}
                 }
@@ -384,8 +412,8 @@ impl Scene {
             }
             let k = ((t - s.born as f32) / (s.lands - s.born) as f32).clamp(0.0, 1.0);
             let len = ((bx - ax).powi(2) + (bz - az).powi(2)).sqrt();
-            let (h0, h1) = (ground(&w.map, ax, az) + if s.blow.from.is_none() { 2.2 } else { 0.62 }, ground(&w.map, bx, bz) + 0.4);
-            let arc = len * if s.kind == ShotKind::Boulder { 0.32 } else { 0.10 };
+            let (h0, h1) = (ground(&w.map, ax, az).max(WATER) + if s.blow.from.is_none() { 2.2 } else { 0.62 }, ground(&w.map, bx, bz).max(WATER) + 0.4);
+            let arc = len * 0.10;
             let (x, z) = (ax + (bx - ax) * k, az + (bz - az) * k);
             let y = h0 + (h1 - h0) * k + arc * 4.0 * k * (1.0 - k);
             let slope = ((h1 - h0) + arc * 4.0 * (1.0 - 2.0 * k)) / len.max(0.1);
@@ -398,6 +426,15 @@ impl Scene {
             self.moving.push(c.inst);
         }
         self.corpses.retain(|c| c.t < 11.0);
+        for s in &mut self.sunk {
+            s.t += dt;
+            let k = (s.t / 5.0).min(1.0);
+            let mut i = s.inst;
+            i.pos[1] -= 1.5 * k * k;
+            i.pitch = 0.55 * k;
+            self.moving.push(i);
+        }
+        self.sunk.retain(|s| s.t < 5.0);
         for f in &mut self.felled {
             f.t += dt;
             let k = (f.t / 1.1).min(1.0);
@@ -406,7 +443,7 @@ impl Scene {
         self.felled.retain(|f| f.t < 2.4);
         for q in &mut self.ruins {
             q.t += dt;
-            self.moving.push(Inst { pos: [q.x, ground(&w.map, q.x, q.z), q.z], mesh: r.mesh(M::Rubble(q.size)), fade: (1.0 - (q.t - 38.0) / 4.0).clamp(0.0, 1.0), ..Default::default() });
+            self.moving.push(Inst { pos: [q.x, ground(&w.map, q.x, q.z).max(WATER - 0.10), q.z], mesh: r.mesh(M::Rubble(q.size)), fade: (1.0 - (q.t - 38.0) / 4.0).clamp(0.0, 1.0), ..Default::default() });
         }
         self.ruins.retain(|q| q.t < 42.0);
     }
@@ -458,6 +495,7 @@ impl Scene {
                     NodeKind::Berry | NodeKind::Carcass => [190, 60, 70],
                     NodeKind::ClayPit => [206, 118, 66],
                     NodeKind::Vein => [80, 200, 170],
+                    NodeKind::Fish => [196, 214, 208],
                 },
             };
             let (n, d) = match sight[i] {
@@ -493,5 +531,16 @@ pub fn team_rgb(p: u8) -> [u8; 3] {
 
 pub fn building_inst(r: &World3d, w: &World, kind: BuildingKind, owner: u8, x: f32, z: f32, progress: f32) -> Inst {
     let late = w.players[owner as usize].era >= Era::Late;
-    Inst { pos: [x, ground(&w.map, x, z), z], mesh: r.mesh(M::Building(kind, late)), flags: owner as u32, progress, ..Default::default() }
+    let yaw = if kind == BuildingKind::Harbour { seaward(&w.map, x, z) } else { 0.0 };
+    Inst { pos: [x, floor(&w.map, kind, x, z), z], yaw, mesh: r.mesh(M::Building(kind, late)), flags: owner as u32, progress, ..Default::default() }
+}
+/// The quarter turn that points a Harbour's quay at the most open water.
+fn seaward(m: &Map, x: f32, z: f32) -> f32 {
+    let wet = |q: usize| {
+        let (dx, dz) = [(0, 1), (1, 0), (0, -1), (-1, 0)][q];
+        let (cx, cz) = (x.floor() as i32, z.floor() as i32);
+        (1..=4).flat_map(|d| (-1..=1).map(move |s| (cx + dx * d + dz * s, cz + dz * d + dx * s))).filter(|(a, b)| m.inside(*a, *b) && m.wet(*a, *b)).count()
+    };
+    let best = (0..4).max_by_key(|q| (wet(*q), 4 - q)).unwrap();
+    best as f32 * std::f32::consts::FRAC_PI_2
 }

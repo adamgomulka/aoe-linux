@@ -17,6 +17,8 @@ use glam::{Vec2, Vec3, Vec4, vec2, vec3};
 pub enum Mode {
     Normal,
     Attack,
+    /// Choosing where a ship sets its passengers down.
+    Unload,
     Place(BuildingKind),
     /// Corner already chosen, if any.
     Wall(Option<(i32, i32)>),
@@ -39,6 +41,8 @@ pub enum Act {
     Page(Page),
     Place(BuildingKind),
     Attack,
+    Explore,
+    Unload,
     Stop,
     Train(UnitKind),
     Learn(Tech),
@@ -206,7 +210,7 @@ impl Game {
     pub fn pos(&self, u: &Unit) -> Vec3 {
         let ((ax, az), (bx, bz)) = (u.was.to_f32(), u.pos.to_f32());
         let (x, z) = (ax + (bx - ax) * self.acc, az + (bz - az) * self.acc);
-        vec3(x, footing(&self.w.map, x, z), z)
+        vec3(x, level(&self.w.map, u.kind, x, z), z)
     }
     pub fn sees(&self, u: &Unit) -> bool {
         u.owner == self.me || self.watching || self.w.visible(self.me, u.pos)
@@ -239,8 +243,8 @@ impl Game {
         let mut q = o + d * t;
         for _ in 0..1200 {
             q = o + d * t;
-            let g = ground(map, q.x, q.z);
-            if q.y <= g.max(WATER) {
+            let g = ground(map, q.x, q.z).max(WATER);
+            if q.y <= g {
                 break;
             }
             let (tx, tz) = (q.x.floor() as i32, q.z.floor() as i32);
@@ -392,9 +396,10 @@ impl Game {
                 }
                 Event::Monument { owner } => {
                     let who = if owner == me { "You have".to_string() } else { format!("{} has", self.pname(owner)) };
-                    self.note(format!("{who} raised a Monument. Eight minutes remain."), if owner == me { GOOD } else { BAD });
+                    self.note(format!("{who} raised a Great Temple. Eight minutes remain."), if owner == me { GOOD } else { BAD });
                     au.play(Sfx::Alarm);
                 }
+                Event::Explored { owner, .. } if owner == me => self.note("Exploring done: no new ground within reach", GOOD),
                 Event::Defeated { owner } if owner != me => self.note(format!("{} is defeated", self.pname(owner)), OCHRE),
                 Event::Fell { kind, owner, .. } if owner == me && kind != BuildingKind::Palisade => self.note(format!("{} lost", kind.def().name), BAD),
                 _ => {}
@@ -448,7 +453,8 @@ impl Game {
             self.nsel = None;
         }
         for g in &mut self.groups {
-            g.retain(|i| w.units.get(*i).is_some());
+            // Passengers keep their place in a group while they are aboard.
+            g.retain(|i| w.units.held(*i));
         }
         if self.placing() && self.settlers().is_empty() {
             self.mode = Mode::Normal;
@@ -462,7 +468,7 @@ impl Game {
         let stuck = self.w.bldgs.iter().any(|b| b.owner == me && b.queue.front().is_some_and(|j| j.left == 0 || matches!(j.what, Work::Train(k) if p.pop + k.def().pop > p.pop_cap)));
         if stuck && now - self.stalled > 25.0 && p.pop_cap < POP_LIMIT {
             self.stalled = now;
-            self.note("No room for more people. Build a Dwelling.", OCHRE);
+            self.note("No room for more people. Build a House.", OCHRE);
         }
     }
 
@@ -594,6 +600,17 @@ impl Game {
                     self.mode = Mode::Normal;
                 }
             }
+            Mode::Unload => {
+                if cx.click && !cx.over {
+                    self.unload(cx, at);
+                    if !cx.shift {
+                        self.mode = Mode::Normal;
+                    }
+                }
+                if cx.rclick {
+                    self.mode = Mode::Normal;
+                }
+            }
             Mode::Place(kind) => {
                 if cx.rclick {
                     self.mode = Mode::Normal;
@@ -601,7 +618,7 @@ impl Game {
                     let (x, y) = self.spot_for(kind);
                     match self.w.can_place(self.me, kind, x, y) {
                         Err(n) => self.deny(cx, no_text(n)),
-                        Ok(()) if !self.w.afford(self.me, kind.def().cost) => self.short(cx, kind.def().cost),
+                        Ok(()) if !self.w.afford(self.me, self.w.building_cost(self.me, kind)) => self.short(cx, self.w.building_cost(self.me, kind)),
                         Ok(()) => {
                             let units = self.settlers();
                             self.cmds.push(Cmd::Place { kind, x, y, units, queue: cx.shift });
@@ -636,7 +653,7 @@ impl Game {
         ((self.ground.x - half).div_euclid(ONE), (self.ground.y - half).div_euclid(ONE))
     }
     fn next_idle(&mut self, cx: &mut Cx) {
-        let idle: Vec<(Id, V2)> = self.w.units.iter().filter(|u| u.owner == self.me && u.kind == UnitKind::Settler && u.idle()).map(|u| (u.id, u.pos)).collect();
+        let idle: Vec<(Id, V2)> = self.w.units.iter().filter(|u| u.owner == self.me && matches!(u.kind, UnitKind::Settler | UnitKind::FishingBoat) && u.idle()).map(|u| (u.id, u.pos)).collect();
         if idle.is_empty() {
             self.note("Every settler is busy", DIM);
             return;
@@ -744,6 +761,30 @@ impl Game {
             return;
         }
         let arms = units.iter().filter_map(|i| self.w.units.get(*i)).any(|u| u.kind.military());
+        match hit {
+            // Walkers sent to one of their own ships climb aboard.
+            Hit::Unit(ship) if self.w.units.get(ship).is_some_and(|s| s.owner == self.me && s.kind.def().hold > 0) => {
+                let feet: Vec<Id> = units.iter().copied().filter(|i| !self.w.units.get(*i).unwrap().kind.sea()).collect();
+                if !feet.is_empty() {
+                    let to = self.w.units.get(ship).unwrap().pos;
+                    self.cmds.push(Cmd::Board { units: feet, ship, queue });
+                    self.mark(to, GOOD);
+                    cx.au.play(if arms { Sfx::OrderArms } else { Sfx::Order });
+                    return;
+                }
+            }
+            // A laden ship sent onto dry land puts its people ashore there.
+            Hit::Ground if !self.w.map.wet(at.tx(), at.ty()) && !self.laden().is_empty() => {
+                let laden = self.laden();
+                let rest: Vec<Id> = units.into_iter().filter(|i| !laden.contains(i)).collect();
+                self.unload(cx, at);
+                if !rest.is_empty() {
+                    self.cmds.push(Cmd::Move { units: rest, to: at, attack: false, queue });
+                }
+                return;
+            }
+            _ => {}
+        }
         let (cmd, to, color) = match hit {
             Hit::Unit(id) => {
                 let u = self.w.units.get(id).unwrap();
@@ -760,6 +801,20 @@ impl Game {
         self.cmds.push(cmd);
         self.mark(to, color);
         cx.au.play(if arms { Sfx::OrderArms } else { Sfx::Order });
+    }
+    /// Selected ships with someone aboard.
+    fn laden(&self) -> Vec<Id> {
+        self.mine().into_iter().filter(|i| !self.w.units.get(*i).unwrap().cargo.is_empty()).collect()
+    }
+    fn unload(&mut self, cx: &mut Cx, at: V2) {
+        let units = self.laden();
+        let Some((_, to)) = units.first().and_then(|s| self.w.landing_for(*s, at)) else {
+            self.deny(cx, "No shore there that this ship can reach");
+            return;
+        };
+        self.cmds.push(Cmd::Land { units, to: at, queue: cx.shift });
+        self.mark(to, GOOD);
+        cx.au.play(Sfx::Order);
     }
     fn strike(&mut self, cx: &mut Cx, hit: Hit, at: V2) {
         let units = self.mine();
@@ -793,7 +848,7 @@ impl Game {
             let list: &[BuildingKind] = match self.page {
                 Page::Village if settlers => {
                     use BuildingKind::*;
-                    &[Dwelling, Granary, Storehouse, Field, Palace, Smithy, Exchange, Monument]
+                    &[Dwelling, Granary, Storehouse, Field, Palace, Smithy, Exchange, Monument, Harbour]
                 }
                 Page::War if settlers => {
                     use BuildingKind::*;
@@ -809,6 +864,17 @@ impl Game {
                         c.on = self.mode == Mode::Attack;
                         v.push(c);
                     }
+                    if self.explorers().next().is_some() {
+                        let mut c = cell(7, M::Prop(Prop::Explore), "Explore", "Uncover the map without further orders, keeping clear of danger. Any other order ends it.", Act::Explore);
+                        c.on = self.explorers().all(|u| u.order == Order::Explore);
+                        v.push(c);
+                    }
+                    if mine.iter().filter_map(|i| self.w.units.get(*i)).any(|u| u.kind.def().hold > 0) {
+                        let mut c = cell(8, M::Prop(Prop::Unload), "Unload", "Put everyone aboard ashore. Then click where they should go.", Act::Unload);
+                        c.on = self.mode == Mode::Unload;
+                        c.block = self.laden().is_empty().then(|| "Nobody is aboard. Right-click the ship with people selected.".into());
+                        v.push(c);
+                    }
                     v.push(cell(6, M::Prop(Prop::Stop), "Stop", "Drop every order.", Act::Stop));
                     v.push(cell(14, M::Prop(Prop::Bin), "Dismiss", "Send one selected unit away for good.", Act::Delete));
                     &[]
@@ -817,7 +883,7 @@ impl Game {
             for (i, k) in list.iter().enumerate() {
                 let d = k.def();
                 let mut c = cell(i, M::Building(*k, late), d.name, d.desc, Act::Place(*k));
-                c.cost = Some(d.cost);
+                c.cost = Some(self.w.building_cost(self.me, *k));
                 if self.w.players[self.me as usize].era < d.era {
                     c.block = Some(no_text(No::Era(d.era)));
                 }
@@ -846,7 +912,7 @@ impl Game {
             for (i, t) in b.kind.techs().filter(|t| !self.w.players[me as usize].has(*t)).enumerate() {
                 let d = t.def();
                 let mut c = cell(5 + i, M::Prop(Prop::Tech(t)), d.name, d.desc, Act::Learn(t));
-                c.cost = Some(d.cost);
+                c.cost = Some(self.w.tech_cost(me, t));
                 c.block = self.w.can_research(me, t).err().map(no_text);
                 v.push(c);
             }
@@ -879,6 +945,9 @@ impl Game {
         v.push(cell(14, M::Prop(Prop::Bin), if b.done { "Demolish" } else { "Cancel building" }, if b.done { "Pull this building down." } else { "Stop work and recover most of the cost." }, Act::Delete));
         v
     }
+    fn explorers(&self) -> impl Iterator<Item = &Unit> {
+        self.sel.iter().filter_map(|i| self.w.units.get(*i)).filter(|u| u.owner == self.me && u.kind.explores())
+    }
     fn short(&mut self, cx: &mut Cx, c: Cost) {
         let have = self.stock();
         let r = Res::ALL.into_iter().find(|r| have[*r as usize] < c[*r as usize]).unwrap_or(Res::Food);
@@ -905,6 +974,11 @@ impl Game {
             Act::Place(BuildingKind::Palisade) => self.mode = Mode::Wall(None),
             Act::Place(k) => self.mode = Mode::Place(k),
             Act::Attack => self.mode = Mode::Attack,
+            Act::Explore => {
+                let units = self.explorers().map(|u| u.id).collect();
+                self.cmds.push(Cmd::Explore { units });
+            }
+            Act::Unload => self.mode = Mode::Unload,
             Act::Stop => self.cmds.push(Cmd::Stop { units: self.mine() }),
             Act::Train(kind) => {
                 for _ in 0..if cx.shift { 5 } else { 1 } {
@@ -952,7 +1026,9 @@ impl Game {
     fn square(&mut self, q: Rect, c: Rgba, fill: f32) {
         let (x, z) = q.center().to_f32();
         let s = (q.x1 - q.x0) as f32 / 2.0 + if fill > 0.0 { 0.0 } else { 0.34 };
-        self.scene.decals.push(Decal { pos: [x, z], size: [s, s], color: c, kind: 1, a: if fill > 0.0 { 0.05 } else { 0.1 }, b: fill, c: 0.0 });
+        // Around a harbour the outline lies on the quay, not under it.
+        let lift = if q.tiles().any(|(x, y)| self.w.map.wet(x, y)) { 0.31 } else { 0.0 };
+        self.scene.decals.push(Decal { pos: [x, z], size: [s, s], color: c, kind: 1, a: if fill > 0.0 { 0.05 } else { 0.1 }, b: fill, c: lift });
     }
     fn hue(&self, owner: u8) -> Rgba {
         if owner == self.me { [0.95, 0.90, 0.70, 0.95] } else if owner == GAIA { [0.9, 0.7, 0.25, 0.9] } else { [0.95, 0.22, 0.10, 0.95] }
@@ -1009,7 +1085,7 @@ impl Game {
         let mut left = self.stock();
         for (k, x, y) in plan {
             let mut ok = self.w.can_place(self.me, k, x, y).is_ok();
-            for (l, c) in left.iter_mut().zip(k.def().cost) {
+            for (l, c) in left.iter_mut().zip(self.w.building_cost(self.me, k)) {
                 *l -= c;
                 ok &= *l >= 0;
             }
@@ -1030,10 +1106,13 @@ impl Game {
             Order::Move { .. } => "Moving".into(),
             Order::AttackMove { .. } => "Advancing".into(),
             Order::Attack { .. } => "Fighting".into(),
-            Order::Gather { kind, .. } => if u.returning { format!("Carrying {} home", u.carry_res.name().to_lowercase()) } else { format!("Gathering {}", kind.res().name().to_lowercase()) },
+            Order::Gather { kind, .. } => if u.returning { format!("Carrying {} home", u.carry_res.name().to_lowercase()) } else if kind == NodeKind::Fish { "Fishing".into() } else { format!("Gathering {}", kind.res().name().to_lowercase()) },
             Order::Farm { .. } => if u.returning { "Carrying food home".into() } else { "Working a field".into() },
             Order::Build { .. } => "Building".into(),
             Order::DropOff { .. } => "Delivering".into(),
+            Order::Explore => "Exploring".into(),
+            Order::Board { .. } => "Going aboard".into(),
+            Order::Land { .. } => "Putting people ashore".into(),
         }
     }
 }

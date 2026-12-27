@@ -185,9 +185,10 @@ pub fn no_text(n: No) -> String {
     match n {
         No::Era(e) => format!("Needs the {}", e.name()),
         No::People => "Belongs to another people".into(),
+        No::Inland => "A Harbour needs a shore with open water beside it".into(),
         No::Blocked => "Something is in the way".into(),
         No::Unexplored => "Explore this ground first".into(),
-        No::Housing => "Build more Dwellings".into(),
+        No::Housing => "Build more Houses".into(),
         No::Known => "Already known".into(),
         No::Needs(t) => format!("Needs {}", t.def().name),
         No::Buildings => "Needs more kinds of building from this era".into(),

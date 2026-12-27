@@ -12,7 +12,7 @@ struct DOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
     var o: DOut;
     o.uv = q;
     o.id = id;
-    let y = max(ground(p), g.map.y) + 0.035;
+    let y = max(ground(p), g.map.y) + 0.035 + d.c;
     o.world = vec3f(p.x, y, p.y);
     let to = normalize(g.cam.xyz - o.world);
     o.clip = g.vp * vec4f(o.world + to * 0.12, 1.0);

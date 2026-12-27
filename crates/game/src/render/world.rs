@@ -923,10 +923,11 @@ impl World3d {
             let (cx, cy) = (k as u32 % ICON_COLS, k as u32 / ICON_COLS);
             let info = &self.meshes[*m as usize];
             let person = matches!(id, Id::Unit(_));
-            let s = if person { (0.88 / info.height).min(0.80) } else { 0.46 / (info.radius / 1.15) };
+            let long = matches!(id, Id::Unit(k) if matches!(k.def().class, cc_sim::Class::Rider | cc_sim::Class::Ship));
+            let s = if person { (0.88 / info.height).min(0.80).min(0.56 / info.radius) } else { 0.46 / (info.radius / 1.15) };
             let c = right * (cx as f32 + 0.5) - up * (cy as f32 + 0.5);
             let pos = c - Vec3::Y * info.height * 0.5 * s;
-            inst.push(Inst { pos: pos.to_array(), scale: s, mesh: *m, flags: 0, yaw: if person { 0.25 } else { 0.0 }, ..Default::default() });
+            inst.push(Inst { pos: pos.to_array(), scale: s, mesh: *m, flags: 0, yaw: if long { 0.95 } else if person { 0.25 } else { 0.0 }, ..Default::default() });
             cells.insert(*id, [cx as f32 / ICON_COLS as f32, cy as f32 / rows as f32, (cx + 1) as f32 / ICON_COLS as f32, (cy + 1) as f32 / rows as f32]);
         }
         let look = look_to(dir * 50.0, -dir);
