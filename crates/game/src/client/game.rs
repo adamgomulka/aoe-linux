@@ -1506,8 +1506,13 @@ impl Game {
             let n = (r * 5).clamp(12, 90);
             for i in 0..n {
                 let a = i as f32 / n as f32 * std::f32::consts::TAU + self.now * 0.02;
+                let (x, z) = (x + a.cos() * r as f32, z + a.sin() * r as f32);
+                // Nothing glows on land nobody has seen. The minimap shows the way there.
+                if !self.w.explored(self.me, x.floor() as i32, z.floor() as i32) {
+                    continue;
+                }
                 let glow = 0.45 + 0.25 * (self.now * 1.6 - i as f32 * 0.25).sin();
-                self.scene.decals.push(Decal { pos: [x + a.cos() * r as f32, z + a.sin() * r as f32], size: [0.22, 0.22], color: [0.95, 0.75, 0.30, glow], kind: 3, a: 0.0, b: 0.0, c: 0.0 });
+                self.scene.decals.push(Decal { pos: [x, z], size: [0.22, 0.22], color: [0.95, 0.75, 0.30, glow], kind: 3, a: 0.0, b: 0.0, c: 0.0 });
             }
         }
         let hover = match self.hover {

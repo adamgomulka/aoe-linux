@@ -826,6 +826,12 @@ fn stories_are_chosen_told_and_ended() {
         b.pass(3);
         b.run(12);
         assert!(b.has("Voice"), "{t:?}: nobody speaks");
+        // The rings around its places keep to land that has been seen.
+        let g = b.game();
+        let stones: Vec<_> = g.scene.decals.iter().filter(|d| d.kind == 3 && d.size == [0.22; 2]).map(|d| (d.pos[0] as i32, d.pos[1] as i32)).collect();
+        let marked = g.w.story.as_ref().unwrap().places.iter().any(|p| g.w.explored(0, p.at.tx(), p.at.ty()));
+        assert!(!marked || !stones.is_empty(), "{t:?}");
+        assert!(stones.iter().all(|(x, y)| g.w.explored(0, *x, *y)), "{t:?}");
         b.shot(&format!("story-{t:?}-1"));
         // Clicking someone away lets the next one speak.
         b.press("Voice");
