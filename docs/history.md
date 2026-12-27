@@ -24,7 +24,7 @@ Two more are used to check and correct them:
   all antiquity, written before much of the climate evidence. Its account of a Dorian
   invasion is not followed: Cline finds no evidence for one [C2, prologue].
 
-Ten more settle particular points:
+Twelve more settle particular points:
 
 - R. H. Beal, *The Organisation of the Hittite Military* (Heidelberg, 1992), cited by page:
   **[BE]**.
@@ -36,6 +36,8 @@ Ten more settle particular points:
   (1983): **[LC]**.
 - B. Molloy, "Martial Minoans? War as Social Process, Practice and Event in Bronze Age
   Crete", *Annual of the British School at Athens* 107 (2012): **[M]**.
+- C. M. Monroe, "Sunk Costs at Late Bronze Age Uluburun", *Bulletin of the American Schools of
+  Oriental Research* 357 (2010): **[MO]**.
 - J. Neumann and S. Parpola, "Climatic Change and the Eleventh-Tenth-Century Eclipse of
   Assyria and Babylonia", *Journal of Near Eastern Studies* 46 (1987): **[NP]**.
 - J. N. Postgate, "The Land of Assur and the Yoke of Assur", *World Archaeology* 23 (1992):
@@ -43,6 +45,8 @@ Ten more settle particular points:
 - W. Powell and others, "Tin from Uluburun shipwreck shows small-scale commodity exchange
   fueled continental tin supply across Late Bronze Age Eurasia", *Science Advances* 8 (2022):
   **[P]**.
+- A. Santosuosso, "Kadesh Revisited: Reconstructing the Battle Between the Egyptians and the
+  Hittites", *Journal of Military History* 60 (1996): **[SA]**.
 - A. R. Schulman, "Egyptian Representations of Horsemen and Riding in the New Kingdom",
   *Journal of Near Eastern Studies* 16 (1957): **[S]**.
 - N. Wernick, "K(NO)w More Spears from the Backs of Chariots", *Journal of Ancient Egyptian
@@ -134,10 +138,21 @@ Simplified: each strength stands for one thing a people was known for. None was 
 - **No stone throwers.** The catapult is traditionally dated to Syracuse in 399 BC, and
   machines that threw stones came later.
 
-**Numbers at Qadesh** (about 1274 BC). The pharaoh's count of his enemies comes to 37,000 foot
-soldiers and 3,500 chariots, or about 47,500 men. Beal compares it with the Egyptian army, which
-he puts at about 41,000, and finds 40,000 to 50,000 likely for each side [BE, pp. 292-296].
-Bauer gives the Egyptians only 20,000 [B, ch. 34]. In the game a people fields a hundred or two.
+**Qadesh** was fought about 1274 BC, or up to 26 years earlier on other reckonings of the
+pharaohs' reigns [SA]. The Hittites hid behind the city, let the Egyptians march past strung out
+in divisions, and struck them on the move with chariots. Santosuosso thinks ambushes of this
+kind were more usual than pitched battles, given the weapons of the time. The pharaoh escaped,
+partly thanks to troops who arrived by another road, but then went home, and the Hittites took
+the land he had come for [SA].
+
+**The numbers there** are debated, because the pharaoh's scribes give two figures for the
+Hittite force, 18,000 and 19,000. One sign in them is unclear, and they were once read as 8,000
+and 9,000 [BE, p. 291]. Beal takes both for infantry and adds them. With 3,500 chariots, three
+men to each, that makes about 47,500, and he finds 40,000 to 50,000 likely for each side [BE,
+pp. 292-296]. Santosuosso takes them for two counts of the whole army, chariot crews and all. He
+cuts that to about 15,000 and gives the Egyptians about 20,000, while granting that there is no
+hard evidence for theirs [SA]. Bauer has 20,000 Egyptians against 48,000 [B, ch. 34]. In the
+game a people fields a hundred or two.
 
 ## War at sea
 
@@ -156,16 +171,26 @@ Bauer gives the Egyptians only 20,000 [B, ch. 34]. In the game a people fields a
 - **Merchantmen** follow the Uluburun wreck of about 1300 BC: ten tons of Cypriot copper, one
   of tin, and goods from at least seven lands [C1, ch. 3]. That was enough bronze for the
   swords of almost 5,000 soldiers [P].
+- **What such a cargo was worth.** Monroe puts it at 12,000 shekels of silver or more, about a
+  thousand years of a common man's wages and more than Ugarit paid its Hittite overlord in
+  tribute. A ship cost perhaps 540. Much rests on one Egyptian price for the resin aboard: if
+  that was reckoned in copper and not in silver, the total falls by nearly 5,000. Whether a king
+  or a merchant house sent the ship is unknown, and he leans to a house trading both for itself
+  and for the crown [MO].
 
 ## Tin
 
-Tin was scarce and came from far away. Cline cites the comparison of its importance then with
+Tin came from far away. Cline cites the comparison of its importance then with
 that of oil now [C1, preface]. In 2014 he gave Afghanistan as the one large source. A study of
 the Uluburun ingots has since traced a third of them to Uzbekistan and Tajikistan and nearly all
 the rest to the Taurus mountains in Anatolia. Its authors note that no ancient mining has been
 found at the Afghan deposits [P; C2, ch. 3, note 19]. Debated: ores from Cornwall, Sardinia and
 the Erzgebirge can look much like the Central Asian ones, which had to be told apart by
 further arguments.
+
+Far away did not always mean dear. A tablet from Ugarit prices tin the same as copper, 15
+shekels a talent, which was about the price of an ox [MO]. What the game takes from this is the
+risk of so long a road, not a high price.
 
 In the game copper is mined, and tin comes with trade. A Merchants' Quarter lowers the
 copper price of everything by 15%. Once the collapse cuts the roads, that ends and prices
@@ -236,6 +261,7 @@ Simplified: the game treats all Canaanites as level 1. Ugarit itself was destroy
 
 ## Still open
 
+- How many fought at Qadesh.
 - What each raiding people wore. The pictures and the names do not match up neatly.
 - The six lands are types of country, not real places.
 - Dress and arms of Kassite Babylonia and Middle Assyria, which are thinly recorded.
