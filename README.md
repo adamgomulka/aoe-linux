@@ -54,7 +54,7 @@ The title page offers it to anyone who has not played before, and it stays on th
 
 Besides open matches there are stories. Five are battles or seasons that really happened, with
 goals, people who speak, and events that come when they came. The voyage to Crete is made up
-around a real merchant and a real cargo:
+around a real merchant and a real cargo, and the end of Pylos around the lists its scribes left:
 
 | Story | When | You are | What you must do |
 |---|---|---|---|
@@ -62,6 +62,7 @@ around a real merchant and a real cargo:
 | **The Battle of Qadesh** | 1274 BC | Ramses II | Hold the camp against the chariots until help comes |
 | **Copper for Crete** | About 1260 BC | The ships of Sinaranu, a merchant | Take copper aboard on Cyprus, and bring it past pirates and through a storm to Crete |
 | **The Last Days of Ugarit** | About 1190 BC | King Ammurapi | Bring your people away by sea before the city falls, and the king after them |
+| **Watchers on the Coast** | About 1180 BC | King Enkhelyawon of Pylos | Guard a long coast with small watches, call up rowers from the towns, and leave by ship |
 | **The Eighth Year** | 1177 BC | Ramses III | Stop the Sea Peoples by land and at the river mouths |
 | **Over Mount Kashiari** | About 1114 BC | Tiglath-Pileser I | Beat five kings and live off the plunder |
 
@@ -70,6 +71,8 @@ fights well and must not fall, so keep him behind his men. Dragging a box round 
 him out of it, so that he does not charge with the rest. Hold Ctrl as you drag to take him along.
 
 ![Rain and white water around ships that lie in a cove](docs/storm.jpg)
+
+![The palace of Pylos burns at nightfall](docs/pylos.jpg)
 
 ### First steps
 

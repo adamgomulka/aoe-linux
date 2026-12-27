@@ -670,6 +670,15 @@ impl World3d {
             r.wait = Some(r.wait.unwrap_or(30).min(if urgent { 1 } else { 30 }));
         }
     }
+    /// Set the flags of places from `at` on, where they differ. Shadows stay as they are.
+    pub fn mark_fixed(&mut self, at: usize, flags: impl Iterator<Item = u32>) {
+        for (k, f) in flags.enumerate().map(|(k, f)| (at + k, f)) {
+            if self.fixed.get(k).is_some_and(|i| i.flags != f) {
+                self.fixed[k].flags = f;
+                self.fixed_new.push(k..k + 1);
+            }
+        }
+    }
     pub fn emit(&mut self, g: &Gpu, new: &[Particle]) {
         for p in new {
             g.queue.write_buffer(&self.parts, (self.next_part * size_of::<Particle>()) as u64, bytemuck::bytes_of(p));

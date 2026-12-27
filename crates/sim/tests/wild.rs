@@ -61,9 +61,8 @@ fn begin(k: u64) -> (String, World) {
     }
     // Some begin with everything there is.
     if r.below(2) == 0 {
-        for p in 0..people {
-            w.players[p].era = Era::Great;
-            w.players[p].stock = [4000; 4];
+        for p in w.players.iter_mut().take(people) {
+            (p.era, p.stock) = (Era::Great, [4000; 4]);
         }
     }
     (format!("{k}: {map:?} {size} with {people}"), w)

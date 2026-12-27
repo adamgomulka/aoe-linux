@@ -126,6 +126,8 @@ impl Scene {
         let wild = mix(w.map.nodes.len() as u64, w.map.nodes.iter().filter(|n| n.amount > 0).count() as u64);
         let built = town != self.town || force;
         if !built && wild == self.wild {
+            let homes = w.bldgs.iter().filter(|b| b.done && w.seen_building(me, b));
+            r.mark_fixed(self.cover.len() + self.stand.len(), homes.map(|b| b.owner as u32 | soot(b) << 16));
             return;
         }
         (self.town, self.wild) = (town, wild);
@@ -136,11 +138,13 @@ impl Scene {
         }
         // What comes and goes is laid out anew each time, after all that keeps its place.
         let mut tail: Vec<Inst> = Vec::new();
-        let homes = w.bldgs.iter().filter(|b| b.done && w.seen_building(me, b)).map(|b| (b.kind, b.owner, b.x, b.y));
-        let gone = w.ghosts.iter().filter(|q| q.who >> me & 1 != 0).map(|q| (q.kind, q.owner, q.x, q.y));
-        for (kind, owner, x, y) in homes.chain(gone) {
+        let homes = w.bldgs.iter().filter(|b| b.done && w.seen_building(me, b)).map(|b| (b.kind, b.owner, b.x, b.y, soot(b)));
+        let gone = w.ghosts.iter().filter(|q| q.who >> me & 1 != 0).map(|q| (q.kind, q.owner, q.x, q.y, 0));
+        for (kind, owner, x, y, soot) in homes.chain(gone) {
             let s = kind.def().size;
-            tail.push(building_inst(r, w, kind, owner, x as f32 + s as f32 / 2.0, y as f32 + s as f32 / 2.0, 1.0));
+            let mut i = building_inst(r, w, kind, owner, x as f32 + s as f32 / 2.0, y as f32 + s as f32 / 2.0, 1.0);
+            i.flags |= soot << 16;
+            tail.push(i);
             if built && !matches!(kind, BuildingKind::Field | BuildingKind::Palisade) {
                 for (grow, amount) in [(0, 255u8), (1, 170)] {
                     for (tx, ty) in cc_sim::math::Rect::sized(x, y, s).grow(grow).tiles().filter(|t| m.inside(t.0, t.1)) {
@@ -265,6 +269,37 @@ impl Scene {
                 pos: (at + vec3(a.cos(), 0.0, a.sin()) * size * 0.8).to_array(), born: now - 0.001, vel: [a.cos() * s, up * (0.5 + self.rng.unit()), a.sin() * s],
                 life: life * j, color, size: size * j, grow: size * 0.7, drag: 2.2, fall,
             });
+        }
+    }
+
+    /// A building on fire: smoke first, then flames on a few spots of the roof, more and
+    /// taller the worse it gets, and their light on the ground.
+    fn burn(&mut self, at: Vec3, s: f32, tall: f32, bad: f32, id: u32, dt: f32, now: f32) {
+        let area = s.min(4.0) * s.min(4.0);
+        let spots = (s * 2.0) as u32 + 1;
+        let mut some = |rate: f32| (rate * dt + self.rng.unit()) as usize;
+        let (smoke, fire, sparks) = (some((1.0 + 6.0 * bad) * s), some(((bad - 0.25) * 1.4).clamp(0.0, 1.0) * (6.0 + 5.0 * area)), some((bad - 0.4).max(0.0) * area * 0.8));
+        for k in 0..smoke + fire + sparks {
+            // Fire keeps to its places, and takes new ones as it grows.
+            let lit = 1 + (bad * spots as f32) as u32;
+            let h = hash(id as i32, (self.rng.unit() * lit as f32) as i32, 77);
+            let (dx, dz) = ((unit_f(h) - 0.5) * 0.66, (unit_f(h.rotate_left(23)) - 0.5) * 0.66);
+            let roof = tall * (0.62 - 0.5 * dx.abs().max(dz.abs()));
+            let mut p = at + vec3(dx * s + (self.rng.unit() - 0.5) * 0.36, roof, dz * s + (self.rng.unit() - 0.5) * 0.36);
+            if k < smoke {
+                p.y += 0.35;
+                let g = 0.05 + 0.05 * self.rng.unit();
+                self.puff(p, 1, [g, g * 0.92, g * 0.88, 0.30 + 0.30 * bad], 0.17 + 0.14 * bad, 0.22, 2.6 + 2.2 * bad, 1.5, -0.34 - 0.22 * bad, now);
+            } else if k < smoke + fire {
+                self.puff(p, 1, [1.0, 1.0, 1.0, -0.85], 0.17 + 0.17 * bad, 0.05, 0.75, 0.32, 0.0, now);
+            } else {
+                self.puff(p, 1, [6.0, 2.2, 0.4, 0.9], 0.018, 0.7, 1.5, 1.9, -0.3, now);
+            }
+        }
+        if bad > 0.3 {
+            let flicker = 0.8 + 0.12 * (now * 13.0 + id as f32).sin() + 0.08 * (now * 23.0 + id as f32 * 2.0).sin();
+            let r = s * (0.8 + 0.5 * bad);
+            self.decals.push(Decal { pos: [at.x, at.z], size: [r, r], color: [1.5, 0.48, 0.07, (bad - 0.3) * 0.42 * flicker], kind: 3, a: 0.0, b: 0.0, c: 0.0 });
         }
     }
 
@@ -486,12 +521,9 @@ impl Scene {
             let hurt = b.hp as f32 / b.max_hp as f32;
             let s = b.kind.def().size as f32;
             let roll = self.rng.unit();
-            if hurt < 0.6 && b.kind != BuildingKind::Field && roll < dt * (9.0 - hurt * 10.0) * s.min(3.0) {
-                let p = vec3(x + (self.rng.unit() - 0.5) * s * 0.7, y + 0.5 + self.rng.unit() * 0.6, z + (self.rng.unit() - 0.5) * s * 0.7);
-                self.puff(p, 1, [0.10, 0.09, 0.09, 0.5], 0.20, 0.12, 2.6, 1.0, -0.15, now);
-                if hurt < 0.35 {
-                    self.puff(p, 2, [5.0, 1.7, 0.35, 0.8], 0.11, 0.10, 0.55, 1.0, -0.4, now);
-                }
+            if hurt < 0.6 && b.kind != BuildingKind::Field {
+                let m = if shield_wall(w, b.kind, b.owner) { M::Shields } else { M::Building(b.kind, w.players[b.owner as usize].era >= Era::Late) };
+                self.burn(vec3(x, y, z), s, r.height_of(m), 1.0 - hurt / 0.6, b.id.0, dt, now);
             } else if roll < dt * 1.6 {
                 match b.kind {
                     BuildingKind::Palace => self.puff(vec3(x - 0.8, y + 2.05, z - 0.8), 1, [0.60, 0.57, 0.54, 0.20], 0.16, 0.05, 3.6, 0.55, -0.06, now),
@@ -634,6 +666,11 @@ pub fn team_rgb(p: u8) -> [u8; 3] {
     [[222, 92, 58], [70, 140, 214], [72, 184, 152], [236, 188, 62], [172, 100, 190], [220, 222, 216]][p as usize % 6]
 }
 
+/// How black a building is, 0 to 7.
+fn soot(b: &Building) -> u32 {
+    let hurt = b.hp as f32 / b.max_hp as f32;
+    if b.kind == BuildingKind::Field { 0 } else { ((0.62 - hurt).max(0.0) * 12.0).min(7.0) as u32 }
+}
 pub fn building_inst(r: &World3d, w: &World, kind: BuildingKind, owner: u8, x: f32, z: f32, progress: f32) -> Inst {
     let late = w.players[owner as usize].era >= Era::Late;
     if shield_wall(w, kind, owner) {

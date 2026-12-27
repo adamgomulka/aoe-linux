@@ -1024,6 +1024,60 @@ fn a_cargo_of_copper_crosses_the_sea() {
     b.shot("voyage-kommos");
 }
 
+/// The last season at Pylos: the watch, the call to the towns, and the harbour at the end.
+#[test]
+fn the_watch_of_pylos_reaches_the_ships() {
+    let mut b = Bot::new("pylos", 1920, 1080, true);
+    b.run(3);
+    b.press("Stories");
+    b.press(Tale::Pylos.def().name);
+    b.run(2);
+    b.shot("pylos-page");
+    b.press("Gentle");
+    b.press("Begin");
+    b.run(20);
+    b.shot("pylos-palace");
+    let (mut march, mut kept) = (0, 0);
+    while b.game().outcome.is_none() {
+        let g = b.game();
+        assert!(g.w.tick < 20 * 60 * TPS, "still on the coast");
+        for _ in 0..TPS {
+            let orders = general::general(&g.w, Tale::Pylos, &mut march);
+            g.w.step(&orders);
+        }
+        let s = g.w.story.as_ref().unwrap();
+        let at = |n: u8| s.places.iter().find(|p| p.name == n).map(|p| p.at);
+        let hall = V2::tile(g.w.players[0].start.0, g.w.players[0].start.1);
+        let sail = g.w.units.iter().find(|u| u.owner == g.w.raiders() && u.kind.sea() && g.w.visible(0, u.pos)).map(|u| u.pos);
+        let fight = g.w.units.iter().find(|u| u.owner == g.w.raiders() && !u.kind.sea() && u.pose == units::Pose::Fight && g.w.visible(0, u.pos)).map(|u| u.pos);
+        let late = (g.w.tick - s.since) / TPS;
+        let look = match () {
+            _ if kept & 1 == 0 && s.stage == 0 && sail.is_some() => Some((1, "pylos-sails", sail)),
+            _ if kept & 2 == 0 && s.stage == 0 && fight.is_some() => Some((2, "pylos-landing", fight)),
+            _ if kept & 4 == 0 && s.stage == 1 && late > 12 => Some((4, "pylos-call", at(2))),
+            _ if kept & 8 == 0 && s.stage == 1 && late > 50 => Some((8, "pylos-road", at(0))),
+            _ if kept & 16 == 0 && s.stage == 2 && late > 34 => Some((16, "pylos-fire", Some(hall))),
+            _ if kept & 32 == 0 && s.stage == 2 && late > 62 => Some((32, "pylos-harbour", at(0))),
+            _ => None,
+        };
+        if let Some((bit, name, Some(p))) = look {
+            kept |= bit;
+            b.game().look_at(p);
+            // Smoke takes a while to gather, and is best seen with nobody talking.
+            b.run(if bit == 16 { 200 } else { 50 });
+            while bit == 16 && b.has("Voice") {
+                b.press("Voice");
+                b.run(2);
+            }
+            b.shot(name);
+        }
+        b.run(1);
+    }
+    assert_eq!((b.game().outcome, kept), (Some(true), 63), "something was missed");
+    b.run(20);
+    b.shot("pylos-won");
+}
+
 /// Two dresses among the Sea Peoples, as on the walls of Medinet Habu, and one of them in the Pharaoh's guard.
 #[test]
 fn raiders_and_guards_are_dressed_as_on_the_reliefs() {
@@ -1817,7 +1871,7 @@ fn a_monkey_cannot_break_anything() {
                         b.press("Watch Again");
                     }
                 }
-                2 => b.c.start(World::tell(Tale::ALL[r.below(7) as usize], Difficulty::Steady)),
+                2 => b.c.start(World::tell(Tale::ALL[r.below(Tale::ALL.len() as i32) as usize], Difficulty::Steady)),
                 _ => {}
             }
             for _ in 0..500 {

@@ -1,5 +1,6 @@
 //! A general of little talent, who plays the stories to show that they can be won.
 
+use cc_sim::story::Mark;
 use cc_sim::units::Order;
 use cc_sim::*;
 
@@ -13,6 +14,10 @@ pub fn general(w: &World, tale: Tale, march: &mut u32) -> Vec<(u8, Cmd)> {
     let stage = w.story.as_ref().unwrap().stage;
     if tale == Tale::Sinaranu {
         voyage(w, march, &mut out);
+        return out;
+    }
+    if tale == Tale::Pylos {
+        coast(w, march, &mut out);
         return out;
     }
     let mut home = V2::tile(w.players[0].start.0, w.players[0].start.1);
@@ -136,6 +141,53 @@ fn voyage(w: &World, leg: &mut u32, out: &mut Vec<(u8, Cmd)>) {
         go(&trade, to, false);
         if trade.iter().all(|u| u.pos.dist(to) < 7 * ONE) {
             *leg += 1;
+        }
+    }
+}
+
+/// Pylos: Followers from town to town, a band in the middle that goes wherever sails are seen,
+/// and everyone to the ships at the end.
+fn coast(w: &World, seen: &mut u32, out: &mut Vec<(u8, Cmd)>) {
+    let s = w.story.as_ref().unwrap();
+    let at = |name: u8| s.places.iter().find(|p| p.name == name).map(|p| p.at);
+    let port = at(0).unwrap();
+    let mine: Vec<&units::Unit> = w.units.iter().filter(|u| u.owner == 0).collect();
+    let mut go = |who: Vec<Id>, to: V2, attack: bool| {
+        if !who.is_empty() {
+            out.push((0, Cmd::Move { units: who, to, attack, queue: false }));
+        }
+    };
+    if s.stage >= 2 {
+        if s.stage != *seen as u8 {
+            *seen = 2;
+            go(mine.iter().map(|u| u.id).collect(), port, false);
+        } else {
+            go(mine.iter().filter(|u| u.idle() && u.pos.dist(port) > 7 * ONE).map(|u| u.id).collect(), port, false);
+        }
+        return;
+    }
+    // Each Follower takes the nearest town that still has people to send, and no two the same.
+    let mut waiting: Vec<V2> = s.places.iter().filter(|p| p.name == 1 && s.goals[1].mark == Mark::Open || (2..10).contains(&p.name) && s.stage == 1).map(|p| p.at).filter(|p| {
+        w.units.iter().any(|u| u.owner == 1 && u.kind == UnitKind::Settler && u.pos.dist(*p) < 7 * ONE && !matches!(u.order, Order::Move { .. }))
+    }).collect();
+    for f in s.cast.iter().filter(|c| c.1 == 1).filter_map(|c| w.units.get(c.0)) {
+        let Some(k) = (0..waiting.len()).min_by_key(|k| waiting[*k].dist2(f.pos)) else { break };
+        let to = waiting.remove(k);
+        if f.pos.dist(to) > 4 * ONE && f.idle() {
+            go(vec![f.id], to, false);
+        }
+    }
+    let foe = |from: V2, far: i32| w.units.iter().filter(|u| w.foes(0, u.owner) && !u.kind.sea() && w.visible(0, u.pos)).map(|u| u.pos).filter(|p| p.dist(from) < far * ONE).min_by_key(|p| p.dist2(from));
+    let band: Vec<&&units::Unit> = mine.iter().filter(|u| u.kind == UnitKind::PanoplyBearer || u.kind == UnitKind::Archer && u.pos.dist(port) < 45 * ONE).collect();
+    let hall = V2::tile(w.players[0].start.0, w.players[0].start.1);
+    let free: Vec<Id> = band.iter().filter(|u| u.idle()).map(|u| u.id).collect();
+    match foe(hall, 60).or_else(|| at(10).filter(|p| p.dist(hall) < 60 * ONE && w.tick.is_multiple_of(400))) {
+        Some(p) => go(free, p, true),
+        None => go(band.iter().filter(|u| u.idle() && u.pos.dist(hall) > 14 * ONE).map(|u| u.id).collect(), hall + V2 { x: 0, y: 7 * ONE }, true),
+    }
+    for u in mine.iter().filter(|u| u.idle() && matches!(u.kind, UnitKind::Spearman | UnitKind::Archer)) {
+        if let Some(p) = foe(u.pos, 16) {
+            go(vec![u.id], p, true);
         }
     }
 }

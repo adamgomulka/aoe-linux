@@ -7,6 +7,7 @@
 mod eighth_year;
 mod kashiari;
 mod megiddo;
+mod pylos;
 mod qadesh;
 mod sinaranu;
 pub mod tapigga;
@@ -32,12 +33,13 @@ pub enum Tale {
     Megiddo,
     Tapigga,
     Sinaranu,
+    Pylos,
 }
 impl Tale {
     /// The one that teaches the game.
     pub const LESSON: Tale = Tale::Tapigga;
     /// The lesson, and then the others in the order they happened.
-    pub const ALL: [Tale; 7] = [Tale::LESSON, Tale::Megiddo, Tale::Qadesh, Tale::Sinaranu, Tale::Ugarit, Tale::EighthYear, Tale::Kashiari];
+    pub const ALL: [Tale; 8] = [Tale::LESSON, Tale::Megiddo, Tale::Qadesh, Tale::Sinaranu, Tale::Ugarit, Tale::Pylos, Tale::EighthYear, Tale::Kashiari];
     pub fn def(self) -> &'static TaleDef {
         match self {
             Tale::Qadesh => &qadesh::TALE,
@@ -47,6 +49,7 @@ impl Tale {
             Tale::Megiddo => &megiddo::TALE,
             Tale::Tapigga => &tapigga::TALE,
             Tale::Sinaranu => &sinaranu::TALE,
+            Tale::Pylos => &pylos::TALE,
         }
     }
 }
@@ -176,6 +179,12 @@ impl World {
     /// 0 to 1: how hard it blows. Only a story has weather that matters.
     pub fn storm(&self) -> f32 {
         self.story.as_ref().filter(|s| s.tale == Tale::Sinaranu).map_or(0.0, |s| sinaranu::gale(s, self.tick))
+    }
+
+    /// 0 to 1: how low the sun stands. Pylos is left at nightfall.
+    pub(crate) fn evening(&self) -> f32 {
+        let gone = |s: &Story| (self.tick - s.since) as f32 / sec(pylos::LOADING) as f32;
+        self.story.as_ref().filter(|s| s.tale == Tale::Pylos && s.stage == 2).map_or(0.0, |s| gone(s).min(1.0))
     }
 
     /// The name of someone in the story, if this is them.

@@ -37,31 +37,31 @@ pub fn page(cx: &mut Cx, s: &mut Setup, store: &mut Store, go: &mut Vec<Go>) {
     let r = R::new(w / 2.0 - 680.0, h / 2.0 - 460.0, 1360.0, 920.0);
     cx.banded(r);
     cx.text(Font::Title, 44.0, r.x + 36.0, r.y + 32.0, BONE, "Stories");
-    let (x, mut y) = (r.x + 36.0, r.y + 108.0);
+    let (x, mut y) = (r.x + 36.0, r.y + 102.0);
     for t in Tale::ALL {
         let d = t.def();
-        let q = R::new(x, y, 440.0, 104.0);
+        let q = R::new(x, y, 440.0, 92.0);
         let on = s.tale == t;
         cx.spot(d.name, q);
         let hot = cx.hot(q);
         cx.ui.frame(q, if on { CELL_HI } else { CELL }, if on || hot { OCHRE } else { LINE }, 6.0, if on { 2.5 } else { 1.5 });
-        cx.icon(M::of(d.face, Some(d.civ)), R::new(q.x + 14.0, q.y + 2.0, 100.0, 100.0), WHITE);
-        cx.text(Font::Bold, 17.0, q.x + 132.0, q.y + 8.0, OCHRE, d.year);
+        cx.icon(M::of(d.face, Some(d.civ)), R::new(q.x + 18.0, q.y + 1.0, 90.0, 90.0), WHITE);
+        cx.text(Font::Bold, 17.0, q.x + 132.0, q.y + 5.0, OCHRE, d.year);
         if t == Tale::LESSON {
-            cx.right(Font::Bold, 17.0, q.x + q.w - 14.0, q.y + 8.0, GOOD, "First lesson");
+            cx.right(Font::Bold, 17.0, q.x + q.w - 14.0, q.y + 5.0, GOOD, "First lesson");
         }
-        cx.text(Font::Title, 25.0, q.x + 132.0, q.y + 27.0, BONE, d.name);
-        cx.text(Font::Body, 17.0, q.x + 132.0, q.y + 57.0, DIM, d.place);
+        cx.text(Font::Title, 25.0, q.x + 132.0, q.y + 22.0, BONE, d.name);
+        cx.text(Font::Body, 17.0, q.x + 132.0, q.y + 49.0, DIM, d.place);
         if let Some(l) = store.told(t) {
-            tick(cx, q.x + 132.0, q.y + 80.0, Mark::Done);
+            tick(cx, q.x + 132.0, q.y + 69.0, Mark::Done);
             let how = if t == Tale::LESSON { "Learned".into() } else { format!("Won, {}", l.name()) };
-            cx.text(Font::Bold, 16.0, q.x + 158.0, q.y + 79.0, GOOD, &how);
+            cx.text(Font::Bold, 16.0, q.x + 158.0, q.y + 68.0, GOOD, &how);
         }
         if hot && cx.click {
             s.tale = t;
             cx.au.play(Sfx::Click);
         }
-        y += 112.0;
+        y += 99.0;
     }
     let d = s.tale.def();
     let (x, tw) = (r.x + 512.0, r.w - 548.0);

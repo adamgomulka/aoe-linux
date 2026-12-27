@@ -214,6 +214,70 @@ fn pirates_without_a_nest_stay_away() {
     }
 }
 
+/// Pylos with nobody of the player's near anything, five seconds in.
+fn empty_coast() -> World {
+    let mut w = World::tell(Tale::Pylos, Difficulty::Steady);
+    run(&mut w, 5 * TPS);
+    w
+}
+fn said(w: &World, line: u8) -> usize {
+    w.story.as_ref().unwrap().said.iter().filter(|s| s.1 == line).count()
+}
+
+#[test]
+fn raiders_come_where_nobody_stands() {
+    // Everyone goes to one end of the coast or the other, and the raiders land far from there.
+    for north in [true, false] {
+        let mut w = empty_coast();
+        let to = w.map.nearest_free(50, if north { 16 } else { 128 }, None, 9).unwrap();
+        let men: Vec<Id> = w.units.iter().filter(|u| u.owner == 0 && u.kind != UnitKind::King).map(|u| u.id).collect();
+        men.iter().for_each(|i| w.units.get_mut(*i).unwrap().pos = V2::tile(to.0, to.1));
+        run(&mut w, 40 * TPS);
+        let ships: Vec<i32> = w.units.iter().filter(|u| u.owner == w.raiders() && u.kind.sea()).map(|u| u.pos.ty()).collect();
+        assert!(!ships.is_empty() && ships.iter().all(|y| (*y > 40) == north), "north held: {north}, ships at {ships:?}");
+        assert_eq!((said(&w, 3), w.story.as_ref().unwrap().places.iter().filter(|p| p.name == 10).count()), (1, 0), "nobody was looking");
+    }
+    let mut w = empty_coast();
+    run(&mut w, 40 * TPS);
+    assert_eq!((said(&w, 3), w.story.as_ref().unwrap().places.iter().filter(|p| p.name == 10).count()), (0, 1), "every beach has its watch");
+}
+
+#[test]
+fn a_town_answers_only_to_a_follower() {
+    let mut w = empty_coast();
+    let town = w.story.as_ref().unwrap().places[2].at;
+    let folk = |w: &World| w.units.iter().filter(|u| u.owner == 1 && u.kind == UnitKind::Settler && u.pos.dist(town) < 8 * ONE && !matches!(u.order, units::Order::Move { .. })).count();
+    let put = |w: &mut World, id: Id, at: V2| {
+        let u = w.units.get_mut(id).unwrap();
+        (u.pos, u.order) = (at, units::Order::Idle);
+    };
+    let follower = w.units.iter().find(|u| u.kind == UnitKind::Chariot).unwrap().id;
+    let spear = w.units.iter().find(|u| u.owner == 0 && u.kind == UnitKind::Spearman).unwrap().id;
+    let home = w.units.get(follower).unwrap().pos;
+    let all = folk(&w);
+    assert_eq!(all, 8, "as many as on the tablet");
+    // Not before the king has said so, and not for a spearman.
+    put(&mut w, follower, town);
+    run(&mut w, 12 * TPS);
+    assert_eq!(folk(&w), all);
+    put(&mut w, follower, home);
+    w.story.as_mut().unwrap().stage = 1;
+    w.story.as_mut().unwrap().memo[3] = i32::MAX;
+    put(&mut w, spear, town);
+    run(&mut w, 12 * TPS);
+    assert_eq!(folk(&w), all);
+    // They set out one after another, and stop when he drives on.
+    put(&mut w, follower, town);
+    run(&mut w, 16 * TPS);
+    let left = folk(&w);
+    assert!((4..=6).contains(&left), "{left} are still there");
+    put(&mut w, follower, home);
+    run(&mut w, 40 * TPS);
+    assert!(folk(&w) + 1 >= left);
+    let there = w.story.as_ref().unwrap().memo[1];
+    assert!(there >= 2, "{there} rowers at the ships");
+}
+
 /// Somebody who does what the letters say, one thing at a time, and nothing else.
 struct Pupil {
     w: World,

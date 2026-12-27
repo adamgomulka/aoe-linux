@@ -1456,9 +1456,9 @@ impl Game {
             self.w.players[me as usize].sight.fill(2);
         }
         self.scene.refresh_fixed(g, r, &self.w, me, fresh);
+        self.scene.decals.clear();
         self.scene.build(r, &self.w, me, self.acc, dt, now);
         self.scene.fog(g, r, &self.w, me, if fresh { 9.0 } else { dt });
-        self.scene.decals.clear();
         if live {
             self.adorn(r);
             if let Some(px) = self.scene.minimap(&self.w, me, now) {

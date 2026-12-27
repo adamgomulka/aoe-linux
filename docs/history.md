@@ -403,8 +403,9 @@ Simplified: the game treats all Canaanites as level 1. Ugarit itself was destroy
 
 ## Stories
 
-Each story but one follows a recorded event. The exception is the voyage to Crete, which is made
-up around a real merchant and a real cargo. The two sides, the places, the order of events and the
+Most of the stories follow a recorded event. The voyage to Crete is made up around a real
+merchant and a real cargo. The one about Pylos is made up around the lists its last scribes left,
+as nobody recorded how it ended. In the others the two sides, the places, the order of events and the
 people named are as the sources have them, unless noted here. Three things are simplified in all
 of them: the land is drawn from descriptions and is far smaller than the real one, days pass in
 minutes, and a man in the game stands for a hundred or more. Nobody knows what was said. The
@@ -496,6 +497,27 @@ The date is Cline's in 2014 [C1, ch. 2]. Many others prefer 1457 BC.
 | The king will not leave until half his people are safe | Invented | |
 | The people leave by sea for Cyprus, their king with them | Invented | The houses were left and few came back [A]. Where they went is unknown |
 
+**Watchers on the Coast**
+
+The palace at Pylos burned about 1180 BC [C1, ch. 5]. The fire baked its clay tablets, which are
+lists of its last months. They are why this story can be told at all, and they never name an enemy.
+The rowers and what became of the people follow a paper by Shelley Wachsmann [WA], who offers it as
+a working hypothesis.
+
+| In the game | Grade | Note |
+|---|---|---|
+| "Thus the watchers are guarding the coast", and a list of commands | Attested | The heading of a tablet [WA]. Ten commands is the usual count |
+| They watch for raiders | Debated | Cline finds it unclear what these tablets record, or what was watched for [C1, ch. 5]. One article reads them as being about farm work |
+| Raiders land, and burn towns | Invented | |
+| Bronze is taken from the shrines for points | Attested | Apparently from temple stores [WA]. That one shrine gave it all, and that a Follower fetched it, is the game's |
+| Followers in chariots | Debated | The tablets put a "Follower" with some of the commands. What he did there is not said |
+| Rowers called up from the towns, so many from each | Attested | Roowa 8, Rhion 5, Porapi 4, Tetarane 6 and Aponewe 7, as on the smallest tablet [WA]. The largest lists about 600. The other numbers are invented |
+| Where the towns lie | Invented | Rhion may be on the gulf. For most of the others only the name is known |
+| King Enkhelyawon | Debated | The name is on the tablets, spelled e-ke-ra-wo. He may have been the ruler [WA] |
+| The rowers take the people away | Debated | Wachsmann's idea. The excavators found no human remains in the palace and hardly any metal [WA]. Other uses for so many rowers are war, trade or a festival |
+| The king has his own palace burned | Debated | Wachsmann thinks it possible. Most assume an attack [C1, ch. 5] |
+| A great fleet at the end | Invented | |
+
 **The Eighth Year**
 
 | In the game | Grade | Note |
@@ -530,6 +552,7 @@ The date is Cline's in 2014 [C1, ch. 2]. Many others prefer 1457 BC.
 - What the third man in a Hittite chariot did.
 - Whether Aegean warriors ever fought from their chariots.
 - What crews manned the chariots of Cyprus and Crete.
+- Who burned Pylos, and what its six hundred rowers were for.
 
 ## Other sources
 
@@ -541,5 +564,5 @@ The date is Cline's in 2014 [C1, ch. 2]. Many others prefer 1457 BC.
 - [Siege warfare in the Middle Bronze Age Levant](https://isac.uchicago.edu/sites/default/files/uploads/shared/docs/burkeaa.pdf) (A. Burke)
 - [The siege of Razama](https://www.scribd.com/document/581818943/Siege-of-Razama) (tunnels, about 1765 BC)
 - [The Uluburun ship](https://cgs.la.psu.edu/wp-content/uploads/sites/27/2020/12/Pulak-2008-Reading.pdf) (C. Pulak, 2008)
-- [The Pylos rower tablets](https://ancmed.ulb.be/Bibliography/Wachsmann%2C%20The%20Pylos%20Rower%20Tablets%20Reconsidered%20%281999%29.pdf) (S. Wachsmann, 1999)
+- **[WA]** [The Pylos rower tablets](https://ancmed.ulb.be/Bibliography/Wachsmann%2C%20The%20Pylos%20Rower%20Tablets%20Reconsidered%20%281999%29.pdf) (S. Wachsmann, 1999)
 - [Greek and Roman artillery](https://en.wikipedia.org/wiki/Greek_and_Roman_artillery) (Wikipedia)

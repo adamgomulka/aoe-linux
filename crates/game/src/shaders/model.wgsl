@@ -126,7 +126,7 @@ fn place(v: VIn, i: Inst) -> VOut {
     else if mat == 4u { c *= tint * 2.0; c = mix(c, dot(c, vec3f(0.35, 0.55, 0.10)) * vec3f(1.75, 1.22, 0.55), g.fate.x * 0.55); }
     out.col = c;
     out.mat = mat;
-    out.id = u32(i.progress * 1000.0) | (u32(clamp(i.fade, 0.0, 1.0) * 255.0) << 16u);
+    out.id = u32(i.progress * 1000.0) | (u32(clamp(i.fade, 0.0, 1.0) * 255.0) << 16u) | (((i.flags >> 16u) & 7u) << 24u);
     out.local.y = out.local.y / max(m.height, 0.01);
     return out;
 }
@@ -142,7 +142,7 @@ fn dither(p: vec2f) -> f32 { return fract(52.9829189 * fract(dot(floor(p), vec2f
 fn cut(v: VOut) {
     let prog = f32(v.id & 0xffffu) / 1000.0;
     if prog < 0.999 && v.local.y > prog + 0.02 { discard; }
-    if dither(v.clip.xy) > f32(v.id >> 16u) / 255.0 { discard; }
+    if dither(v.clip.xy) > f32((v.id >> 16u) & 0xffu) / 255.0 { discard; }
 }
 
 struct Pre { @location(0) nrm: vec4f };
@@ -159,6 +159,12 @@ struct Pre { @location(0) nrm: vec4f };
     let q = v.world * 1.3;
     let grain = textureSample(t_noise, s_rep, q.xz * 0.35 + q.y * 0.27).r * 0.5 + textureSample(t_noise, s_rep, q.xy * 0.9 + q.z * 0.4).g * 0.5;
     var a = v.col * (0.78 + 0.44 * grain);
+    // Fire blackens a building from the roof down, in patches.
+    let soot = f32(v.id >> 24u) / 7.0;
+    if soot > 0.0 {
+        let black = smoothstep(1.02 - soot, 1.42 - soot, grain * 0.75 + clamp(v.local.y, 0.0, 1.0) * 0.45);
+        a = mix(a, vec3f(0.018, 0.015, 0.013) + a * 0.05, black * 0.94);
+    }
     var c = shade(a, n, l);
     let e = normalize(g.cam.xyz - v.world);
     if v.mat == 2u {

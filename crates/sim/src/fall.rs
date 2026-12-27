@@ -96,6 +96,9 @@ impl World {
     }
     /// 0 to 1: how far the age has run out. The light goes with it.
     pub fn dusk(&self) -> f32 {
+        if self.story.is_some() {
+            return self.evening();
+        }
         self.since().map_or(0.0, |t| (t as f32 / LENGTH as f32).min(1.0))
     }
     /// Percent of a harvest left to a people in the drought.
