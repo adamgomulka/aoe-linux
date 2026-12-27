@@ -179,7 +179,8 @@ fn duel(a: (UnitKind, usize), b: (UnitKind, usize)) -> (usize, usize) {
 #[test]
 fn counters_work() {
     use UnitKind::*;
-    for (win, lose) in [(Spearman, Chariot), (Swordsman, Spearman), (Slinger, Archer), (Chariot, Archer), (RoyalGuard, Swordsman), (Archer, Levy), (Spearman, Maryannu), (HeavyChariot, Archer), (HeavyChariot, Chariot)] {
+    for (win, lose) in [(Spearman, Chariot), (Swordsman, Spearman), (Slinger, Archer), (Chariot, Archer), (RoyalGuard, Swordsman), (Archer, Levy), (Spearman, Maryannu), (HeavyChariot, Archer), (HeavyChariot, Chariot),
+        (Spearman, ChariotWarrior), (ChariotWarrior, Archer), (GreatShield, Archer), (GreatShield, Chariot), (Swordsman, GreatShield)] {
         let (a, b) = duel((win, 8), (lose, 8));
         assert!(a > 0 && b == 0, "8 {win:?} v 8 {lose:?}: {a} v {b}");
     }
@@ -192,7 +193,8 @@ fn counters_work() {
 
 #[test]
 fn siege_breaks_what_blades_cannot() {
-    let ticks = |k: UnitKind| {
+    // Ticks until the Palace falls or the limit, and what is left of it.
+    let siege = |k: UnitKind, limit: u32| {
         let mut w = quiet(11);
         let h = hall(&w, 1);
         let r = w.bldgs.get(h).unwrap().rect();
@@ -202,16 +204,19 @@ fn siege_breaks_what_blades_cannot() {
             w.spawn(0, k, V2::tile(x, y))
         }).collect();
         w.step(&[(0, Cmd::Attack { units: ids, target: Target::Building(h), queue: false })]);
-        for t in 0..12000 {
+        for t in 0..limit {
             w.step(&[]);
             if w.bldgs.get(h).is_none() {
-                return t;
+                return (t, 0);
             }
         }
-        12000
+        (limit, w.bldgs.get(h).unwrap().hp)
     };
-    let (ram, club) = (ticks(UnitKind::Ram), ticks(UnitKind::Levy));
+    let (ram, club) = (siege(UnitKind::Ram, 12000).0, siege(UnitKind::Levy, 12000).0);
     assert!(ram < 1200 && ram * 3 < club, "ram {ram}, club {club}");
+    let full = BuildingKind::Palace.def().hp;
+    let (car, sword) = (full - siege(UnitKind::ChariotWarrior, 300).1, full - siege(UnitKind::Swordsman, 300).1);
+    assert!(car * 4 < sword, "chariots are no use against walls: sword {sword}, chariot {car}");
 }
 
 #[test]
@@ -323,12 +328,12 @@ fn each_people_has_its_strengths() {
     let at = |c: Civ| &w[c as usize];
     let plain = at(Civ::Assyria);
     assert_eq!(at(Civ::Hatti).unit_cost(0, Chariot), Chariot.def().cost.map(|v| v * 85 / 100));
-    // Bowmen on wheels gain from bows, javelins from bronze.
-    let mut taught = seat(Civ::Hatti);
+    // Bowmen on wheels gain from bows. Warriors who step down to fight gain from bronze.
+    let mut taught = seat(Civ::Mycenae);
     taught.players[0].techs = 1 << Tech::ReedArrows as u32;
-    assert_eq!([Chariot, HeavyChariot].map(|k| (taught.unit_attack(0, k) - k.def().atk, taught.unit_range(0, k) - k.def().range)), [(1, ONE / 2), (0, 0)]);
+    assert_eq!([Chariot, HeavyChariot, ChariotWarrior].map(|k| (taught.unit_attack(0, k) - k.def().atk, taught.unit_range(0, k) - k.def().range)), [(1, ONE / 2), (1, ONE / 2), (0, 0)]);
     taught.players[0].techs = 1 << Tech::ForgedBlades as u32;
-    assert_eq!([Chariot, HeavyChariot].map(|k| taught.unit_attack(0, k) - k.def().atk), [0, 1]);
+    assert_eq!([Chariot, HeavyChariot, ChariotWarrior].map(|k| taught.unit_attack(0, k) - k.def().atk), [0, 0, 1]);
     assert!(at(Civ::Mycenae).unit_cost(0, Galley)[1] < plain.unit_cost(0, Galley)[1]);
     assert_eq!(at(Civ::Crete).building_cost(0, Harbour)[1] * 2, plain.building_cost(0, Harbour)[1]);
     assert!(at(Civ::Crete).unit_speed(0, Merchantman) > plain.unit_speed(0, Merchantman));
@@ -345,6 +350,13 @@ fn each_people_has_its_strengths() {
             assert_eq!(at(c).can_train(0, k) == Err(No::People), k.def().civ != Some(c), "{k:?} {c:?}");
         }
     }
+    // Everyone has chariots, but around the Aegean they only carry warriors to the fight.
+    for c in Civ::ALL {
+        let has = |k: UnitKind| at(c).can_train(0, k) != Err(No::People);
+        assert_eq!([Chariot, ChariotWarrior].map(has), if matches!(c, Civ::Mycenae | Civ::Crete) { [false, true] } else { [true, false] }, "{c:?}");
+        assert!([Gazelle, SeaRaider, RaiderShip, LandRaider].into_iter().all(|k| !has(k)), "{c:?}");
+    }
+    assert_eq!(GreatShield.def().cost[Res::Metal as usize], 0, "Crete has no copper of its own");
 }
 
 #[test]

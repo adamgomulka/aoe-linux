@@ -5,11 +5,11 @@
 //! instances and issues one indirect multi-draw for every model in the scene.
 
 use super::gpu::*;
-use super::mesh::Vertex;
+use super::mesh::{Model, Vertex};
 use super::models::{self, Id};
 use bytemuck::{Pod, Zeroable};
 use cc_sim::{Map, Terrain};
-use glam::{Mat4, Vec3, Vec4, vec3};
+use glam::{Mat3, Mat4, Vec2, Vec3, Vec4, vec2, vec3};
 use std::collections::HashMap;
 use wgpu::*;
 
@@ -220,6 +220,8 @@ struct Land {
 
 pub struct World3d {
     ids: HashMap<Id, u32>,
+    /// How each unit is turned for its picture, and what it covers in the view plane.
+    views: HashMap<Id, (f32, [Vec2; 2])>,
     meshes: Vec<MeshInfo>,
     counts: Vec<u32>,
     globals: Buffer,
@@ -380,12 +382,32 @@ fn noise_texture(g: &Gpu) -> Texture {
     t
 }
 
+/// Right, up and towards the viewer, for the pictures on buttons.
+fn icon_axes() -> [Vec3; 3] {
+    let dir = vec3(0.55, 0.62, 1.0).normalize();
+    let right = Vec3::Y.cross(dir).normalize();
+    [right, dir.cross(right), dir]
+}
+
+fn icon_view(id: Id, m: &Model) -> (f32, [Vec2; 2]) {
+    let yaw = match id {
+        Id::Unit(k) if matches!(k.def().class, cc_sim::Class::Rider | cc_sim::Class::Ship) => 0.95,
+        Id::Unit(_) => 0.25,
+        _ => 0.0,
+    };
+    let [right, up, _] = icon_axes();
+    let turn = Mat3::from_rotation_y(yaw);
+    let seen = m.verts.iter().map(|v| turn * Vec3::from(v.pos)).map(|p| vec2(p.dot(right), p.dot(up)));
+    (yaw, seen.fold([Vec2::INFINITY, Vec2::NEG_INFINITY], |[lo, hi], p| [lo.min(p), hi.max(p)]))
+}
+
 impl World3d {
     pub fn new(g: &Gpu) -> World3d {
         let all = models::all();
-        let (mut verts, mut index, mut meshes, mut ids) = (Vec::<Vertex>::new(), Vec::<u32>::new(), Vec::new(), HashMap::new());
+        let (mut verts, mut index, mut meshes, mut ids, mut views) = (Vec::<Vertex>::new(), Vec::<u32>::new(), Vec::new(), HashMap::new(), HashMap::new());
         for (i, (id, m)) in all.iter().enumerate() {
             let (radius, height) = m.bounds();
+            views.insert(*id, icon_view(*id, m));
             meshes.push(MeshInfo {
                 first_index: index.len() as u32, index_count: m.index.len() as u32, base_vertex: verts.len() as u32, slot: 0,
                 radius: radius * 1.15 + 0.05, height, max_dist: m.max_dist, kind: m.kind, pivots: m.pivots,
@@ -488,7 +510,7 @@ impl World3d {
         });
         let shadows = if g.rt { Shadows::Traced } else { Shadows::Map };
         World3d {
-            noise: noise_texture(g), counts: vec![0; nm], ids, meshes, globals, mesh_buf, inst, args, verts: vb, index: ib, decals, parts,
+            noise: noise_texture(g), counts: vec![0; nm], ids, views, meshes, globals, mesh_buf, inst, args, verts: vb, index: ib, decals, parts,
             base_l, lit_l, denoise_l, post_l, model_g, cull_g, decal_g, part_g, base_g: None, s_rep, s_clamp, s_cmp, shadow, cull_p, denoise_p,
             pre_model, pre_ground, sun_model, sun_ground, pipes: HashMap::new(), down_p, up_p, tone_p, icon_p, targets: None, rt, clock, land: None,
             fixed: Vec::new(), fixed_dirty: false, shadows, samples: 4, grid: false, sun_dir: vec3(-0.52, 0.72, 0.46).normalize(), next_part: 0,
@@ -918,20 +940,24 @@ impl World3d {
         self.set_map(g, &tiny);
         self.resize(g, w, h);
         // An orthographic sheet: each model sits on its own spot in the view plane.
-        let dir = vec3(0.55, 0.62, 1.0).normalize();
-        let right = Vec3::Y.cross(dir).normalize();
-        let up = dir.cross(right);
+        let [right, up, dir] = icon_axes();
         let mut cells = HashMap::new();
         let mut inst = Vec::new();
         for (k, (id, m)) in list.iter().enumerate() {
             let (cx, cy) = (k as u32 % ICON_COLS, k as u32 / ICON_COLS);
             let info = &self.meshes[*m as usize];
             let person = matches!(id, Id::Unit(_));
-            let long = matches!(id, Id::Unit(k) if matches!(k.def().class, cc_sim::Class::Rider | cc_sim::Class::Ship));
-            let s = if person { (0.88 / info.height).min(0.80).min(0.56 / info.radius) } else { 0.46 / (info.radius / 1.15) };
+            let (yaw, [lo, hi]) = self.views[id];
             let c = right * (cx as f32 + 0.5) - up * (cy as f32 + 0.5);
-            let pos = c - Vec3::Y * info.height * 0.5 * s;
-            inst.push(Inst { pos: pos.to_array(), scale: s, mesh: *m, flags: 0, yaw: if long { 0.95 } else if person { 0.25 } else { 0.0 }, ..Default::default() });
+            // Units fill their cell; buildings and props keep their sizes to one another.
+            let (s, mid) = if person {
+                let size = hi - lo;
+                ((0.94 / size.x).min(0.94 / size.y).min(0.80), (lo + hi) / 2.0)
+            } else {
+                (0.46 / (info.radius / 1.15), up.y * vec2(0.0, info.height / 2.0))
+            };
+            let pos = c - (right * mid.x + up * mid.y) * s;
+            inst.push(Inst { pos: pos.to_array(), scale: s, mesh: *m, flags: 0, yaw, ..Default::default() });
             cells.insert(*id, [cx as f32 / ICON_COLS as f32, cy as f32 / rows as f32, (cx + 1) as f32 / ICON_COLS as f32, (cy + 1) as f32 / rows as f32]);
         }
         let look = look_to(dir * 50.0, -dir);

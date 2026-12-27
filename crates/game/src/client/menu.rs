@@ -82,7 +82,7 @@ fn emblem(c: Civ) -> M {
         Civ::Egypt => M::Unit(UnitKind::NubianBowman),
         Civ::Hatti => M::Unit(UnitKind::HeavyChariot),
         Civ::Mycenae => M::Unit(UnitKind::PanoplyBearer),
-        Civ::Crete => M::Unit(UnitKind::Galley),
+        Civ::Crete => M::Unit(UnitKind::GreatShield),
         Civ::Cyprus => M::Prop(Prop::Metal),
         Civ::Canaan => M::Unit(UnitKind::Maryannu),
         Civ::Assyria => M::Unit(UnitKind::Sapper),

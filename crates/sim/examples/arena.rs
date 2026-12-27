@@ -1,5 +1,5 @@
 //! Play computer-only matches in parallel and report pacing, balance and tick cost.
-//! arena [matches] [minutes] [players] [land 0-5, or none for all in turn]
+//! arena [matches] [minutes] [players] [land 0-5, or "all" in turn] [first match]
 use cc_sim::*;
 use rayon::prelude::*;
 use std::time::Instant;
@@ -8,7 +8,8 @@ fn main() {
     let arg = |i: usize, d: u32| std::env::args().nth(i).and_then(|a| a.parse().ok()).unwrap_or(d);
     let (matches, minutes, players) = (arg(1, 12), arg(2, 45), arg(3, 2) as usize);
     let land = std::env::args().nth(4).and_then(|a| a.parse::<usize>().ok());
-    let rows: Vec<String> = (0..matches as usize).into_par_iter().map(|m| {
+    let first = arg(5, 0) as usize;
+    let rows: Vec<String> = (first..first + matches as usize).into_par_iter().map(|m| {
         let lv = |i: usize| if players == 2 && m % 3 == 0 { [Difficulty::Gentle, Difficulty::Fierce][i % 2] } else { Difficulty::Fierce };
         let cfg = Config {
             seed: 100 + m as u64, map: MapKind::ALL[land.unwrap_or(m) % MapKind::ALL.len()], size: if players > 2 { 160 } else { 112 }, reveal: false, collapse: true,

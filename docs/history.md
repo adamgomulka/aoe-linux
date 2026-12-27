@@ -24,14 +24,22 @@ Two more are used to check and correct them:
   all antiquity, written before much of the climate evidence. Its account of a Dorian
   invasion is not followed: Cline finds no evidence for one [C2, prologue].
 
-Six papers settle particular points:
+Ten more settle particular points:
 
+- R. H. Beal, *The Organisation of the Hittite Military* (Heidelberg, 1992), cited by page:
+  **[BE]**.
 - R. Drews, "Medinet Habu: Oxcarts, Ships, and Migration Theories", *Journal of Near Eastern
   Studies* 59 (2000): **[D]**.
 - H. G. Güterbock, "The Hittite Conquest of Cyprus Reconsidered", *Journal of Near Eastern
   Studies* 26 (1967): **[G]**.
+- M. A. Littauer and J. H. Crouwel, "Chariots in Late Bronze Age Greece", *Antiquity* 57
+  (1983): **[LC]**.
+- B. Molloy, "Martial Minoans? War as Social Process, Practice and Event in Bronze Age
+  Crete", *Annual of the British School at Athens* 107 (2012): **[M]**.
 - J. Neumann and S. Parpola, "Climatic Change and the Eleventh-Tenth-Century Eclipse of
   Assyria and Babylonia", *Journal of Near Eastern Studies* 46 (1987): **[NP]**.
+- J. N. Postgate, "The Land of Assur and the Yoke of Assur", *World Archaeology* 23 (1992):
+  **[PO]**.
 - W. Powell and others, "Tin from Uluburun shipwreck shows small-scale commodity exchange
   fueled continental tin supply across Late Bronze Age Eurasia", *Science Advances* 8 (2022):
   **[P]**.
@@ -59,12 +67,12 @@ The eight are the societies Cline calls the "G8" of their time [C2, preface].
 | People | Strengths in the game | Basis |
 |---|---|---|
 | Egyptians | Food and fields; Nubian Bowman | The Nile; Nubian archers in Egyptian service |
-| Hittites | Chariots; Three-man Chariot | Crews of three at Qadesh, against two in Egypt [B, ch. 34; W] |
-| Mycenaeans | Building and ships; Panoply Bearer | Large palace building works [C2, ch. 6]; rower tablets from Pylos; bronze armour from Dendra. How common such armour was is debated |
-| Minoans | Ships and fishing | "Keftiu-ships" in Egyptian records. Their rule of the seas is a later Greek claim, now questioned [C1, ch. 1]. Debated |
+| Hittites | Chariots; Three-man Chariot | Crews of three at Qadesh, against two in Egypt [B, ch. 34; W; BE, p. 149]. Chariots were the chief arm of Hatti [BE] |
+| Mycenaeans | Building and ships; Panoply Bearer | Large palace building works [C2, ch. 6]; rower tablets from Pylos; bronze armour from Dendra. A replica of about 15 kg could be fought in on foot [M]. How common such armour was is debated |
+| Minoans | Ships and fishing; Great Shield | "Keftiu-ships" in Egyptian records. Their rule of the seas is a later Greek claim, now questioned [C1, ch. 1]; Molloy finds it plausible but speculative [M]. Debated. The shield is attested, see below |
 | Cypriots | Copper, trade, metalwork | Some thirty thousand pounds of copper in one shipment to Egypt [C1, ch. 2]; early lead in ironworking [C2, ch. 3] |
-| Canaanites | Timber, trade; Maryannu | Cedar fetched from Lebanon [C1, ch. 1]; the merchants of Ugarit [C1, ch. 3 and 4] |
-| Assyrians | Armour, plunder; Sapper | Took what they needed by conquest and tribute [C2, ch. 6]. Tunnels at sieges are known from the Mari age, and Tiglath-Pileser I (about 1100 BC) had a mountain road cut with bronze picks [B, ch. 41]. Assyrian digging under walls in this period is an inference |
+| Canaanites | Timber, trade; Maryannu | Cedar fetched from Lebanon [C1, ch. 1]; the merchants of Ugarit [C1, ch. 3 and 4]. A king's charter made a man a *maryannu*, just below the nobility. They are known from Mittanni and lands once under it, Ugarit among them. Many fought from chariots, but not all [BE, p. 180] |
+| Assyrians | Armour, plunder; Sapper | Took what they needed by conquest and tribute [C2, ch. 6; PO]. Tunnels at sieges are known from the Mari age and from the Hittites, one of whose commanders wrote that he could not take a city by battering, undermining or a ramp [BE, p. 402]. Tiglath-Pileser I (about 1100 BC) had a mountain road cut with bronze picks [B, ch. 41]. That Assyrians dug under walls in this period is an inference |
 | Babylonians | Fields, learning, clay | River farming and scribes. Ruled by the Kassites in this period [C1, ch. 1] |
 
 Simplified: each strength stands for one thing a people was known for. None was alone in it.
@@ -73,6 +81,14 @@ Simplified: each strength stands for one thing a people was known for. None was 
 
 - **Panoply Bearer**: plates of bronze and a boar's-tusk helmet, after the armour from
   Dendra. Attested.
+- **Great Shield**: a man-high shield of hide over wicker, pinched like a figure eight, with a
+  long spear and a boar's-tusk helmet. Pictures from Crete show such gear for centuries, and
+  spears far more often than swords [M]. Attested. He costs no copper because the island has no
+  source of it worth working [M]. His spearhead would have been bronze all the same, so that is
+  simplified.
+- **Three-man Chariot**: long robes in bands of blue, yellow and red, as Egyptian reliefs paint
+  them. They probably stand for scale armour, and scales were found at the Hittite capital [BE,
+  p. 150]. Their horses wore it too [BE, p. 152].
 - **Chariot crews**: two for most peoples, three for the Hittites. Attested. See *War on land*
   for what they did.
 - **Houses** are of mud brick with flat roofs, as across most of the region. Simplified: every
@@ -84,15 +100,29 @@ Simplified: each strength stands for one thing a people was known for. None was 
 
 ## War on land
 
-- **Chariots** are the mounted arm. Cavalry that fought from horseback came later.
-- **Chariots shoot.** A driver and a bowman are attested for Egypt. The game gives the same
-  crew to every people but the Hittites, which is simplified.
+- **Chariots** are the mounted arm. Massed cavalry came later. Small bands of armed riders are
+  likely in several armies, but they counted for little beside the chariots [BE, pp. 190-198].
+- **Chariots shoot.** A driver and a bowman are attested for Egypt, and the bow was the
+  chariot's weapon across the Near East [LC; BE]. The game gives this crew to every people
+  outside the Aegean. For Cyprus that is an assumption.
+- **Around the Aegean warriors ride to the fight.** Littauer and Crouwel find no bows or quivers
+  on the chariots of Late Bronze Age Greece, and argue that nobody could use a thrusting spear
+  from one at speed. To them the men with spear, shield and greaves on the vases were foot
+  soldiers who were driven to battle [LC]. Others, Greenhalgh and Drews among them, have
+  warriors fight from chariots [LC; M]. Debated. In the game the Chariot Warrior of the
+  Mycenaeans and Minoans steps down to strike. Simplified: he still counts as a rider while on
+  foot, and the Minoans get him by analogy.
 - **The Hittite three** are debated. Many books have them charge with long thrusting spears.
-  Wernick argues against it: Hittite texts link chariots with javelins and bows, a relief of
-  Seti I shows archery gear on Hittite chariots, and earlier work showed that a long lance
-  could not be used from one [W]. Bauer has a driver, an archer and a shieldman [B, ch. 34]. The game has a
-  driver, a shieldbearer and a javelin thrower. Wernick, with Drews and Schulman, thinks the
-  third was a runner who fought on foot beside the chariot. The game leaves that out.
+  Wernick argues against it: Hittite texts link chariots with bows and javelins [W]. For Beal
+  the weapon was the bow. A relief of Seti I shows a crew of two, one with a bow and one with
+  a shield, and no Hittite text is known to put a spear on a chariot [BE, pp. 148-149]. By
+  Qadesh there was a third man. Some reliefs put a spear of seven or eight feet in the crew's
+  hands, and Beal suggests that carrying it may have been his work [BE, p. 149]. Littauer and
+  Crouwel think such spears were for use on the ground [LC]. Bauer has a driver, an archer and a
+  shieldman [B, ch. 34]. So does the game, with two spears standing at the back. Wernick, with
+  Drews and Schulman, thinks the third was a runner who fought on foot beside the chariot. Beal
+  finds that most unlikely: the pharaoh had runners of his own, yet three men to a chariot
+  surprised him [BE, p. 202].
 - **Outrunners** are mounted scouts. Attested for Egypt: three of the four Egyptian riders in
   Ramses II's pictures of Qadesh are labelled as scouts. All carry whips, and some bows and
   quivers [S]. Giving them to every people is simplified, though Hittite messengers rode too. They do
@@ -104,16 +134,24 @@ Simplified: each strength stands for one thing a people was known for. None was 
 - **No stone throwers.** The catapult is traditionally dated to Syracuse in 399 BC, and
   machines that threw stones came later.
 
+**Numbers at Qadesh** (about 1274 BC). The pharaoh's count of his enemies comes to 37,000 foot
+soldiers and 3,500 chariots, or about 47,500 men. Beal compares it with the Egyptian army, which
+he puts at about 41,000, and finds 40,000 to 50,000 likely for each side [BE, pp. 292-296].
+Bauer gives the Egyptians only 20,000 [B, ch. 34]. In the game a people fields a hundred or two.
+
 ## War at sea
 
 - **No rams.** The earliest claimed ram is on an Athenian brooch of about 850 BC, and
   others put the invention centuries later. Debated, but not Bronze Age on most readings.
 - **Boarding and archery** decide sea fights, as in the relief at Medinet Habu, which shows
   bows, long spears and grappling hooks.
-- **Hittites at sea.** Their last king, Suppiluliuma II, met ships of Cyprus three times,
-  burned them on the water, then fought a crowd of enemies ashore. His father had conquered the
-  island and set it a tribute of gold and copper [C1, ch. 3; B, ch. 41; G]. Attested. Whether
-  he fought Cypriots or invaders who had taken Cyprus is left open [G].
+- **Hittites at sea.** There is no evidence of a standing Hittite navy. Ships came from subject
+  ports such as Ugarit, which was once told to send 150, and were probably merchantmen pressed
+  into service. Whether anyone built ships only for war is unproven [BE, pp. 206-209]. Letting
+  Hittites build their own Galleys is simplified. Their last king, Suppiluliuma II, met ships of
+  Cyprus three times, burned them on the water, then fought a crowd of enemies ashore. His
+  father had conquered the island and set it a tribute of gold and copper [C1, ch. 3; B, ch. 41;
+  G]. Attested. Whether he fought Cypriots or invaders who had taken Cyprus is left open [G].
 - **Loose-footed sails** are shown on both sides' ships in the same relief. Attested.
 - **Merchantmen** follow the Uluburun wreck of about 1300 BC: ten tons of Cypriot copper, one
   of tin, and goods from at least seven lands [C1, ch. 3]. That was enough bronze for the
@@ -152,9 +190,11 @@ What the sources say:
   38].
 - **Assyria and Babylonia** held on for another century, then met the same troubles from another
   side. A chronicle has famine in Assyria in 1082 BC so bad that people ate each other, while
-  Aramaeans took the roads and towns. The harvest failed again about 1080. Between 1068 and
-  1047 Aramaeans and Sutians plundered Babylonia [NP; B, ch. 41; C2, ch. 2]. Before that,
-  Tiglath-Pileser I had beaten 20,000 Mushki who came down from the north [B, ch. 41].
+  Aramaeans took the roads and towns. The harvest failed again about 1080. Between 1068 and 1047
+  Aramaeans and Sutians plundered Babylonia [NP; B, ch. 41; C2, ch. 2]. Before that,
+  Tiglath-Pileser I had beaten 20,000 Mushki who came down from the north [B, ch. 41]. Postgate
+  also blames the Aramaeans for the loss of Assyria's provinces. Poor rain may have worked twice
+  over, by weakening its farms and by driving them north for pasture [PO].
 - **Ugarit fell** about 1190 to 1185 BC. Its letter about enemy ships may belong to the
   earlier wave, and was not found in a kiln as was long said [C1, ch. 4].
 - **Earthquakes** may have struck over a span of years, not in one blow [C1, ch. 3 to 5].
@@ -196,14 +236,14 @@ Simplified: the game treats all Canaanites as level 1. Ugarit itself was destroy
 
 ## Still open
 
-- Numbers at Qadesh (about 1274 BC). Bauer gives 20,000 Egyptians, by the pharaoh's own
-  count, against 48,000 Hittites with nearly 3,000 chariots [B, ch. 34]. Other accounts differ.
 - What each raiding people wore. The pictures and the names do not match up neatly.
 - The six lands are types of country, not real places.
 - Dress and arms of Kassite Babylonia and Middle Assyria, which are thinly recorded.
-- Siege tunnels: a firm text for Assyria in this period.
+- Siege tunnels: a text for Assyria itself in this period. The Hittites have one.
 - What Aramaeans, Sutians and Mushki wore and carried.
 - What the third man in a Hittite chariot did.
+- Whether Aegean warriors ever fought from their chariots.
+- What crews manned the chariots of Cyprus and Crete.
 
 ## Other sources
 

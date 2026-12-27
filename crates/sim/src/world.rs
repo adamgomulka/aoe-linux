@@ -484,7 +484,7 @@ impl World {
     }
     pub fn can_train(&self, p: u8, k: UnitKind) -> Result<(), No> {
         let (d, pl) = (k.def(), &self.players[p as usize]);
-        if k == UnitKind::Gazelle || d.civ.is_some_and(|c| c != pl.civ) {
+        if !k.open_to(pl.civ) {
             return Err(No::People);
         }
         if pl.era < d.era { Err(No::Era(d.era)) } else { Ok(()) }
@@ -600,7 +600,7 @@ impl World {
                     Dmg::Pierce => b.atk - arm[1],
                     Dmg::Siege => b.atk,
                 };
-                let dmg = base.max(1) + extra;
+                let dmg = (base.max(1) + extra).max(1);
                 let u = self.units.get_mut(id).unwrap();
                 if u.hp <= 0 {
                     return;
@@ -642,7 +642,7 @@ impl World {
                     Dmg::Pierce => b.atk - arm[1],
                     Dmg::Siege => b.atk,
                 };
-                t.hp -= base.max(1) + extra;
+                t.hp -= (base.max(1) + extra).max(1);
                 t.hurt_at = tick;
                 let (kind, owner, at, dead) = (t.kind, t.owner, t.rect().center(), t.hp <= 0);
                 if dead {

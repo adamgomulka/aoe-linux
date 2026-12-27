@@ -73,9 +73,9 @@ impl Civ {
     pub fn traits(self) -> [&'static str; 3] {
         match self {
             Civ::Egypt => ["Settlers and boats gather food 15% faster", "Fields hold 40% more food", "Fields the Nubian Bowman, a rapid archer"],
-            Civ::Hatti => ["Horses and chariots cost 15% less", "Stables train 25% faster", "Fields the Three-man Chariot, with shield and javelins"],
+            Civ::Hatti => ["Horses and chariots cost 15% less", "Stables train 25% faster", "Fields the Three-man Chariot, armoured in scales"],
             Civ::Mycenae => ["Builders work 25% faster", "Ships cost 15% less", "Fields the Panoply Bearer, who shrugs off arrows"],
-            Civ::Crete => ["Ships sail 15% faster", "Fishing Boats net 25% more", "Harbours cost half as much"],
+            Civ::Crete => ["Ships sail 15% faster", "Boats net 25% more fish; Harbours cost half", "Fields the Great Shield, who needs no copper"],
             Civ::Cyprus => ["Settlers mine copper 25% faster", "Merchants take a smaller cut", "Crafts at the Bronze Workshop cost 25% less"],
             Civ::Canaan => ["Settlers cut timber 20% faster", "Merchants take a smaller cut", "Fields the Maryannu, an archer in a light chariot"],
             Civ::Assyria => ["Infantry have +1 armour", "Destroyed buildings yield plunder", "Fields the Sapper, who undermines walls"],
@@ -85,6 +85,10 @@ impl Civ {
     /// Far from the sea: raided overland, by tribes driven on by drought.
     pub fn inland(self) -> bool {
         matches!(self, Civ::Assyria | Civ::Babylon)
+    }
+    /// Around the Aegean chariots carried warriors to the fight, and nobody is shown fighting from one.
+    pub fn aegean(self) -> bool {
+        matches!(self, Civ::Mycenae | Civ::Crete)
     }
     /// How well this people weathers the collapse, 1 (best) to 5, after table 5 of Cline's *After 1177 B.C.*
     pub fn fragility(self) -> i32 {
@@ -149,6 +153,8 @@ pub enum UnitKind {
     SeaRaider,
     RaiderShip,
     LandRaider,
+    ChariotWarrior,
+    GreatShield,
 }
 
 pub struct UnitDef {
@@ -197,12 +203,12 @@ const SHIP: UnitDef = UnitDef {
 pub const RADIUS_MAX: i32 = 640;
 
 impl UnitKind {
-    pub const ALL: [UnitKind; 24] = [
+    pub const ALL: [UnitKind; 26] = [
         UnitKind::Settler, UnitKind::Levy, UnitKind::Spearman, UnitKind::Swordsman, UnitKind::RoyalGuard,
         UnitKind::Slinger, UnitKind::Archer, UnitKind::Outrunner, UnitKind::Chariot, UnitKind::Ram,
         UnitKind::SiegeTower, UnitKind::NubianBowman, UnitKind::PanoplyBearer, UnitKind::Sapper, UnitKind::Maryannu,
         UnitKind::Gazelle, UnitKind::FishingBoat, UnitKind::Merchantman, UnitKind::Galley, UnitKind::BoardingShip, UnitKind::HeavyChariot,
-        UnitKind::SeaRaider, UnitKind::RaiderShip, UnitKind::LandRaider,
+        UnitKind::SeaRaider, UnitKind::RaiderShip, UnitKind::LandRaider, UnitKind::ChariotWarrior, UnitKind::GreatShield,
     ];
     pub fn def(self) -> &'static UnitDef {
         &UNITS[self as usize]
@@ -211,13 +217,21 @@ impl UnitKind {
     pub fn trained(self) -> bool {
         !matches!(self, UnitKind::Gazelle | UnitKind::SeaRaider | UnitKind::RaiderShip | UnitKind::LandRaider)
     }
+    /// This people can train it, once its era comes.
+    pub fn open_to(self, c: Civ) -> bool {
+        self.trained() && match self {
+            UnitKind::Chariot => !c.aegean(),
+            UnitKind::ChariotWarrior => c.aegean(),
+            _ => self.def().civ.is_none_or(|o| o == c),
+        }
+    }
     pub fn military(self) -> bool {
         !matches!(self, UnitKind::Settler | UnitKind::Gazelle | UnitKind::FishingBoat | UnitKind::Merchantman)
     }
     pub fn sea(self) -> bool {
         self.def().sea
     }
-    /// Gains from better bows; everyone else from better blades. Javelins are headed with bronze.
+    /// Gains from better bows; everyone else from better blades.
     pub fn archery(self) -> bool {
         matches!(self.def().shot, Some(ShotKind::Arrow | ShotKind::Pebble))
     }
@@ -235,7 +249,7 @@ impl UnitKind {
     }
 }
 
-static UNITS: [UnitDef; 24] = [
+static UNITS: [UnitDef; 26] = [
     UnitDef { name: "Settler", desc: "Gathers, builds and repairs. The root of everything.", class: Class::Worker, hp: 32,
         speed: spd(115), sight: 6, atk: 3, reload: 32, bonus: &[(Class::Beast, 5)], radius: 260, cost: [50, 0, 0, 0],
         train: 380, from: BuildingKind::Palace, ..BASE },
@@ -275,7 +289,7 @@ static UNITS: [UnitDef; 24] = [
     UnitDef { name: "Sapper", desc: "Assyrian with pick and helmet, who digs out the foot of a wall.", hp: 105, atk: 14, armor: [3, 1],
         speed: spd(95), reload: 40, bonus: &[(Class::Building, 16), (Class::Infantry, 3)], cost: [65, 0, 0, 45], train: 500,
         era: Era::Late, civ: Some(Civ::Assyria), ..BASE },
-    UnitDef { name: "Maryannu", desc: "Noble Canaanite bowman in the lightest of chariots. Strikes from afar and is gone.", class: Class::Rider, hp: 72, atk: 6,
+    UnitDef { name: "Maryannu", desc: "Canaanite bowman, by charter of the king, in the lightest of chariots. Strikes from afar and is gone.", class: Class::Rider, hp: 72, atk: 6,
         dmg: Dmg::Pierce, range: ONE * 9 / 2, sight: 9, speed: spd(195), reload: 34, radius: 380, shot: Some(ShotKind::Arrow),
         cost: [55, 40, 0, 25], train: 520, era: Era::Late, from: BuildingKind::Stables, civ: Some(Civ::Canaan), ..BASE },
     UnitDef { name: "Gazelle", desc: "Wild game. Hunt it for food.", class: Class::Beast, hp: 14, speed: spd(150), sight: 4, atk: 0,
@@ -290,9 +304,9 @@ static UNITS: [UnitDef; 24] = [
     UnitDef { name: "Boarding Ship", desc: "Throws grappling hooks and takes ships by the spear.", hp: 230, speed: spd(190), atk: 16, reload: 44,
         range: ONE * 6 / 10, armor: [3, 7], bonus: &[(Class::Ship, 16), (Class::Building, 10)], radius: 620, cost: [0, 120, 0, 55], train: 640,
         era: Era::Late, ..SHIP },
-    UnitDef { name: "Three-man Chariot", desc: "Hittite driver, shieldbearer and javelin thrower. Heavier, and deadly close by.", class: Class::Rider, hp: 155,
-        atk: 12, dmg: Dmg::Pierce, range: ONE * 5 / 2, reload: 36, shot: Some(ShotKind::Javelin), armor: [2, 4], speed: spd(170), sight: 8,
-        radius: 400, bonus: &[(Class::Archer, 4), (Class::Infantry, 3)],
+    UnitDef { name: "Three-man Chariot", desc: "Hittite driver, shieldbearer and bowman. Scale armour covers men and horses.", class: Class::Rider, hp: 155,
+        atk: 9, dmg: Dmg::Pierce, range: ONE * 7 / 2, reload: 32, shot: Some(ShotKind::Arrow), armor: [3, 5], speed: spd(165), sight: 8,
+        radius: 400, bonus: &[(Class::Archer, 5)],
         cost: [95, 0, 0, 60], train: 600, era: Era::Late, from: BuildingKind::Stables, civ: Some(Civ::Hatti), ..BASE },
     UnitDef { name: "Sea Raider", desc: "One of the peoples of the sea, with a long slashing sword. Nobody knows whence.", hp: 82, atk: 10, armor: [1, 3],
         speed: spd(112), bonus: &[(Class::Spear, 3), (Class::Building, 7)], cost: [55, 0, 0, 30], era: Era::Great, ..BASE },
@@ -300,6 +314,12 @@ static UNITS: [UnitDef; 24] = [
         range: ONE * 6 / 10, armor: [2, 6], hold: 10, bonus: &[(Class::Ship, 10), (Class::Building, 6)], cost: [0, 100, 0, 0], era: Era::Great, ..SHIP },
     UnitDef { name: "Overland Raider", desc: "Out of the dry lands or the mountains: Aramaean, Sutian or Mushki.", hp: 76, atk: 9, armor: [1, 2],
         range: ONE * 75 / 100, speed: spd(120), bonus: &[(Class::Rider, 6), (Class::Building, 6)], cost: [55, 0, 0, 20], era: Era::Great, ..BASE },
+    UnitDef { name: "Chariot Warrior", desc: "Rides to the fight, then steps down with spear and shield. Runs down archers.", class: Class::Rider, hp: 110,
+        atk: 9, range: ONE * 75 / 100, reload: 32, armor: [1, 2], speed: spd(185), sight: 8, radius: 390,
+        bonus: &[(Class::Archer, 6), (Class::Building, -6)], cost: [75, 0, 0, 50], train: 560, era: Era::Late, from: BuildingKind::Stables, ..BASE },
+    UnitDef { name: "Great Shield", desc: "Minoan with a long spear, behind a man-high shield of hide and wicker. Slow; arrows hardly harm it.", class: Class::Spear, hp: 60,
+        atk: 5, range: ONE * 9 / 10, armor: [0, 5], speed: spd(92), bonus: &[(Class::Rider, 18)], cost: [55, 40, 0, 0], train: 440,
+        era: Era::Middle, civ: Some(Civ::Crete), ..BASE },
 ];
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -439,8 +459,8 @@ static TECHS: [TechDef; 17] = [
     TechDef { name: "Kiln Works", desc: "Settlers dig clay 20% faster.", at: BuildingKind::Storehouse, era: Era::Middle, cost: [90, 80, 0, 0], time: 700, needs: None },
     TechDef { name: "Deep Shafts", desc: "Settlers mine copper 20% faster.", at: BuildingKind::Storehouse, era: Era::Late, cost: [140, 110, 0, 0], time: 900, needs: None },
     TechDef { name: "Ox Carts", desc: "Settlers carry 5 more and walk 10% faster.", at: BuildingKind::Palace, era: Era::Middle, cost: [150, 80, 0, 0], time: 900, needs: None },
-    TechDef { name: "Hammered Edges", desc: "Foot soldiers and javelins strike for +1.", at: BuildingKind::Smithy, era: Era::Middle, cost: [100, 0, 0, 40], time: 800, needs: None },
-    TechDef { name: "Tin Bronze", desc: "A tenth part of tin. Foot soldiers and javelins strike for +2 more.", at: BuildingKind::Smithy, era: Era::Late, cost: [180, 0, 0, 120], time: 1100, needs: Some(Tech::ForgedBlades) },
+    TechDef { name: "Hammered Edges", desc: "Foot soldiers strike for +1.", at: BuildingKind::Smithy, era: Era::Middle, cost: [100, 0, 0, 40], time: 800, needs: None },
+    TechDef { name: "Tin Bronze", desc: "A tenth part of tin. Foot soldiers strike for +2 more.", at: BuildingKind::Smithy, era: Era::Late, cost: [180, 0, 0, 120], time: 1100, needs: Some(Tech::ForgedBlades) },
     TechDef { name: "Hide Armour", desc: "Soldiers gain +1 armour.", at: BuildingKind::Smithy, era: Era::Middle, cost: [100, 0, 40, 0], time: 800, needs: None },
     TechDef { name: "Scale Armour", desc: "Soldiers gain +1 blade and +2 pierce armour.", at: BuildingKind::Smithy, era: Era::Late, cost: [160, 0, 0, 130], time: 1100, needs: Some(Tech::HideArmour) },
     TechDef { name: "Reed Arrows", desc: "Archers, chariots, towers and Galleys hit for +1 with more reach.", at: BuildingKind::BowLodge, era: Era::Middle, cost: [80, 70, 0, 0], time: 800, needs: None },

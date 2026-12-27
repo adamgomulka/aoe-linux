@@ -6,12 +6,25 @@
 use crate::client::game::*;
 use crate::client::store::*;
 use crate::client::*;
+use crate::render::models::Id as M;
 use crate::render::{gpu::*, world::*};
 use cc_sim::units::{Order, Target};
 use cc_sim::*;
 use glam::vec3;
 use std::path::PathBuf;
 use wgpu::*;
+
+/// Write a picture to the folder in `CC_SHOTS`, if there is one.
+fn keep(name: &str, w: u32, h: u32, px: &[u8]) {
+    if let Some(d) = std::env::var_os("CC_SHOTS") {
+        std::fs::create_dir_all(&d).unwrap();
+        let f = std::fs::File::create(PathBuf::from(d).join(format!("{name}.png"))).unwrap();
+        let mut e = png::Encoder::new(std::io::BufWriter::new(f), w, h);
+        e.set_color(png::ColorType::Rgba);
+        e.set_compression(png::Compression::Fast);
+        e.write_header().unwrap().write_image_data(px).unwrap();
+    }
+}
 
 struct Bot {
     c: Client,
@@ -123,14 +136,7 @@ impl Bot {
             seen.insert([p[0], p[1], p[2]]);
         }
         assert!(seen.len() > 40, "{name} looks blank: {} colours", seen.len());
-        if let Some(d) = std::env::var_os("CC_SHOTS") {
-            std::fs::create_dir_all(&d).unwrap();
-            let f = std::fs::File::create(PathBuf::from(d).join(format!("{name}.png"))).unwrap();
-            let mut e = png::Encoder::new(std::io::BufWriter::new(f), self.w, self.h);
-            e.set_color(png::ColorType::Rgba);
-            e.set_compression(png::Compression::Fast);
-            e.write_header().unwrap().write_image_data(&px).unwrap();
-        }
+        keep(name, self.w, self.h, &px);
     }
     fn units(&mut self, k: UnitKind) -> Vec<Id> {
         let g = self.game();
@@ -710,14 +716,17 @@ fn inland_peoples_are_raided_overland() {
     for _ in 0..1200 {
         let g = b.game();
         for s in g.w.shots.iter().filter(|s| s.blow.owner == 0) {
-            flown[(s.kind == ShotKind::Javelin) as usize] = true;
+            assert_eq!(s.kind, ShotKind::Arrow);
+            if let Some(u) = s.blow.from.and_then(|u| g.w.units.get(u)) {
+                flown[(u.kind == UnitKind::HeavyChariot) as usize] = true;
+            }
         }
         if flown == [true; 2] {
             break;
         }
         g.w.step(&[]);
     }
-    assert_eq!(flown, [true; 2], "arrows and javelins fly from the chariots");
+    assert_eq!(flown, [true; 2], "arrows fly from both kinds of chariot");
     let g = b.game();
     let (id, at) = g.w.units.iter().find(|u| u.kind == UnitKind::LandRaider).map(|u| (u.id, u.pos)).expect("a raider is still standing");
     g.sel = vec![id];
@@ -732,6 +741,65 @@ fn inland_peoples_are_raided_overland() {
     b.game().goal.dist = 8.0;
     b.aim(at);
     b.shot("chariots");
+}
+
+/// The pictures on buttons are as large as they can be and stay in their own cell.
+#[test]
+fn unit_pictures_fill_their_buttons() {
+    let mut b = Bot::new("pictures", 640, 360, true);
+    let (sheet, cells) = b.c.r.icons(&b.c.g);
+    let (w, h) = (sheet.width(), sheet.height());
+    let px = b.c.g.read(&sheet, 4);
+    keep("pictures", w, h, &px);
+    for k in UnitKind::ALL {
+        let c = cells[&M::Unit(k)];
+        let (x0, y0) = ((c[0] * w as f32).round() as u32, (c[1] * h as f32).round() as u32);
+        let drawn = |x: u32, y: u32| px[(((y0 + y) * w + x0 + x) * 4 + 3) as usize] > 8;
+        let edge = (0..ICON).filter(|i| drawn(*i, 0) || drawn(*i, ICON - 1) || drawn(0, *i) || drawn(ICON - 1, *i)).count();
+        assert_eq!(edge, 0, "the {} spills out of its button", k.def().name);
+        let rows = (0..ICON).filter(|y| (0..ICON).any(|x| drawn(x, *y))).count();
+        let cols = (0..ICON).filter(|x| (0..ICON).any(|y| drawn(*x, y))).count();
+        assert!(rows.max(cols) as u32 > ICON * 6 / 10, "the {} is small on its button: {cols} x {rows}", k.def().name);
+    }
+}
+
+/// Around the Aegean a warrior rides to the fight and steps down for it.
+#[test]
+fn aegean_warriors_step_down_to_fight() {
+    let mut cfg = duel(12);
+    cfg.map = MapKind::OpenSteppe;
+    cfg.reveal = true;
+    cfg.seats = vec![Seat { civ: Civ::Crete, ai: None }, Seat { civ: Civ::Mycenae, ai: None }];
+    let mut b = Bot::play("aegean", cfg);
+    let g = b.game();
+    let n = g.w.map.n / 2;
+    let (x, y) = g.w.map.nearest_free(n, n, None, 30).unwrap();
+    for p in 0..2u8 {
+        for i in 0..8 {
+            let k = if i % 2 == p as i32 { UnitKind::ChariotWarrior } else if p == 0 { UnitKind::GreatShield } else { UnitKind::PanoplyBearer };
+            let (x, y) = g.w.map.nearest_free(x + i % 4 * 2 - 3, y + if p == 0 { 6 + i / 4 * 2 } else { -4 - i / 4 * 2 }, None, 8).unwrap();
+            g.w.spawn(p, k, V2::tile(x, y));
+        }
+    }
+    let at = V2::tile(x, y);
+    let mine: Vec<Id> = g.w.units.iter().filter(|u| u.owner == 0 && u.kind.military() && u.pos.dist(at) < 20 * ONE).map(|u| u.id).collect();
+    g.cmds.push(Cmd::Move { units: mine, to: at, attack: true, queue: false });
+    b.game().goal.dist = 12.0;
+    b.game().look_at(at);
+    let (up, down) = (b.c.r.mesh(M::Unit(UnitKind::ChariotWarrior)), b.c.r.mesh(M::Afoot));
+    let drawn = |b: &mut Bot, m: u32| b.game().scene.moving.iter().filter(|i| i.mesh == m).count();
+    b.run(3);
+    assert_eq!((drawn(&mut b, up), drawn(&mut b, down)), (8, 0), "everyone rides out");
+    b.shot("aegean-ride");
+    for _ in 0..60 {
+        b.run(5);
+        if drawn(&mut b, down) > 2 {
+            break;
+        }
+    }
+    assert!(drawn(&mut b, down) > 2, "warriors stand beside their chariots to fight");
+    b.run(6);
+    b.shot("aegean-fight");
 }
 
 #[test]

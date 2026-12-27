@@ -53,13 +53,16 @@ cargo run --release
 | People | Strengths | Own unit | In the collapse |
 |---|---|---|---|
 | **Egyptians** | Food and fields | Nubian Bowman, a rapid archer | Struggle |
-| **Hittites** | Cheaper chariots, trained faster | Three-man Chariot, with shield and javelins | Fall hardest |
+| **Hittites** | Cheaper chariots, trained faster | Three-man Chariot, armoured in scales | Fall hardest |
 | **Mycenaeans** | Faster building, cheaper ships | Panoply Bearer, who shrugs off arrows | Fall hard |
-| **Minoans** | Fast ships, fishing, cheap Harbours | | Fall hard |
+| **Minoans** | Fast ships, fishing, cheap Harbours | Great Shield, who needs no copper | Fall hard |
 | **Cypriots** | Copper, trade, metal crafts | | Flourish |
-| **Canaanites** | Timber and trade | Maryannu, a noble bowman in the lightest chariot | Flourish |
+| **Canaanites** | Timber and trade | Maryannu, a chartered bowman in the lightest chariot | Flourish |
 | **Assyrians** | Armour and plunder | Sapper, who undermines walls | Hold firm |
 | **Babylonians** | Fields, clay, faster learning | | Hold firm |
+
+In place of the War Chariot, Mycenaeans and Minoans have the Chariot Warrior, who rides to the
+fight and steps down to strike.
 
 Matches have up to five computer rivals at three skill levels, on six kinds of land and
 three map sizes. There is no multiplayer yet.

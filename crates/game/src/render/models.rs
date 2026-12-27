@@ -38,6 +38,8 @@ const O: Vec3 = Vec3::ZERO;
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
 pub enum Id {
     Unit(UnitKind),
+    /// A Chariot Warrior who has stepped down to fight.
+    Afoot,
     /// Early or late architecture.
     Building(BuildingKind, bool),
     Scaffold(u8),
@@ -74,6 +76,9 @@ pub fn all() -> Vec<(Id, Model)> {
     for u in UnitKind::ALL {
         v.push((Id::Unit(u), unit(u)));
     }
+    let mut m = Model::default();
+    aegean_chariot(&mut m, true);
+    v.push((Id::Afoot, m));
     for b in BuildingKind::ALL {
         for late in [false, true] {
             v.push((Id::Building(b, late), building(b, late)));
@@ -277,6 +282,49 @@ fn car(m: &mut Model, coat: Paint, mane: Paint, axle: f32, half: f32) {
         m.cube(vec3(s * half, 0.27, -0.34), 0.022, 0.22, 0.30, LEATHER);
         m.rod(vec3(s * half, 0.56, -0.19), vec3(s * half, 0.30, -0.63), 0.014, WOOD);
         m.rod(vec3(s * 0.05, 0.62, -0.05), vec3(s * 0.19, 0.72, 0.86), 0.005, LEATHER);
+    }
+}
+/// Rings of boar's tusk, laid in turn to either side, up to a team-coloured crest.
+fn tusks(m: &mut Model) {
+    for i in 0..3 {
+        let r = 0.126 - 0.026 * i as f32;
+        m.lathe(vec3(0.0, 0.80 + 0.048 * i as f32, 0.0), &[(r, 0.0), (r - 0.020, 0.046)], 11, if i % 2 == 0 { TUSK } else { p(0xd6caa6) });
+    }
+    m.cube(vec3(0.0, 0.93, -0.03), 0.03, 0.13, 0.12, TEAMC);
+}
+/// Car of Mycenae and Crete, which takes its warrior to the fight. Late vases from Tiryns and
+/// Mycenae give the round shield, helmet, spear and leggings, and nobody fighting from the car.
+fn aegean_chariot(m0: &mut Model, afoot: bool) {
+    let l = Look { tunic: p(0xc9b184), trim: TEAMC, legs: LINEN, skin: SKIN };
+    m0.with(Mat4::from_scale(Vec3::splat(0.88)), |m| {
+        car(m, p(0x8a5a3a), p(0x2a1a12), -0.50, 0.25);
+        // Panels of hide curve out behind the box.
+        for s in [-1.0f32, 1.0] {
+            m.part(part::BODY).with(Mat4::from_translation(vec3(s * 0.26, 0.36, -0.60)) * Mat4::from_rotation_z(-s * FRAC_PI_2), |m| { m.lathe(O, &[(0.13, 0.0), (0.12, 0.02), (0.02, 0.026)], 10, TEAMC); });
+        }
+        crew(m, vec3(-0.12, 0.27, -0.30), 0.0, &Look { tunic: LINEN, trim: TEAMC, legs: SKIN, skin: SKIN }, [Some(vec3(-0.12, 0.42, 0.26)), Some(vec3(0.10, 0.42, 0.26))], |_| {});
+        if !afoot {
+            crew(m, vec3(0.11, 0.27, -0.46), 0.0, &l, [Some(vec3(-0.20, 0.40, 0.10)), Some(vec3(0.21, 0.42, 0.12))], |m| {
+                m.taper(vec3(0.0, 0.43, 0.0), (0.126, 0.096), (0.168, 0.110), 0.22, BRONZE);
+                tusks(m);
+                m.rod(vec3(0.21, 0.02, 0.08), vec3(0.22, 1.12, 0.18), 0.013, WOOD).spike(vec3(0.22, 1.10, 0.178), vec3(0.222, 1.28, 0.195), 0.032, 0.002, BRONZE);
+                round_shield(m, vec3(0.19, 0.50, -0.04), 0.15, TEAMC, BRONZE);
+            });
+        }
+    });
+    if afoot {
+        // Beside the horses, on the side away from the driver.
+        m0.at(vec3(0.56, 0.0, 0.42), |m| {
+            body(m, &l, 0.0, false);
+            m.part(part::BODY).taper(vec3(0.0, 0.43, 0.0), (0.126, 0.096), (0.168, 0.110), 0.22, BRONZE);
+            head(m, SKIN, 0.0, None);
+            tusks(m.part(part::HEAD));
+            arm(m, false, &l, 0.0, |m, h| round_shield(m, h + vec3(-0.05, 0.06, 0.02), 0.17, TEAMC, BRONZE));
+            arm(m, true, &l, 0.0, |m, h| {
+                m.rod(h + vec3(0.0, 0.0, -0.42), h + vec3(0.0, 0.0, 0.62), 0.014, WOOD);
+                m.spike(h + vec3(0.0, 0.0, 0.60), h + vec3(0.0, 0.0, 0.80), 0.034, 0.002, BRONZE);
+            });
+        });
     }
 }
 /// Planked hull with its waterline at the origin: half length, half beam, height of the side, rise at the ends.
@@ -582,11 +630,7 @@ fn unit(k: UnitKind) -> Model {
             m0.cube(vec3(0.0, 0.47, 0.165), 0.12, 0.12, 0.02, TEAMC);
             head(m0, SKIN, 0.0, None);
             m0.part(part::HEAD);
-            for i in 0..3 {
-                let r = 0.120 - 0.026 * i as f32;
-                m0.lathe(vec3(0.0, 0.80 + 0.048 * i as f32, 0.0), &[(r, 0.0), (r - 0.020, 0.046)], 11, if i % 2 == 0 { TUSK } else { p(0xd6caa6) });
-            }
-            m0.cube(vec3(0.0, 0.93, -0.03), 0.03, 0.13, 0.12, TEAMC);
+            tusks(m0);
             arm(m0, false, &l, 0.0, |m, h| blade(m, h, 0.34, 0.022, BRONZE));
             arm(m0, true, &l, 0.0, |m, h| {
                 m.rod(h + vec3(0.0, 0.0, -0.40), h + vec3(0.0, 0.0, 0.66), 0.015, WOOD);
@@ -652,32 +696,81 @@ fn unit(k: UnitKind) -> Model {
             });
         }
         HeavyChariot => {
+            // After the reliefs of Seti I and Ramses II: long robes of scales in coloured bands on
+            // men and horses, a shield with hollow sides, spears upright at the back.
+            m0.kind |= 1;
+            const BLUE: Paint = p(0x3d5a78);
+            let bands = [BRONZE, TEAMC, BLUE, OCHRE_WOOD];
             m0.with(Mat4::from_scale(Vec3::splat(0.92)), |m| {
                 car(m, p(0x2f221a), p(0x120d0a), -0.42, 0.30);
-                let l = Look { tunic: p(0x9c4a2c), trim: BRONZE, legs: LEATHER, skin: SKIN };
-                let cap = |m: &mut Model| { m.lathe(vec3(0.0, 0.81, 0.0), &[(0.126, 0.0), (0.122, 0.07), (0.080, 0.13), (0.015, 0.20)], 9, BRONZE); m.cube(vec3(0.0, 0.70, -0.13), 0.05, 0.22, 0.03, HAIR); };
-                crew(m, vec3(-0.15, 0.27, -0.28), 0.0, &l, [Some(vec3(-0.10, 0.42, 0.26)), Some(vec3(0.12, 0.42, 0.26))], cap);
+                for x in [-0.19, 0.19] {
+                    m.with(Mat4::from_translation(vec3(x, 0.0, 0.52)) * Mat4::from_scale(Vec3::splat(0.86)), |m| {
+                        for i in 0..6 {
+                            let (a, b) = (i as f32 / 6.0, (i + 1) as f32 / 6.0);
+                            let half = |k: f32| (0.178 - 0.050 * k * k, 0.285);
+                            m.taper(vec3(0.0, 0.33 + 0.36 * a, -0.05), half(a), half(b), 0.062, bands[i % 4]);
+                        }
+                    });
+                }
+                let l = Look { tunic: BRONZE, trim: LEATHER, legs: BRONZE, skin: SKIN };
+                let robe = |m: &mut Model| {
+                    for i in 0..5 {
+                        let k = i as f32 / 5.0;
+                        m.taper(vec3(0.0, 0.05 + 0.072 * i as f32, 0.0), (0.158 - 0.034 * k, 0.124 - 0.030 * k), (0.151 - 0.034 * k, 0.118 - 0.030 * k), 0.070, bands[(i + 1) % 4]);
+                    }
+                    for i in 0..3 {
+                        let k = i as f32 / 3.0;
+                        m.taper(vec3(0.0, 0.445 + 0.070 * i as f32, 0.0), (0.122 + 0.040 * k, 0.090 + 0.014 * k), (0.134 + 0.040 * k, 0.095 + 0.014 * k), 0.066, bands[(i + 2) % 4]);
+                    }
+                    m.lathe(vec3(0.0, 0.81, 0.0), &[(0.126, 0.0), (0.122, 0.07), (0.080, 0.13), (0.015, 0.20)], 9, BRONZE);
+                    m.cube(vec3(0.0, 0.70, -0.13), 0.05, 0.22, 0.03, HAIR);
+                };
+                crew(m, vec3(-0.15, 0.27, -0.28), 0.0, &l, [Some(vec3(-0.10, 0.42, 0.26)), Some(vec3(0.12, 0.42, 0.26))], robe);
                 crew(m, vec3(0.16, 0.27, -0.30), 0.0, &l, [Some(vec3(-0.10, 0.44, 0.18)), Some(vec3(0.16, 0.46, 0.20))], |m| {
-                    cap(m);
+                    robe(m);
                     m.taper(vec3(0.06, 0.26, 0.24), (0.15, 0.016), (0.15, 0.016), 0.13, TEAMC);
                     m.taper(vec3(0.06, 0.39, 0.24), (0.105, 0.016), (0.105, 0.016), 0.10, TEAMC);
                     m.taper(vec3(0.06, 0.49, 0.24), (0.15, 0.016), (0.13, 0.016), 0.13, TEAMC);
                 });
                 m.at(vec3(0.0, 0.27, -0.56), |m| {
-                    crew(m, O, 0.0, &l, [Some(vec3(-0.18, 0.42, 0.12)), None], cap);
-                    arm(m, true, &l, 0.0, |m, h| {
-                        m.rod(h + vec3(0.0, 0.0, -0.36), h + vec3(0.0, 0.0, 0.50), 0.013, PALEWOOD);
-                        m.spike(h + vec3(0.0, 0.0, 0.48), h + vec3(0.0, 0.0, 0.64), 0.030, 0.002, PALE);
-                    });
+                    crew(m, O, 0.0, &l, [None, None], robe);
+                    quiver(m, 0.0);
+                    arm(m, false, &l, 0.0, |m, h| bow(m, h, 0.34, WOOD));
+                    arm(m, true, &l, 0.0, |m, h| { m.rod(h, h + vec3(0.0, -0.24, 0.0), 0.007, PALEWOOD); });
                 });
-                // More javelins in a case at the side.
-                m.part(part::BODY).with(Mat4::from_translation(vec3(0.335, 0.26, -0.30)) * Mat4::from_rotation_x(-0.35), |m| {
-                    m.lathe(O, &[(0.050, 0.0), (0.060, 0.30)], 7, LEATHER);
-                    for (x, z) in [(-0.02, 0.0), (0.02, 0.02), (0.0, -0.03)] {
-                        m.rod(vec3(x, 0.10, z), vec3(x * 1.8, 0.72, z * 1.8), 0.010, PALEWOOD);
-                        m.spike(vec3(x * 1.8, 0.70, z * 1.8), vec3(x * 2.0, 0.84, z * 2.0), 0.024, 0.002, PALE);
+                m.part(part::BODY);
+                for x in [-0.27, 0.27] {
+                    m.rod(vec3(x, 0.28, -0.60), vec3(x * 1.06, 1.30, -0.70), 0.012, WOOD);
+                    m.spike(vec3(x * 1.06, 1.28, -0.70), vec3(x * 1.08, 1.45, -0.716), 0.028, 0.002, BRONZE);
+                }
+            });
+        }
+        ChariotWarrior => aegean_chariot(m0, false),
+        GreatShield => {
+            // From seals and frescoes: a shield shaped like an eight that hides the bearer from
+            // chin to shin, a helmet of boar's tusks, a short kilt and a very long spear.
+            let l = Look { tunic: SKIN, trim: GOLD, legs: SKIN, skin: SKIN };
+            body(m0, &l, 0.0, false);
+            m0.part(part::BODY).taper(vec3(0.0, 0.25, 0.0), (0.150, 0.115), (0.118, 0.090), 0.17, TEAMC);
+            m0.cube(vec3(0.0, 0.25, 0.0), 0.312, 0.022, 0.242, LINEN);
+            head(m0, SKIN, 0.0, Some(HAIR));
+            m0.part(part::HEAD).taper(vec3(0.0, 0.58, -0.080), (0.060, 0.016), (0.085, 0.030), 0.24, HAIR);
+            tusks(m0);
+            // Dappled hide, bound at the waist, with a rib down the middle.
+            m0.part(part::BODY).with(Mat4::from_translation(vec3(-0.06, 0.12, 0.215)) * Mat4::from_rotation_y(-0.18), |m| {
+                for (y, r) in [(0.17, 0.205), (0.49, 0.185)] {
+                    m.ball(vec3(0.0, y, 0.0), vec3(r, r + 0.01, 0.075), 12, p(0xe0cfae));
+                    for (dx, dy, s) in [(-0.09, 0.05, 0.050), (0.08, -0.04, 0.056), (0.05, 0.10, 0.034), (-0.05, -0.10, 0.040)] {
+                        m.ball(vec3(dx, y + dy, 0.052), vec3(s, s * 0.8, 0.018), 7, p(0x6d4327));
                     }
-                });
+                }
+                m.cube(vec3(0.0, 0.295, 0.0), 0.27, 0.05, 0.165, TEAMC);
+                m.rod(vec3(0.0, 0.03, 0.070), vec3(0.0, 0.33, 0.092), 0.017, TEAMC).rod(vec3(0.0, 0.33, 0.092), vec3(0.0, 0.62, 0.068), 0.017, TEAMC);
+            });
+            arm(m0, false, &l, 0.0, |_, _| {});
+            arm(m0, true, &l, 0.0, |m, h| {
+                m.rod(h + vec3(0.0, 0.0, -0.50), h + vec3(0.0, 0.0, 0.80), 0.014, WOOD);
+                m.spike(h + vec3(0.0, 0.0, 0.78), h + vec3(0.0, 0.0, 1.00), 0.034, 0.002, BRONZE);
             });
         }
         Maryannu => {

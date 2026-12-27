@@ -957,7 +957,7 @@ impl Game {
         let Some(b) = self.building().filter(|b| b.owner == self.me) else { return v };
         if b.done {
             let me = self.me;
-            for (i, k) in b.kind.trains().filter(|k| k.def().civ.is_none_or(|c| c == self.w.players[me as usize].civ)).enumerate() {
+            for (i, k) in b.kind.trains().filter(|k| k.open_to(self.w.players[me as usize].civ)).enumerate() {
                 let d = k.def();
                 let mut c = cell(i, M::Unit(k), d.name, d.desc, Act::Train(k));
                 c.cost = Some(self.w.unit_cost(me, k));
