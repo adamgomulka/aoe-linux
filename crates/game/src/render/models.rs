@@ -76,6 +76,8 @@ pub enum Prop {
     Bin,
     Explore,
     Unload,
+    /// A letter between kings, pressed into clay.
+    Tablet,
     Tech(Tech),
     Era(u8),
 }
@@ -147,7 +149,7 @@ pub fn all() -> Vec<(Id, Model)> {
         v.push((Id::Way(i, false), way(i, false)));
         v.push((Id::Way(i, true), way(i, true)));
     }
-    let mut props = vec![Prop::Food, Prop::Timber, Prop::Clay, Prop::Metal, Prop::People, Prop::Hammer, Prop::Flag, Prop::Swords, Prop::Stop, Prop::Bin, Prop::Explore, Prop::Unload];
+    let mut props = vec![Prop::Food, Prop::Timber, Prop::Clay, Prop::Metal, Prop::People, Prop::Hammer, Prop::Flag, Prop::Swords, Prop::Stop, Prop::Bin, Prop::Explore, Prop::Unload, Prop::Tablet];
     props.extend(Tech::ALL.map(Prop::Tech));
     props.extend((0..4).map(Prop::Era));
     for q in props {
@@ -2205,6 +2207,21 @@ fn prop(q: Prop) -> Model {
         Prop::Swords => {
             b.at(vec3(-0.32, 0.0, 0.03), |m| sword(m, -0.7, BRONZE));
             b.at(vec3(0.32, 0.0, -0.03), |m| sword(m, 0.7, PALE));
+        }
+        Prop::Tablet => {
+            // Stood up toward the eye, with rows of wedges pressed into its face.
+            b.with(Mat4::from_translation(vec3(0.0, 0.06, 0.0)) * Mat4::from_rotation_x(-0.42), |m| {
+                m.taper(vec3(0.0, 0.0, 0.0), (0.27, 0.075), (0.30, 0.09), 0.40, p(0xc08a58));
+                m.taper(vec3(0.0, 0.40, 0.0), (0.30, 0.09), (0.26, 0.07), 0.38, p(0xc08a58));
+                for row in 0..6 {
+                    let y = 0.09 + row as f32 * 0.115;
+                    for k in 0..5 {
+                        let x = -0.20 + k as f32 * 0.10 + if row % 2 == 0 { 0.0 } else { 0.03 };
+                        let tall = (row * 3 + k * 2) % 5 < 2;
+                        m.cube(vec3(x, y, 0.088), if tall { 0.022 } else { 0.062 }, if tall { 0.066 } else { 0.022 }, 0.02, p(0x5f3a20));
+                    }
+                }
+            });
         }
         Prop::Stop => {
             b.with(Mat4::from_rotation_x(1.2), |m| {

@@ -121,6 +121,11 @@ pub struct Game {
     marks: Vec<Mark>,
     pub pings: Vec<(V2, f32)>,
     pub floats: Vec<Float>,
+    /// The king whose envoys are being dealt with, letters not yet read, and since when the top one is open.
+    pub envoy: Option<u8>,
+    pub letters: Vec<(u8, Letter)>,
+    pub letter_at: Option<((u8, Letter), f32)>,
+    pub greeted: u8,
     drag: Option<[f32; 2]>,
     last_click: (f32, Option<UnitKind>),
     last_group: (usize, f32),
@@ -167,7 +172,7 @@ impl Game {
         let heard = w.story.as_ref().map_or(0, |s| s.said.len());
         Game {
             w, me, serial, scene: Scene::new(n), cam, goal: cam, sel: vec![], bsel: None, nsel: None, groups: Default::default(), mode: Mode::Normal, page: Page::Root,
-            cmds: vec![], acc: 0.0, speed: 1.0, paused: false, menu: false, notes: vec![], marks: vec![], pings: vec![], floats: vec![], drag: None, last_click: (-9.0, None),
+            cmds: vec![], acc: 0.0, speed: 1.0, paused: false, menu: false, notes: vec![], marks: vec![], pings: vec![], floats: vec![], envoy: None, letters: vec![], letter_at: None, greeted: 0, drag: None, last_click: (-9.0, None),
             last_group: (0, -9.0), sell: Res::Food, watching: false, outcome: None, idle_i: 0, mini_drag: false, over: false, screen: [1920.0, 1080.0], hover: Hit::Ground,
             ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, hungry: -99.0, shake: 0.0, tour: 0.0, heard, voice: None, noted: false,
         }
@@ -457,6 +462,7 @@ impl Game {
                     let what = format!("{n} {}", res.name().to_lowercase());
                     if by == me { self.note(format!("Merchants robbed: {what} taken"), GOOD) } else { self.note(format!("Your merchants were robbed of {what}"), BAD) }
                 }
+                Event::Letter { from, to, what } => self.hear_letter(from, to, what, au),
                 Event::Explored { owner, .. } if owner == me => self.note("Exploring done: no new ground within reach", GOOD),
                 Event::Defeated { owner } if owner != me => self.note(format!("{} is defeated", self.pname(owner)), OCHRE),
                 Event::Fell { kind, owner, .. } if owner == me && kind != BuildingKind::Palisade => self.note(format!("{} lost", kind.def().name), BAD),

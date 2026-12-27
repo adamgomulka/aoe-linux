@@ -1,6 +1,7 @@
 //! The game client. It knows nothing about windows: input arrives as plain events and
 //! frames go to any texture, so tests can play it exactly as a person would.
 
+mod court;
 pub mod cx;
 pub mod game;
 pub mod hud;
@@ -94,6 +95,9 @@ pub struct Setup {
     pub level: Difficulty,
     pub reveal: bool,
     pub collapse: bool,
+    /// Rivals who stand with you from the start, and whether envoys may bring more to your side.
+    pub allies: usize,
+    pub envoys: bool,
     pub seed: u64,
 }
 
@@ -122,7 +126,7 @@ impl Client {
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
         Client {
             g, r, ui, au, hush: Audio::new(true), io: Io { focus: true, ..Default::default() }, set, store, screen: Screen::Title, back: Screen::Title, game: None, demo: None, demo_rx: None,
-            setup: Setup { tale: Tale::Qadesh, civ: Civ::Egypt, map: MapKind::Riverlands, size: 128, foes: 1, level: Difficulty::Steady, reveal: false, collapse: true, seed },
+            setup: Setup { tale: Tale::Qadesh, civ: Civ::Egypt, map: MapKind::Riverlands, size: 128, foes: 1, level: Difficulty::Steady, reveal: false, collapse: true, allies: 0, envoys: true, seed },
             wants: Vec::new(), time: 0.0, timings: false, spots: Vec::new(), frame_ms: [0.0; 120], frame_i: 0, cpu_ms: 0.0, shown_map: 0, maps: 0, notice: None,
         }
     }
@@ -167,7 +171,12 @@ impl Client {
         for _ in 0..s.foes {
             seats.push(Seat { civ: rest.swap_remove(rng.below(rest.len() as i32) as usize), ai: Some(s.level) });
         }
-        let w = World::new(Config { seed: s.seed, map: s.map, size: s.size, seats, reveal: s.reveal, collapse: s.collapse });
+        let mut w = World::new(Config { seed: s.seed, map: s.map, size: s.size, seats, reveal: s.reveal, collapse: s.collapse });
+        // Whoever stands with you stands with your other friends too.
+        for a in 0..=s.allies.min(s.foes - 1) as u8 {
+            (0..a).for_each(|b| w.ally(a, b));
+        }
+        w.court.closed = !s.envoys;
         self.setup.seed = rng.next();
         self.start(w);
     }

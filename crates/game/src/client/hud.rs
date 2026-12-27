@@ -95,6 +95,7 @@ impl Game {
             self.voices(cx);
         } else {
             self.scores(cx);
+            self.letter(cx);
         }
         if let Hit::Road(i) = self.hover && let Some(r) = self.w.roads.get(i as usize) {
             cx.tip = Some(Tip { title: self.road_name(i), body: format!("{} Right-click it with a caravan or an empty merchant ship.", r.desc()), cost: None, why: None });
@@ -242,11 +243,36 @@ impl Game {
         for (i, (s, p)) in order.into_iter().enumerate() {
             let y = q.y + 7.0 + i as f32 * 26.0;
             let out = self.w.players[p as usize].defeated;
+            let row = R::new(q.x + 4.0, y - 1.0, q.w - 8.0, 26.0);
+            let deals = p != self.me && !out && !self.w.court.closed && self.outcome.is_none();
+            let hot = deals && cx.hot(row);
+            if hot || self.envoy == Some(p) {
+                cx.ui.frame(row, fade(CELL_HI, 0.8), OCHRE, 4.0, 1.0);
+            }
             cx.ui.frame(R::new(q.x + 10.0, y + 6.0, 13.0, 13.0), team(p), INK, 3.0, 1.0);
-            let c = if out { fade(DIM, 0.6) } else if p == self.me { BONE } else { DIM };
-            cx.text(if p == self.me { Font::Bold } else { Font::Body }, 17.0, q.x + 31.0, y + 2.0, c, &self.pname(p));
+            let c = if out { fade(DIM, 0.6) } else if p == self.me || hot { BONE } else if self.w.friends(self.me, p) { GOOD } else { DIM };
+            let name = self.pname(p);
+            let tw = cx.text(if p == self.me { Font::Bold } else { Font::Body }, 17.0, q.x + 31.0, y + 2.0, c, &name);
+            // Whom they have sworn to, by colour.
+            if let Some(b) = self.w.brother(p).filter(|_| !out) {
+                cx.icon(M::Prop(Prop::Tablet), R::new(q.x + 33.0 + tw, y + 1.0, 22.0, 22.0), WHITE);
+                cx.ui.frame(R::new(q.x + 55.0 + tw, y + 8.0, 9.0, 9.0), team(b), INK, 2.0, 1.0);
+            }
             cx.right(Font::Bold, 17.0, q.x + q.w - 12.0, y + 2.0, c, &if out { "Defeated".into() } else { num(s as i32) });
+            if deals {
+                cx.spot(&name, row);
+                cx.over |= row.has(cx.m);
+            }
+            if hot {
+                cx.tip = Some(Tip { title: name, body: "Click to send envoys: gifts, or the offer of a treaty.".into(), cost: None, why: None });
+                if cx.click {
+                    cx.click = false;
+                    cx.au.play(crate::audio::Sfx::Click);
+                    self.envoy = if self.envoy == Some(p) { None } else { Some(p) };
+                }
+            }
         }
+        self.envoys(cx, q.y + q.h + 12.0);
     }
 
     fn map_panel(&mut self, cx: &mut Cx) {
@@ -653,6 +679,7 @@ impl Game {
         let why = match (won, self.w.winner, self.w.how) {
             (true, _, Some(Triumph::Temple)) => "Your Great Temple stood the test. Your name outlives the age.".to_string(),
             (true, _, Some(Triumph::Endured)) => "The old world has fallen, and your people still stand.".into(),
+            (true, Some(p), _) if p != self.me || self.w.brother(p).is_some() => "No rival remains to you or to your brother king.".into(),
             (true, ..) => "No rival remains.".into(),
             (false, Some(p), Some(Triumph::Temple)) => format!("{} held a Great Temple to the end.", self.pname(p)),
             (false, Some(p), Some(Triumph::Endured)) => format!("{} came through the collapse stronger than you.", self.pname(p)),

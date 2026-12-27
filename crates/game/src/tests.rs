@@ -231,6 +231,7 @@ fn menus_lead_everywhere_and_back() {
     b.press("3");
     b.press("Fierce");
     b.press("Large");
+    b.press("One");
     b.shot("setup");
     b.press("Begin");
     let g = b.game();
@@ -239,6 +240,7 @@ fn menus_lead_everywhere_and_back() {
     civs.dedup();
     assert_eq!((civs.len(), g.w.cfg.collapse), (4, true), "every rival is a different people");
     assert_eq!((g.w.cfg.map, g.w.cfg.size, g.w.peoples(), g.w.players[0].civ), (MapKind::DeepWood, 176, 4, Civ::Assyria));
+    assert!(g.w.friends(0, 1) && g.w.foes(0, 2) && g.w.foes(1, 3), "one rival stands with you");
     b.run(30);
     b.shot("first-look");
     b.key(KeyCode::Escape);
@@ -1146,4 +1148,99 @@ fn every_sound_is_audible_and_clean() {
     assert!((400.0..9000.0).contains(&rms), "music level {rms}");
     let mean = tail.iter().map(|v| *v as f64).sum::<f64>() / tail.len() as f64;
     assert!(mean.abs() < 200.0, "no constant offset, saw {mean}");
+}
+
+/// Gifts, treaties and refusals, from the score list to the last day of peace.
+#[test]
+fn kings_write_to_each_other() {
+    let mut cfg = duel(21);
+    cfg.size = 128;
+    cfg.collapse = true;
+    cfg.seats.push(Seat { civ: Civ::Hatti, ai: Some(Difficulty::Steady) });
+    let mut b = Bot::play("court", cfg);
+    let near = home(&mut b);
+    b.game().w.players[0].stock = [2000; 4];
+    for p in 0..3 {
+        b.game().w.players[p].era = Era::Middle;
+    }
+    let mycenae = b.game().pname(1);
+    let hatti = b.game().pname(2);
+    // No merchants, no envoys.
+    b.press(&mycenae);
+    b.run(2);
+    assert!(b.has("Envoys"));
+    b.press("Give timber");
+    b.press("Offer a treaty");
+    b.run(4);
+    assert_eq!((b.game().w.regard(1, 0), b.game().w.court.offers.len()), (0, 0));
+    b.key(KeyCode::Escape);
+    b.run(1);
+    assert!(!b.has("Envoys") && !b.game().menu, "Escape closes the envoys first");
+    let (x, y) = b.free_spot(BuildingKind::Exchange, near, 5);
+    b.game().w.found(0, BuildingKind::Exchange, x, y, true);
+    b.run(3);
+    // A stranger is turned away.
+    b.press(&mycenae);
+    b.run(1);
+    b.press("Offer a treaty");
+    b.run(3);
+    assert!(b.game().w.offered(0, 1));
+    for _ in 0..90 {
+        b.run(3);
+        if b.has("Letter") {
+            break;
+        }
+    }
+    assert!(b.has("Letter") && b.game().w.foes(0, 1));
+    b.run(10);
+    b.shot("letter-refused");
+    // Gifts change his mind.
+    b.c.event(Ev::Key(KeyCode::ShiftLeft, true));
+    b.run(1);
+    b.press("Give copper");
+    b.c.event(Ev::Key(KeyCode::ShiftLeft, false));
+    b.run(3);
+    assert_eq!(b.game().w.players[0].stock[3], 1500);
+    assert!(b.game().w.regard(1, 0) > 40);
+    b.press("Offer a treaty");
+    for _ in 0..90 {
+        b.run(3);
+        if b.game().w.friends(0, 1) {
+            break;
+        }
+    }
+    assert!(b.game().w.friends(0, 1), "won over");
+    b.run(16);
+    b.shot("letter-sworn");
+    assert!(b.has("Call off the treaty"));
+    // Who has a brother gets no second.
+    b.press(&hatti);
+    b.run(1);
+    b.press("Offer a treaty");
+    b.run(4);
+    assert!(b.game().w.court.offers.is_empty());
+    b.press(&mycenae);
+    b.run(1);
+    b.press("Call off the treaty");
+    b.run(8);
+    b.shot("treaty-ends");
+    assert!(b.game().w.parting(0, 1).is_some());
+    b.pass(46);
+    assert!(b.game().w.foes(0, 1));
+    // A letter from the other king, answered on the spot.
+    b.game().envoy = None;
+    let (x, y) = {
+        let w = &b.game().w;
+        let s = w.players[2].start;
+        (4..20).flat_map(|r| cmd::ring(s.0, s.1, r)).find(|(x, y)| w.can_place(2, BuildingKind::Exchange, *x, *y).is_ok()).unwrap()
+    };
+    b.game().w.found(2, BuildingKind::Exchange, x, y, true);
+    b.game().letters.clear();
+    b.game().w.step(&[(2, Cmd::Treaty { with: 0 })]);
+    b.run(14);
+    assert!(b.has("Swear a treaty") && b.has("Refuse"));
+    b.shot("letter-offer");
+    b.press("Swear a treaty");
+    b.run(4);
+    assert!(b.game().w.friends(0, 2));
 }

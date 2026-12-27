@@ -39,6 +39,13 @@ pub enum Cmd {
     Tend { units: Vec<Id>, who: Id, queue: bool },
     /// Merchants trade abroad by a road until told otherwise.
     Venture { units: Vec<Id>, road: u8, queue: bool },
+    /// Send goods to another king.
+    Gift { to: u8, res: Res, n: i32 },
+    /// Offer a treaty, or accept the one on offer.
+    Treaty { with: u8 },
+    Decline { from: u8 },
+    /// Call a treaty off, with notice.
+    Renounce { with: u8 },
 }
 
 /// Tiles of a straight wall between two points, connected orthogonally.
@@ -251,6 +258,10 @@ impl World {
                 }
             }
             Cmd::Resign => self.defeat(p),
+            Cmd::Gift { to, res, n } => self.send_gift(p, to, res, n),
+            Cmd::Treaty { with } => self.swear(p, with),
+            Cmd::Decline { from } => self.decline(p, from),
+            Cmd::Renounce { with } => self.renounce(p, with),
         }
     }
 

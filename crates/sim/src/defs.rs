@@ -73,7 +73,7 @@ impl Civ {
     pub fn traits(self) -> [&'static str; 3] {
         match self {
             Civ::Egypt => ["Settlers and boats gather food 15% faster", "Fields hold 40% more food", "Fields the Nubian Bowman, a rapid archer"],
-            Civ::Hatti => ["Horses and chariots cost 20% less", "Stables train 25% faster", "Fields the Three-man Chariot, armoured in scales"],
+            Civ::Hatti => ["Horses and chariots cost 25% less", "Stables train in two thirds of the time", "Fields the Three-man Chariot, armoured in scales"],
             Civ::Mycenae => ["Builders work 25% faster", "Ships cost 15% less", "Fields the Panoply Bearer, who shrugs off arrows"],
             Civ::Crete => ["Ships sail 15% faster", "Boats net 25% more fish; Harbours cost half", "Fields the Great Shield, who needs no copper"],
             Civ::Cyprus => ["Settlers mine copper 25% faster", "Bronze crafts cost 25% less; better barter", "Sails the Ingot Ship, a trader laden with copper"],

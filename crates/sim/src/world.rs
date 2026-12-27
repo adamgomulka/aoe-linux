@@ -2,6 +2,7 @@
 
 use crate::ai::Ai;
 use crate::cmd::Cmd;
+use crate::court::{Court, Letter};
 use crate::defs::*;
 use crate::fall::{Fall, Triumph, Woe};
 use crate::map::{self, B_BUILDING, B_GATE, Map, MapKind, NodeKind, Terrain};
@@ -130,7 +131,7 @@ pub struct Blow {
     pub from: Option<Id>,
 }
 /// Percent of a building's cost that Assyrians carry off when they destroy it.
-const PLUNDER: i32 = 35;
+const PLUNDER: i32 = 30;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Shot {
@@ -211,6 +212,8 @@ pub enum Event {
     /// Someone in a story speaks: which of its lines.
     Herald { line: u8 },
     Goal { goal: u8, mark: Mark },
+    /// An envoy from one king to another.
+    Letter { from: u8, to: u8, what: Letter },
 }
 
 /// Seats that stand together. Everyone is their own ally.
@@ -260,6 +263,7 @@ pub struct World {
     pub roads: Vec<Road>,
     /// Merchants out of the land, and the tick on which each comes back.
     pub abroad: Vec<(u32, Unit)>,
+    pub court: Court,
     #[serde(skip)]
     pub(crate) leaving: Vec<Id>,
     #[serde(skip)]
@@ -288,6 +292,15 @@ pub enum No {
     Last,
     /// No road leads abroad from here.
     Roads,
+    /// No envoys go there.
+    Envoys,
+    /// Envoys travel with merchants, and there are none.
+    Quarter,
+    /// Already bound by a treaty, or they are.
+    Sworn,
+    Taken,
+    /// Nobody would be left to stand against.
+    Alone,
 }
 
 impl World {
@@ -323,7 +336,7 @@ impl World {
         });
         World {
             players: players.collect(),
-            fall: None, how: None, pacts: [0; 8], story: None, roads: Vec::new(), abroad: Vec::new(), leaving: Vec::new(),
+            fall: None, how: None, pacts: [0; 8], story: None, roads: Vec::new(), abroad: Vec::new(), court: Court::default(), leaving: Vec::new(),
             ais: cfg.seats.iter().enumerate().map(|(i, s)| s.ai.map(|d| Ai::new(i as u8, d))).collect(),
             rng: Rng(cfg.seed ^ 0x5EED), tick: 0, map, units: Pool::default(), bldgs: Pool::default(), shots: Vec::new(),
             ghosts: Vec::new(), winner: None, monument: None, events: Vec::new(), grid: Grid::default(), drops: Vec::new(), boarding: Vec::new(), cfg,
@@ -353,6 +366,13 @@ impl World {
     pub fn ally(&mut self, a: u8, b: u8) {
         for (a, b) in [(a, b), (b, a)] {
             self.pacts[a as usize] |= 1 << b;
+        }
+        self.map.pacts = self.pacts;
+    }
+    /// Undo that.
+    pub(crate) fn part(&mut self, a: u8, b: u8) {
+        for (a, b) in [(a, b), (b, a)] {
+            self.pacts[a as usize] &= !(1 << b);
         }
         self.map.pacts = self.pacts;
     }
@@ -403,7 +423,7 @@ impl World {
     }
     pub fn unit_cost(&self, p: u8, k: UnitKind) -> Cost {
         let pct = match self.players[p as usize].civ {
-            Civ::Hatti if k.def().class == Class::Rider => 80,
+            Civ::Hatti if k.def().class == Class::Rider => 75,
             Civ::Mycenae if k.sea() => 85,
             _ => 100,
         };
@@ -423,7 +443,7 @@ impl World {
     }
     pub fn train_time(&self, p: u8, k: UnitKind) -> u32 {
         let t = k.def().train;
-        if self.players[p as usize].civ == Civ::Hatti && k.def().from == BuildingKind::Stables { t * 4 / 5 } else { t }
+        if self.players[p as usize].civ == Civ::Hatti && k.def().from == BuildingKind::Stables { t * 2 / 3 } else { t }
     }
     pub fn tech_time(&self, p: u8, t: Tech) -> u32 {
         if self.players[p as usize].civ == Civ::Babylon { t.def().time * 7 / 10 } else { t.def().time }
@@ -694,12 +714,14 @@ impl World {
                 if dead && b.owner != GAIA && owner != GAIA {
                     self.players[b.owner as usize].stats.kills += 1 + aboard;
                     let u = self.units.get(id).unwrap();
-                    if k.trades() && u.carry > 0 {
+                    let laden = k.trades() && u.carry > 0;
+                    if laden {
                         // Robbers keep what the merchant was bringing home.
                         let (res, n) = (u.carry_res, u.carry);
                         self.players[b.owner as usize].stock[res as usize] += n;
                         self.events.push(Event::Robbed { owner, by: b.owner, at, res, n });
                     }
+                    self.feel(owner, b.owner, if laden { -12 } else { -2 });
                 }
                 self.alarm(owner, at);
             }
@@ -718,6 +740,7 @@ impl World {
                 let (kind, owner, at, dead) = (t.kind, t.owner, t.rect().center(), t.hp <= 0);
                 if dead {
                     let cost = self.building_cost(owner, kind);
+                    self.feel(owner, b.owner, -6);
                     let pl = &mut self.players[b.owner as usize];
                     pl.stats.razed += 1;
                     if pl.civ == Civ::Assyria && b.owner != owner {
@@ -800,6 +823,7 @@ impl World {
             self.sample();
         }
         self.step_story();
+        self.step_court();
         self.judge();
     }
 

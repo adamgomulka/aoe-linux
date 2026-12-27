@@ -109,8 +109,10 @@ impl World {
         let Some(end) = road.end(k.sea()) else { return 0 };
         // Goods from further off are worth more for each step of the way.
         let d = (end.dist(home) / ONE) as i64;
-        let worth = if road.gives == Res::Metal { 90 } else { 105 };
-        ((800 + d * (60 + d)) * k.haul() as i64 * worth * self.road_yield(p) as i64 / 100_000_000) as i32
+        // A king answers for the merchants of his brother.
+        let safe = if self.brother(p).is_some() { 115 } else { 100 };
+        let worth = if road.gives == Res::Metal { 90 } else { 105 } * safe;
+        ((800 + d * (60 + d)) * k.haul() as i64 * worth * self.road_yield(p) as i64 / 10_000_000_000) as i32
     }
     /// Where a merchant sells: the closest Merchants' Quarter, or Harbour for a ship.
     pub fn market(&self, p: u8, sea: bool, near: V2, c: u16) -> Option<(Id, Rect)> {

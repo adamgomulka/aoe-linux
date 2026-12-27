@@ -272,6 +272,30 @@ brings by the Tin Road is counted as copper.
   game merchants still go, and bring home less the harder their people falls. How much less is
   invented.
 
+## Kings and envoys
+
+- **Brothers**: the great kings of the Amarna letters called each other brother, though few were
+  related. It marked them as equals and made them partners in trade [C1, ch. 2]. Attested.
+  Simplified: they had many brothers at once, and in the game a king has one.
+- **Gifts**: much of the contact between courts was an exchange of gifts, and kings were not shy
+  about asking for more, gold above all [C1, ch. 2]. Attested. The game has no gold, so copper is
+  the gift that counts most.
+- **Envoys travel with merchants**, which is why they need a Merchants' Quarter. The messengers
+  of the letters were often merchants as well [C1, ch. 2]. Attested.
+- **The letters** in the game are its own, after real ones. The greeting follows Tushratta of
+  Mitanni, who told Amenhotep III that all was well with him and wished the same to the
+  pharaoh's household, horses and chariots. The refusal follows a Hittite king who asked another
+  whether they were sons of the same mother [C1, ch. 2].
+- **"Let your enemy be my enemy"** follows the treaty of Tudhaliya IV of Hatti with Shaushgamuwa,
+  the king of Amurru, which also closed Amurru to the merchants of Assyria [C1, ch. 3]. That one
+  was between a lord and his vassal. Attested. For equals, the best known is the Silver Treaty
+  that Hattusili III and Ramses II swore in 1259 BC, fifteen years after Qadesh [C1, ch. 3].
+- **Merchants of brothers earn more**: kings were held to answer for merchants on their land. When
+  Burna-Buriash's were attacked and killed, he complained to Akhenaten [C1, ch. 2]. That a treaty
+  made trade pay better, and by how much, is an inference.
+- **How computer kings choose** a brother, out of fear of somebody stronger or a grudge they
+  share, is invented.
+
 ## The collapse
 
 What the sources say:

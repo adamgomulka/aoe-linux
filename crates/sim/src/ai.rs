@@ -2,6 +2,7 @@
 //! costs, and only knows what its own people have seen.
 
 use crate::cmd::{Cmd, ring};
+use crate::court;
 use crate::defs::*;
 use crate::map::NodeKind;
 use crate::math::*;
@@ -104,11 +105,7 @@ impl Ai {
     }
 
     pub fn think(&mut self, w: &mut World) -> Vec<Cmd> {
-        let pace = match self.level {
-            Difficulty::Gentle => 50,
-            Difficulty::Steady => 24,
-            Difficulty::Fierce => 12,
-        };
+        let pace = [50, 24, 12][self.level as usize];
         if !(w.tick + self.me as u32 * 7).is_multiple_of(pace) {
             return Vec::new();
         }
@@ -127,7 +124,53 @@ impl Ai {
         self.sail(w, &v, &mut out);
         self.scout(w, &v, &mut out);
         self.trade(w, &v, &mut out);
+        // Letters are few: a look at them every half minute, and an answer sooner.
+        let beat = (w.tick + self.me as u32 * 7) / pace;
+        self.court(w, beat.is_multiple_of(600 / pace), &mut out);
         out
+    }
+
+    /// How much this king would like that one for a brother. Kings draw together against
+    /// whoever hurts them both, and against the strong.
+    pub fn leaning(&self, w: &World, p: u8) -> i32 {
+        let me = self.me;
+        let mine = w.score(me);
+        let third: Vec<u8> = (0..w.peoples()).filter(|o| *o != me && *o != p && !w.players[*o as usize].defeated).collect();
+        let shared = third.iter().any(|o| w.regard(me, *o) <= -15 && w.regard(p, *o) <= -15);
+        let feared = third.iter().any(|o| w.score(*o) > mine * 7 / 5);
+        let first = third.iter().chain([&p]).all(|o| mine > w.score(*o) * 7 / 5);
+        w.regard(me, p) + if shared { 20 } else { 0 } + if feared { 20 } else { 0 } - if first { 30 } else { 0 }
+    }
+    fn court(&self, w: &World, beat: bool, out: &mut Vec<Cmd>) {
+        let me = self.me;
+        let enough = [10, 25, 35][self.level as usize];
+        for o in w.court.offers.iter().filter(|o| o.to == me && o.until < w.tick + court::OFFER - 5 * crate::TPS) {
+            out.push(if self.leaning(w, o.from) >= enough { Cmd::Treaty { with: o.from } } else { Cmd::Decline { from: o.from } });
+        }
+        let pl = &w.players[me as usize];
+        if !beat || pl.era < Era::Late {
+            return;
+        }
+        if let Some(b) = w.brother(me) {
+            // Grain for a brother whose people starve.
+            if w.players[b as usize].stock[0] < 100 && pl.stock[0] > 600 {
+                out.push(Cmd::Gift { to: b, res: Res::Food, n: 200 });
+            }
+            return;
+        }
+        // Two computers do not gang up on the last one standing outside.
+        let left = (0..w.peoples()).filter(|p| !w.players[*p as usize].defeated).count();
+        let open = |p: &u8| w.can_swear(me, *p).is_ok() && w.can_write(me, *p).is_ok() && (left > 3 || w.ais[*p as usize].is_none());
+        let home = V2::tile(pl.start.0, pl.start.1);
+        let far = |p: u8| V2::tile(w.players[p as usize].start.0, w.players[p as usize].start.1).dist(home);
+        let Some(p) = (0..w.peoples()).filter(open).max_by_key(|p| (self.leaning(w, *p), far(*p), *p)) else { return };
+        let like = self.leaning(w, p);
+        // A king who has been turned away sulks for a while before he asks again.
+        if like >= enough && w.regard(me, p) > -5 {
+            out.push(Cmd::Treaty { with: p });
+        } else if like > 0 && w.regard(p, me) < 60 && let Some(r) = Res::ALL.into_iter().max_by_key(|r| (pl.stock[*r as usize], *r as u8)).filter(|r| pl.stock[*r as usize] > 700) {
+            out.push(Cmd::Gift { to: p, res: r, n: court::GIFT });
+        }
     }
 
     /// Merchants on the roads or beyond them.
@@ -376,9 +419,11 @@ impl Ai {
         }
         // Barter away a glut.
         if v.done[BuildingKind::Exchange as usize] > 0 {
-            let hi = Res::ALL.into_iter().max_by_key(|r| stock[*r as usize]).unwrap();
-            let lo = Res::ALL.into_iter().min_by_key(|r| stock[*r as usize]).unwrap();
-            if stock[hi as usize] > 700 && stock[lo as usize] < 120 {
+            // What is being saved for the next era is not for sale, nor is copper wanted before bronze.
+            let spare = |r: &Res| stock[*r as usize] - hold[*r as usize];
+            let hi = Res::ALL.into_iter().max_by_key(spare).unwrap();
+            let lo = Res::ALL.into_iter().filter(|r| *r != Res::Metal || pl.era >= Era::Late).min_by_key(spare).unwrap();
+            if spare(&hi) > 250 && spare(&lo) < 120 && w.trade_rate(me, hi, lo) >= 50 {
                 out.push(Cmd::Trade { sell: hi, buy: lo });
             }
         }
@@ -579,10 +624,14 @@ impl Ai {
         let share: [i32; 4] = match pl.era {
             Era::Early if n < 8 => [70, 30, 0, 0],
             Era::Early => [62, 34, 4, 0],
-            Era::Middle => [48, 32, 14, 6],
-            Era::Late => [44, 24, 8, 24],
+            Era::Middle => [46, 40, 10, 4],
+            Era::Late => [42, 30, 8, 20],
             Era::Great => [40, 24, 10, 26],
         };
+        // More hands to what runs dry, fewer to what lies in heaps.
+        let press: [i32; 4] = std::array::from_fn(|r| share[r] * match pl.stock[r] { ..80 => 16, 80..200 => 13, 200..500 => 10, 500..900 => 6, _ => 2 });
+        let all = press.iter().sum::<i32>().max(1);
+        let share = press.map(|s| s * 100 / all);
         let mut on = v.on;
         let assign = |u: Id, on: &mut [i32; 4], out: &mut Vec<Cmd>| {
             let Some(unit) = w.units.get(u) else { return };
@@ -906,7 +955,7 @@ impl Ai {
             .bldgs
             .iter()
             .filter(|b| w.foes(self.me, b.owner) && w.seen_building(self.me, b) && b.kind != BuildingKind::Palisade && near(b.rect()))
-            .min_by_key(|b| (b.rect().dist(from), b.id))
+            .min_by_key(|b| (b.rect().dist(from) + w.regard(self.me, b.owner) * ONE / 5, b.id))
             .map(|b| b.rect().center());
         known.or_else(|| {
             let c = w.map.comp_at(from.tx(), from.ty());

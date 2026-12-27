@@ -115,6 +115,22 @@ themselves. The longer the road, the more they bring.
 Merchants are unarmed. Whoever kills one on the way home keeps the goods, so guard your roads and
 watch your rivals'.
 
+### Kings and treaties
+
+![A king's envoy brings the offer of a treaty](docs/letter.jpg)
+
+With two rivals or more, one of them can become your brother. Build a Merchants' Quarter, since
+envoys travel with the merchants, then click a rival's name in the score list to send gifts or
+offer a treaty. Gifts win a king over; killing his people and robbing his merchants does the
+opposite. Kings write to you too, most of all when they fear somebody stronger.
+
+Brothers do not fight, share what they see, open their gates to each other and win together, and
+their merchants earn more. Each king may have only one. A treaty can be called off, which ends the
+peace 45 seconds later and is held against you everywhere.
+
+The New Game menu can also put one or two rivals on your side from the start, or do away with
+treaties.
+
 ### The collapse
 
 ![Sea Peoples in feathered crowns and horned helmets come ashore](docs/raiders.jpg)
@@ -151,6 +167,7 @@ menu turns it all off.
 | Ctrl + 1 to 9, then 1 to 9 | Make a group; recall it |
 | `.`, H, Space | Next idle settler or fishing boat; your Palace; the latest alarm |
 | Delete | Destroy what is selected |
+| Click a rival's score | Send gifts or offer a treaty |
 | P, + and - | Pause; change game speed |
 | F5, F9 | Quick save, quick load |
 | F3, F11 | Frame timings, fullscreen |

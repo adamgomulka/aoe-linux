@@ -96,7 +96,7 @@ fn emblem(c: Civ) -> M {
 
 fn new_game(cx: &mut Cx, s: &mut Setup, go: &mut Vec<Go>) {
     let [w, h] = cx.ui.size;
-    let r = R::new(w / 2.0 - 620.0, h / 2.0 - 405.0, 1240.0, 810.0);
+    let r = R::new(w / 2.0 - 620.0, h / 2.0 - 445.0, 1240.0, 890.0);
     head(cx, r, "New Game");
     let (x, mut y) = (r.x + 36.0, r.y + 104.0);
     cx.text(Font::Bold, 20.0, x, y, OCHRE, "Your people");
@@ -160,14 +160,34 @@ fn new_game(cx: &mut Cx, s: &mut Setup, go: &mut Vec<Go>) {
     if s.foes > 3 && s.size < 128 {
         s.size = 128;
     }
+    s.allies = s.allies.min(s.foes - 1);
+    row(cx, x, y, "Rivals on your side");
+    y += 30.0;
+    for (i, n) in ["None", "One", "Two"].into_iter().enumerate() {
+        let open = i < s.foes;
+        if cx.button(R::new(x + i as f32 * 128.0, y, 120.0, 46.0), n, s.allies == i) && open {
+            s.allies = i;
+        }
+    }
+    let side = match (s.allies, s.envoys) {
+        (0, true) => "Everyone stands alone at first. Gifts and envoys can win you one king as a brother, if there are two rivals or more.",
+        (0, false) => "Everyone stands alone to the end.",
+        (_, true) => "You share sight and gates from the start, and win together. The others may still find a brother by envoy.",
+        (_, false) => "You share sight and gates from the start, and win together.",
+    };
+    cx.para(17.0, x + 420.0, y + 2.0, r.w - 72.0 - 420.0, DIM, side);
+    y += 62.0;
     if cx.button(R::new(x, y, 248.0, 42.0), if s.reveal { "Map: Revealed" } else { "Map: Unexplored" }, s.reveal) {
         s.reveal = !s.reveal;
     }
     if cx.button(R::new(x + 260.0, y, 248.0, 42.0), if s.collapse { "Collapse: Comes" } else { "Collapse: Never" }, s.collapse) {
         s.collapse = !s.collapse;
     }
+    if cx.button(R::new(x + 520.0, y, 248.0, 42.0), if s.envoys { "Treaties: By Envoy" } else { "Treaties: None" }, s.envoys) {
+        s.envoys = !s.envoys;
+    }
     let what = if s.collapse { "Two minutes after the first Great King, drought, famine, earthquakes and raiders begin. The strongest people left when they end wins." } else { "The Bronze Age goes on until someone wins it." };
-    cx.para(17.0, x + 526.0, y + 1.0, r.w - 72.0 - 526.0, DIM, what);
+    cx.para(17.0, x, y + 54.0, 690.0, DIM, what);
     let by = r.y + r.h - 78.0;
     if cx.button(R::new(r.x + r.w - 296.0, by, 260.0, 54.0), "Begin", true) || cx.key(KeyCode::Enter) {
         go.push(Go::Begin);
@@ -305,6 +325,7 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
         ("H", "Your Palace"),
         ("Space", "Jump to the latest alarm"),
         ("Delete", "Destroy what is selected"),
+        ("Click a rival's score", "Send gifts or offer a treaty"),
         ("P, + and -", "Pause; change game speed"),
         ("F5, F9", "Quick save, quick load"),
         ("F3, F11", "Frame timings, fullscreen"),

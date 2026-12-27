@@ -201,5 +201,10 @@ pub fn no_text(n: No) -> String {
         No::Busy => "Already under way".into(),
         No::Last => "The final era has been reached".into(),
         No::Roads => "No road leads abroad from this land".into(),
+        No::Envoys => "No envoys go there".into(),
+        No::Quarter => "Envoys travel with merchants. Build a Merchants' Quarter".into(),
+        No::Sworn => "You already have a treaty, and nobody keeps two".into(),
+        No::Taken => "They are sworn to another".into(),
+        No::Alone => "Nobody else is left to stand against".into(),
     }
 }
