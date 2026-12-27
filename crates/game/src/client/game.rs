@@ -828,6 +828,9 @@ impl Game {
         if cx.key(KeyCode::Period) && self.film.is_none() {
             self.next_idle(cx);
         }
+        if cx.key(KeyCode::Comma) && self.film.is_none() {
+            self.next_band(cx);
+        }
         if cx.key(KeyCode::KeyB) && live && self.w.doors_open() {
             self.alarm(cx);
         }
@@ -986,6 +989,30 @@ impl Game {
         let (id, at) = idle[self.idle_i];
         self.clear();
         self.sel = vec![id];
+        self.look_at(at);
+        cx.au.play(Sfx::Select);
+    }
+    /// Soldiers, or ships of war, that stand about with nothing to do, one band after another.
+    fn next_band(&mut self, cx: &mut Cx) {
+        let mut idle: Vec<(Id, V2, bool)> = self.w.units.iter()
+            .filter(|u| u.owner == self.me && u.kind.military() && u.kind != UnitKind::King && u.idle())
+            .map(|u| (u.id, u.pos, u.kind.sea())).collect();
+        let mut bands: Vec<Vec<(Id, V2, bool)>> = Vec::new();
+        while let Some(first) = idle.first().copied() {
+            let (band, rest) = idle.into_iter().partition(|u| u.2 == first.2 && u.1.dist(first.1) < 9 * ONE);
+            bands.push(band);
+            idle = rest;
+        }
+        if bands.is_empty() {
+            self.note("No soldier stands idle", DIM);
+            return;
+        }
+        let now = bands.iter().position(|b| b.iter().any(|u| self.sel.contains(&u.0)));
+        let band = &bands[now.map_or(0, |i| (i + 1) % bands.len())];
+        let at = band[0].1;
+        let sel = band.iter().map(|u| u.0).collect();
+        self.clear();
+        self.sel = sel;
         self.look_at(at);
         cx.au.play(Sfx::Select);
     }

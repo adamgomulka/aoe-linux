@@ -1723,6 +1723,29 @@ fn standing_orders_and_the_alarm() {
     assert!(b.has("Sound the alarm") && !b.has("Let them out"));
     b.run(30);
     b.shot("orders-out");
+    // Bands that stand idle are found one after another; whoever holds ground is not idle.
+    let orders: Vec<Cmd> = vec![Cmd::Stop { units: men.clone() }];
+    b.game().cmds.extend(orders);
+    let far = b.game().w.players[1].start;
+    let away = V2::tile((far.0 + 64) / 2, (far.1 + 64) / 2);
+    let other: Vec<Id> = (0..3).map(|i| b.game().w.spawn(0, UnitKind::Slinger, away + V2::new(i * ONE, 0))).collect();
+    let guard = b.game().w.spawn(0, UnitKind::Spearman, near + V2::new(4 * ONE, 0));
+    b.game().cmds.push(Cmd::Hold { units: vec![guard] });
+    b.run(4);
+    b.game().clear();
+    let mut seen: Vec<Vec<Id>> = Vec::new();
+    for _ in 0..4 {
+        b.key(KeyCode::Comma);
+        b.run(2);
+        let sel = b.game().sel.clone();
+        assert!(!sel.is_empty() && !sel.contains(&guard));
+        if seen.contains(&sel) {
+            break;
+        }
+        seen.push(sel);
+    }
+    assert!(seen.len() >= 2 && seen.iter().any(|s| other.iter().all(|i| s.contains(i))), "{seen:?}");
+    assert!(men.iter().filter(|i| b.game().w.units.get(**i).is_some()).all(|i| seen.iter().any(|s| s.contains(i))));
 }
 
 /// Two whole games on this machine play one match: table, orders, pause, and one leaving.

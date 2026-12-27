@@ -229,7 +229,8 @@ whose work it follows. Select anything during a match and press F2 to read about
 | Arrows or screen edge, wheel, middle drag | Move, zoom, pull the view |
 | \[ and \], Home | Turn the view; reset it |
 | Ctrl + 1 to 9, then 1 to 9 | Make a group; recall it |
-| `.`, H, Space | Next idle settler or fishing boat; your Palace; the latest alarm |
+| `.` and `,` | Next idle settler or fishing boat; next band of soldiers standing idle |
+| H, Space | Your Palace; the latest alarm |
 | Delete | Destroy what is selected |
 | Click a rival's score | Send gifts, offer a treaty or close the roads |
 | Enter; Alt + click | Write to the other players; show allies a place, on the land or the map |

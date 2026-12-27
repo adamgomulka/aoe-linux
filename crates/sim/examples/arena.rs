@@ -1,5 +1,7 @@
 //! Play computer-only matches in parallel and report pacing, balance and tick cost.
 //! arena [matches] [minutes] [players] [land 0-5, or "all" in turn] [first match]
+//! With several matches at once, the worst step may include part of another match, since they share
+//! their threads. To time one, play it alone.
 use cc_sim::*;
 use rayon::prelude::*;
 use std::time::Instant;
