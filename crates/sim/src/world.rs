@@ -2,11 +2,14 @@
 
 use crate::ai::Ai;
 use crate::cmd::Cmd;
+use crate::court::{Court, Letter};
 use crate::defs::*;
 use crate::fall::{Fall, Triumph, Woe};
 use crate::map::{self, B_BUILDING, B_GATE, Map, MapKind, NodeKind, Terrain};
 use crate::math::*;
 use crate::pool::{Id, Pool};
+use crate::story::{Mark, Story};
+use crate::trade::Road;
 use crate::units::*;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -20,7 +23,8 @@ pub(crate) const GRID: i32 = ONE * 2;
 pub(crate) const PATHS_PER_TICK: usize = 96;
 const MONUMENT_TICKS: u32 = 8 * 60 * crate::TPS;
 
-/// How a save of this version begins. Change it whenever `World` changes shape.
+/// How a save of this version begins. Change it whenever `World` changes shape, except by new
+/// fields at its end that start out as zero bytes: `World::load` supplies those to older saves.
 pub const SAVE_TAG: &[u8; 8] = b"CCSAVE04";
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -127,7 +131,7 @@ pub struct Blow {
     pub from: Option<Id>,
 }
 /// Percent of a building's cost that Assyrians carry off when they destroy it.
-const PLUNDER: i32 = 35;
+const PLUNDER: i32 = 30;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Shot {
@@ -200,8 +204,22 @@ pub enum Event {
     /// An explorer has nothing left to find.
     Explored { owner: u8, at: V2 },
     Boarded { owner: u8, at: V2 },
+    /// A merchant brought goods home, or lost them on the way.
+    Sold { owner: u8, at: V2, res: Res, n: i32 },
+    Robbed { owner: u8, by: u8, at: V2, res: Res, n: i32 },
     Landed { owner: u8, at: V2 },
     Woe { woe: Woe, owner: u8, at: V2 },
+    /// Someone in a story speaks: which of its lines.
+    Herald { line: u8 },
+    Goal { goal: u8, mark: Mark },
+    /// An envoy from one king to another.
+    Letter { from: u8, to: u8, what: Letter },
+    Regent { owner: u8 },
+}
+
+/// Seats that stand together. Everyone is their own ally.
+pub fn allied(pacts: &[u8; 8], a: u8, b: u8) -> bool {
+    a == b || a < 8 && b < 8 && pacts[a as usize] & 1 << b != 0
 }
 
 #[derive(Default, Debug, Clone)]
@@ -238,6 +256,21 @@ pub struct World {
     pub monument: Option<(u8, u32)>,
     pub fall: Option<Fall>,
     pub how: Option<Triumph>,
+    /// A bit for each ally of each seat.
+    pub pacts: [u8; 8],
+    /// The story being told, if this is not an open match.
+    pub story: Option<Story>,
+    /// Ways to lands beyond the map.
+    pub roads: Vec<Road>,
+    /// Merchants out of the land, and the tick on which each comes back.
+    pub abroad: Vec<(u32, Unit)>,
+    pub court: Court,
+    /// People indoors, and where.
+    pub within: Vec<(Id, Unit)>,
+    #[serde(skip)]
+    pub(crate) entering: Vec<(Id, Id)>,
+    #[serde(skip)]
+    pub(crate) leaving: Vec<Id>,
     #[serde(skip)]
     pub events: Vec<Event>,
     #[serde(skip)]
@@ -247,6 +280,8 @@ pub struct World {
     /// People who reached their ship this tick.
     #[serde(skip)]
     pub(crate) boarding: Vec<(Id, Id)>,
+    /// Who keeps whose merchants out, and until when.
+    pub embargo: Vec<crate::court::Errand>,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -262,27 +297,28 @@ pub enum No {
     Buildings,
     Busy,
     Last,
+    /// No road leads abroad from here.
+    Roads,
+    /// No envoys go there.
+    Envoys,
+    /// Envoys travel with merchants, and there are none.
+    Quarter,
+    /// Already bound by a treaty, or they are.
+    Sworn,
+    Taken,
+    /// Nobody would be left to stand against.
+    Alone,
+    /// It takes a brother.
+    Brother,
+    /// The roads are closed to somebody already.
+    Shut,
 }
 
 impl World {
     pub fn new(cfg: Config) -> World {
         assert!((1..=MAX_PLAYERS).contains(&cfg.seats.len()), "1 to {MAX_PLAYERS} players");
         let map = map::generate(cfg.map, cfg.size, cfg.seats.len(), cfg.seed);
-        let nn = (map.n * map.n) as usize;
-        // The raiders have a seat of their own, after everyone else's.
-        let seats = cfg.seats.iter().map(|s| s.civ).zip(map.starts.iter().copied()).chain([(Civ::Babylon, (0, 0))]);
-        let players = seats.enumerate().map(|(i, (civ, start))| Player {
-            civ, era: Era::Early, stock: [220, 220, 120, 0], techs: 0, pop: 0, pop_cap: 0, defeated: false, glut: [0; 4],
-            sight: vec![if cfg.reveal || i == cfg.seats.len() { 2 } else { 0 }; nn], start, stats: Stats::default(), alarm_at: 0,
-            tin: false, unrest: 0,
-        });
-        let mut w = World {
-            players: players.collect(),
-            fall: None, how: None,
-            ais: cfg.seats.iter().enumerate().map(|(i, s)| s.ai.map(|d| Ai::new(i as u8, d))).collect(),
-            rng: Rng(cfg.seed ^ 0x5EED), tick: 0, map, units: Pool::default(), bldgs: Pool::default(), shots: Vec::new(),
-            ghosts: Vec::new(), winner: None, monument: None, events: Vec::new(), grid: Grid::default(), drops: Vec::new(), boarding: Vec::new(), cfg,
-        };
+        let mut w = World::bare(cfg, map);
         for p in 0..w.peoples() {
             let (sx, sy) = w.players[p as usize].start;
             w.found(p, BuildingKind::Palace, sx - 2, sy - 2, true);
@@ -294,15 +330,63 @@ impl World {
         for e in w.map.herd.clone() {
             w.spawn(GAIA, UnitKind::Gazelle, e);
         }
-        w.recount();
-        w.index_units();
-        w.look();
-        w.events.clear();
+        w.settle();
+        w.lay_roads();
         w
+    }
+
+    /// A land with its seats taken and nothing on it yet.
+    pub(crate) fn bare(cfg: Config, map: Map) -> World {
+        let nn = (map.n * map.n) as usize;
+        // The raiders have a seat of their own, after everyone else's.
+        let seats = cfg.seats.iter().map(|s| s.civ).zip(map.starts.iter().copied()).chain([(Civ::Babylon, (0, 0))]);
+        let players = seats.enumerate().map(|(i, (civ, start))| Player {
+            civ, era: Era::Early, stock: [220, 220, 120, 0], techs: 0, pop: 0, pop_cap: 0, defeated: false, glut: [0; 4],
+            sight: vec![if cfg.reveal || i == cfg.seats.len() { 2 } else { 0 }; nn], start, stats: Stats::default(), alarm_at: 0,
+            tin: false, unrest: 0,
+        });
+        World {
+            players: players.collect(),
+            fall: None, how: None, pacts: [0; 8], story: None, roads: Vec::new(), abroad: Vec::new(), court: Court::default(), within: Vec::new(), entering: Vec::new(), leaving: Vec::new(),
+            ais: cfg.seats.iter().enumerate().map(|(i, s)| s.ai.map(|d| Ai::new(i as u8, d))).collect(),
+            rng: Rng(cfg.seed ^ 0x5EED), tick: 0, map, units: Pool::default(), bldgs: Pool::default(), shots: Vec::new(),
+            ghosts: Vec::new(), winner: None, monument: None, events: Vec::new(), grid: Grid::default(), drops: Vec::new(), boarding: Vec::new(), embargo: Vec::new(), cfg,
+        }
+    }
+
+    /// Bring everything derived up to date once a new land has been furnished.
+    pub(crate) fn settle(&mut self) {
+        self.map.pacts = self.pacts;
+        self.map.refresh_comp();
+        self.recount();
+        self.index_units();
+        self.look();
+        self.events.clear();
     }
 
     // ---- queries -------------------------------------------------------------------
 
+    pub fn friends(&self, a: u8, b: u8) -> bool {
+        allied(&self.pacts, a, b)
+    }
+    /// Would these two fight on sight? The wild is nobody's enemy.
+    pub fn foes(&self, a: u8, b: u8) -> bool {
+        a != GAIA && b != GAIA && !self.friends(a, b)
+    }
+    /// Make two seats allies, each opening its gates and sharing what it sees.
+    pub fn ally(&mut self, a: u8, b: u8) {
+        for (a, b) in [(a, b), (b, a)] {
+            self.pacts[a as usize] |= 1 << b;
+        }
+        self.map.pacts = self.pacts;
+    }
+    /// Undo that.
+    pub(crate) fn part(&mut self, a: u8, b: u8) {
+        for (a, b) in [(a, b), (b, a)] {
+            self.pacts[a as usize] &= !(1 << b);
+        }
+        self.map.pacts = self.pacts;
+    }
     pub fn visible(&self, p: u8, at: V2) -> bool {
         let (x, y) = (at.tx(), at.ty());
         self.map.inside(x, y) && self.players.get(p as usize).is_some_and(|pl| pl.sight[self.map.at(x, y)] == 2)
@@ -349,12 +433,12 @@ impl World {
         }
     }
     pub fn unit_cost(&self, p: u8, k: UnitKind) -> Cost {
-        let cheap = match self.players[p as usize].civ {
-            Civ::Hatti => k.def().class == Class::Rider,
-            Civ::Mycenae => k.sea(),
-            _ => false,
+        let pct = match self.players[p as usize].civ {
+            Civ::Hatti if k.def().class == Class::Rider => 75,
+            Civ::Mycenae if k.sea() => 85,
+            _ => 100,
         };
-        self.in_bronze(p, k.def().cost.map(|v| if cheap { v * 85 / 100 } else { v }))
+        self.in_bronze(p, k.def().cost.map(|v| v * pct / 100))
     }
     fn in_bronze(&self, p: u8, mut c: Cost) -> Cost {
         c[Res::Metal as usize] = c[Res::Metal as usize] * self.bronze_price(p) / 100;
@@ -370,7 +454,7 @@ impl World {
     }
     pub fn train_time(&self, p: u8, k: UnitKind) -> u32 {
         let t = k.def().train;
-        if self.players[p as usize].civ == Civ::Hatti && k.def().from == BuildingKind::Stables { t * 4 / 5 } else { t }
+        if self.players[p as usize].civ == Civ::Hatti && k.def().from == BuildingKind::Stables { t * 2 / 3 } else { t }
     }
     pub fn tech_time(&self, p: u8, t: Tech) -> u32 {
         if self.players[p as usize].civ == Civ::Babylon { t.def().time * 7 / 10 } else { t.def().time }
@@ -468,7 +552,7 @@ impl World {
             Res::Food if from == Some(NodeKind::Fish) => pct += 15 * (pl.civ == Civ::Egypt) as i32 + 25 * (pl.civ == Civ::Crete) as i32 + 25 * pl.has(Tech::DragNets) as i32,
             Res::Food => pct += 15 * (pl.civ == Civ::Egypt) as i32 + 15 * pl.has(Tech::Irrigation) as i32,
             Res::Timber => pct += 20 * (pl.civ == Civ::Canaan) as i32 + 20 * pl.has(Tech::SharpAxes) as i32,
-            Res::Clay => pct += 25 * (pl.civ == Civ::Babylon) as i32 + 20 * pl.has(Tech::KilnWorks) as i32,
+            Res::Clay => pct += 20 * pl.has(Tech::KilnWorks) as i32,
             Res::Metal => pct += 25 * (pl.civ == Civ::Cyprus) as i32 + 20 * pl.has(Tech::DeepShafts) as i32,
         }
         // Fish do not mind a drought.
@@ -486,6 +570,9 @@ impl World {
         let (d, pl) = (k.def(), &self.players[p as usize]);
         if !k.open_to(pl.civ) {
             return Err(No::People);
+        }
+        if k == UnitKind::Caravan && !self.road_for(k) {
+            return Err(No::Roads);
         }
         if pl.era < d.era { Err(No::Era(d.era)) } else { Ok(()) }
     }
@@ -534,9 +621,17 @@ impl World {
         if self.players[p as usize].era < k.def().era {
             return Err(No::Era(k.def().era));
         }
+        if !k.built() {
+            return Err(No::People);
+        }
         let r = Rect::sized(x, y, k.def().size);
         if r.tiles().any(|(tx, ty)| self.map.inside(tx, ty) && !self.explored(p, tx, ty)) {
             return Err(No::Unexplored);
+        }
+        // Nobody may close a road for good.
+        let open = r.grow(1);
+        if self.roads.iter().filter_map(|q| q.land).any(|(tx, ty)| open.tiles().any(|t| t == (tx, ty))) {
+            return Err(No::Blocked);
         }
         if self.map.fits(k, r) {
             Ok(())
@@ -629,6 +724,15 @@ impl World {
                 }
                 if dead && b.owner != GAIA && owner != GAIA {
                     self.players[b.owner as usize].stats.kills += 1 + aboard;
+                    let u = self.units.get(id).unwrap();
+                    let laden = k.trades() && u.carry > 0;
+                    if laden {
+                        // Robbers keep what the merchant was bringing home.
+                        let (res, n) = (u.carry_res, u.carry);
+                        self.players[b.owner as usize].stock[res as usize] += n;
+                        self.events.push(Event::Robbed { owner, by: b.owner, at, res, n });
+                    }
+                    self.feel(owner, b.owner, if laden { -12 } else { -2 });
                 }
                 self.alarm(owner, at);
             }
@@ -647,6 +751,7 @@ impl World {
                 let (kind, owner, at, dead) = (t.kind, t.owner, t.rect().center(), t.hp <= 0);
                 if dead {
                     let cost = self.building_cost(owner, kind);
+                    self.feel(owner, b.owner, -6);
                     let pl = &mut self.players[b.owner as usize];
                     pl.stats.razed += 1;
                     if pl.civ == Civ::Assyria && b.owner != owner {
@@ -676,6 +781,12 @@ impl World {
         self.events.push(Event::Defeated { owner: p });
         for u in self.units.iter_mut().filter(|u| u.owner == p) {
             u.hp = 0;
+        }
+        for (_, u) in self.abroad.extract_if(.., |a| a.1.owner == p) {
+            self.units.forget(u.id);
+        }
+        for (_, u) in self.within.extract_if(.., |w| w.1.owner == p) {
+            self.units.forget(u.id);
         }
         for b in self.bldgs.iter_mut().filter(|b| b.owner == p) {
             b.hp = 0;
@@ -725,6 +836,8 @@ impl World {
         if self.tick.is_multiple_of(30 * crate::TPS) {
             self.sample();
         }
+        self.step_story();
+        self.step_court();
         self.judge();
     }
 
@@ -792,26 +905,42 @@ impl World {
             let pl = &self.players[b.owner as usize];
             let up = pl.has(Tech::ReedArrows) as i32 + pl.has(Tech::CompositeBows) as i32;
             let range = d.range + up * ONE / 2 + d.size * ONE / 2;
-            let mut best: Option<(i64, Id, V2)> = None;
+            let mut foes: Vec<(i64, Id, V2)> = Vec::new();
             self.near(c, range, |u| {
-                if u.owner != b.owner && u.owner != GAIA && u.hp > 0 {
-                    let s = u.pos.dist2(c);
-                    if best.is_none_or(|x| s < x.0) {
-                        best = Some((s, u.id, u.pos));
-                    }
+                if self.foes(b.owner, u.owner) && u.hp > 0 && u.kind != UnitKind::OxCart {
+                    foes.push((u.pos.dist2(c), u.id, u.pos));
                 }
             });
-            if let Some((_, id, at)) = best {
+            if !foes.is_empty() {
+                foes.sort_by_key(|f| (f.0, f.1));
                 b.cooldown = 32;
                 let blow = Blow { atk: d.atk + up, dmg: Dmg::Pierce, bonus: Bonus::None, owner: b.owner, from: None };
-                self.shoot(ShotKind::Arrow, c, Target::Unit(id), at, blow);
+                // The nearest first, and round again if there are arrows left.
+                for k in 0..self.volley(b) {
+                    let (_, id, at) = foes[k % foes.len()];
+                    let from = c + V2::new([0, 500, -500, 250, -250, 700, -700, 0][k % 8], [0, 250, -250, -500, 500, 0, 0, 700][k % 8]);
+                    self.shoot(ShotKind::Arrow, from, Target::Unit(id), at, blow);
+                }
+            }
+        }
+        if b.kind == BuildingKind::Tent && self.tick.is_multiple_of(20) {
+            // The camp's physicians see to whoever rests beside the tent.
+            let mut hurt = Vec::new();
+            self.near(b.rect().center(), 6 * ONE, |u| {
+                if self.friends(u.owner, b.owner) && !u.kind.sea() && u.kind.def().class != Class::Siege && u.hp > 0 && u.hp < u.max_hp && u.pose != Pose::Fight {
+                    hurt.push(u.id);
+                }
+            });
+            for id in hurt {
+                let u = self.units.get_mut(id).unwrap();
+                u.hp = (u.hp + 2).min(u.max_hp);
             }
         }
         if b.kind == BuildingKind::Harbour && self.tick.is_multiple_of(20) {
             // Ships lying close by are patched up for nothing.
             let mut hurt = Vec::new();
             self.near(b.rect().center(), 5 * ONE, |u| {
-                if u.owner == b.owner && u.kind.sea() && u.hp > 0 && u.hp < u.max_hp && u.pose != Pose::Fight {
+                if self.friends(u.owner, b.owner) && u.kind.sea() && u.hp > 0 && u.hp < u.max_hp && u.pose != Pose::Fight {
                     hurt.push(u.id);
                 }
             });
@@ -891,7 +1020,7 @@ impl World {
         }
     }
 
-    fn exit_tile(&self, b: &Building, sea: bool) -> Option<V2> {
+    pub(crate) fn exit_tile(&self, b: &Building, sea: bool) -> Option<V2> {
         let r = b.rect();
         let toward = b.rally.map(|r| r.0).unwrap_or(V2::new(r.center().x, (r.y1 + 3) * ONE));
         for g in 1..4 {
@@ -964,6 +1093,9 @@ impl World {
             }
             self.map.comp_ok = false;
             self.map.sea_ok &= kind != BuildingKind::Harbour;
+            // Whoever was inside gets out, the worse for it.
+            self.within.iter_mut().filter(|w| w.0 == id).for_each(|w| w.1.hp = (w.1.hp * 2 / 3).max(1));
+            self.empty(id);
             self.bldgs.remove(id);
             if !matches!(kind, BuildingKind::Palisade | BuildingKind::Field) {
                 self.unrest(owner, 1);
@@ -978,7 +1110,7 @@ impl World {
             p.pop_cap = 0;
             p.tin = false;
         }
-        for u in self.units.iter() {
+        for u in self.units.iter().chain(self.abroad.iter().map(|a| &a.1)).chain(self.within.iter().map(|w| &w.1)) {
             if let Some(p) = self.players.get_mut(u.owner as usize) {
                 p.pop += u.kind.def().pop + u.aboard();
             }
@@ -1001,7 +1133,7 @@ impl World {
             }
             return;
         }
-        let (units, bldgs, n, peoples) = (&self.units, &self.bldgs, self.map.n, self.peoples() as usize);
+        let (units, bldgs, n, peoples, pacts) = (&self.units, &self.bldgs, self.map.n, self.peoples() as usize, self.pacts);
         self.players[..peoples].par_iter_mut().enumerate().for_each(|(p, pl)| {
             for s in &mut pl.sight {
                 *s = (*s).min(1);
@@ -1020,10 +1152,10 @@ impl World {
                     }
                 }
             };
-            for u in units.iter().filter(|u| u.owner as usize == p) {
+            for u in units.iter().filter(|u| allied(&pacts, p as u8, u.owner)) {
                 disc(u.pos, u.kind.def().sight);
             }
-            for b in bldgs.iter().filter(|b| b.owner as usize == p) {
+            for b in bldgs.iter().filter(|b| allied(&pacts, p as u8, b.owner)) {
                 disc(b.rect().center(), if b.done { b.kind.def().sight + b.kind.def().size / 2 } else { 2 });
             }
         });
@@ -1050,7 +1182,7 @@ impl World {
 
     pub fn score(&self, p: u8) -> u32 {
         let pl = &self.players[p as usize];
-        let army: i32 = self.units.iter().filter(|u| u.owner == p).flat_map(|u| u.cargo.iter().chain([u])).map(|u| self.unit_cost(p, u.kind).iter().sum::<i32>()).sum();
+        let army: i32 = self.units.iter().chain(self.unseen()).filter(|u| u.owner == p).flat_map(|u| u.cargo.iter().chain([u])).map(|u| self.unit_cost(p, u.kind).iter().sum::<i32>()).sum();
         let town: i32 = self.bldgs.iter().filter(|b| b.owner == p && b.done).map(|b| b.kind.def().cost.iter().sum::<i32>()).sum();
         (army + town) as u32 / 5 + pl.stats.gathered.iter().sum::<u32>() / 20 + pl.stats.kills * 10 + pl.techs.count_ones() * 25
             + pl.era as u32 * 100
@@ -1059,7 +1191,7 @@ impl World {
     fn sample(&mut self) {
         for p in 0..self.peoples() as usize {
             let (mut s, mut m) = (0, 0);
-            for u in self.units.iter().filter(|u| u.owner as usize == p).flat_map(|u| u.cargo.iter().chain([u])) {
+            for u in self.units.iter().chain(self.unseen()).filter(|u| u.owner as usize == p).flat_map(|u| u.cargo.iter().chain([u])) {
                 if u.kind.military() { m += 1 } else { s += 1 }
             }
             let row = (self.tick, s, m, self.score(p as u8));
@@ -1068,7 +1200,8 @@ impl World {
     }
 
     fn judge(&mut self) {
-        if self.winner.is_some() {
+        // A story says for itself how it ends.
+        if self.winner.is_some() || self.story.is_some() {
             return;
         }
         if let Some((p, at)) = self.monument {
@@ -1098,9 +1231,11 @@ impl World {
                 self.defeat(p);
             }
         }
-        let mut left = (0..self.peoples()).filter(|p| !self.players[*p as usize].defeated);
-        if let (Some(p), None) = (left.next(), left.next()) {
-            self.win(p, Triumph::Conquest);
+        let left: Vec<u8> = (0..self.peoples()).filter(|p| !self.players[*p as usize].defeated).collect();
+        if let Some(p) = left.first()
+            && left.iter().all(|o| self.friends(*p, *o))
+        {
+            self.win(*p, Triumph::Conquest);
         }
     }
 
@@ -1120,19 +1255,62 @@ impl World {
     }
     pub fn load(b: &[u8]) -> Result<World, String> {
         let body = b.strip_prefix(&SAVE_TAG[..]).ok_or("not a Clay & Crown save, or from another version")?;
-        let mut w: World = postcard::from_bytes(body).map_err(|e| format!("damaged save: {e}"))?;
+        // Fields added since this save was made start out empty.
+        let body = [body, &[0; 64]].concat();
+        let mut w: World = postcard::from_bytes(&body).map_err(|e| format!("damaged save: {e}"))?;
+        w.whole().map_err(|e| format!("damaged save: {e}"))?;
+        w.map.pacts = w.pacts;
         w.map.refresh_comp();
         w.index_units();
         w.list_drops();
         Ok(w)
     }
+    /// Do the parts fit together? What everything else takes for granted, whoever sent this world.
+    fn whole(&self) -> Result<(), &'static str> {
+        let (m, seats) = (&self.map, self.cfg.seats.len());
+        if !(16..=512).contains(&m.n) {
+            return Err("no such land");
+        }
+        let nn = (m.n * m.n) as usize;
+        let layers = [m.terrain.len(), m.block.len(), m.gate.len(), m.node_at.len(), m.bld_at.len()];
+        if layers.iter().any(|l| *l != nn) || m.height.len() != ((m.n + 1) * (m.n + 1)) as usize {
+            return Err("a land with holes in it");
+        }
+        if m.node_at.iter().any(|k| *k != map::NONE && *k as usize >= m.nodes.len()) {
+            return Err("something grows there that is not");
+        }
+        // The raiders come last, and nobody thinks for them.
+        if !(1..=MAX_PLAYERS).contains(&seats) || self.ais.len() != seats || self.players.len() != seats + 1 || self.players.iter().any(|p| p.sight.len() != nn) {
+            return Err("people are missing");
+        }
+        let known = |o: u8| (o as usize) <= seats || o == GAIA;
+        let here = |p: V2| m.inside(p.tx(), p.ty());
+        if self.embargo.iter().any(|e| e.from as usize >= seats || e.to as usize >= seats) {
+            return Err("nobody closed those roads");
+        }
+        if !self.units.whole(|u| u.id) || !self.bldgs.whole(|b| b.id) {
+            return Err("some are listed twice");
+        }
+        if self.units.iter().any(|u| !known(u.owner) || !here(u.pos)) {
+            return Err("someone is nowhere");
+        }
+        if self.bldgs.iter().any(|b| !known(b.owner) || !m.inside(b.x, b.y) || !m.inside(b.rect().x1, b.rect().y1)) {
+            return Err("a building stands nowhere");
+        }
+        Ok(())
+    }
     /// Fingerprint of the full state, for desync checks.
     pub fn hash(&self) -> u64 {
-        self.save().iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3))
+        seal(&self.save())
     }
     pub fn terrain_at(&self, p: V2) -> Terrain {
         self.map.terrain[self.map.at(p.tx().clamp(0, self.map.n - 1), p.ty().clamp(0, self.map.n - 1))]
     }
+}
+
+/// Fingerprint of any bytes.
+pub fn seal(b: &[u8]) -> u64 {
+    b.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3))
 }
 
 fn bonus(b: Bonus, c: Class) -> i32 {

@@ -11,6 +11,8 @@ path = "src/main.rs"
 [dependencies]
 cc-sim = { path = "../sim" }
 rayon.workspace = true
+serde.workspace = true
+postcard.workspace = true
 wgpu = { version = "31", default-features = false, features = ["vulkan", "wgsl", "std"] }
 winit = "0.30"
 glam = { version = "0.34", features = ["bytemuck"] }
@@ -18,8 +20,6 @@ bytemuck = { version = "1.25", features = ["derive"] }
 fontdue = "0.9"
 pollster = "1"
 libloading = "0.9"
-
-[dev-dependencies]
 png = "0.18"
 
 [lints]

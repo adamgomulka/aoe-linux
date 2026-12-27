@@ -1,17 +1,26 @@
 //! The game client. It knows nothing about windows: input arrives as plain events and
 //! frames go to any texture, so tests can play it exactly as a person would.
 
+pub mod archive;
+pub mod coach;
+mod court;
 pub mod cx;
+pub mod friends;
 pub mod game;
 pub mod hud;
+mod lore;
 pub mod menu;
+pub mod reel;
 pub mod store;
+mod talk;
+pub mod tales;
 
 use crate::audio::{Audio, Sfx};
 use crate::render::{gpu::*, ui::*, world::*};
 use cc_sim::*;
 use cx::*;
 use game::Game;
+use reel::Reel;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use store::*;
@@ -27,6 +36,7 @@ pub enum Btn {
 #[derive(Copy, Clone, Debug)]
 pub enum Ev {
     Key(KeyCode, bool),
+    Letter(char),
     Button(Btn, bool),
     /// Pointer position in pixels.
     Move(f32, f32),
@@ -47,10 +57,20 @@ pub enum Want {
 pub enum Screen {
     Title,
     Setup,
+    Stories,
+    Together,
     Load,
     Settings,
     Help,
+    Archive,
     Play,
+}
+
+impl Screen {
+    /// Opened from a match as well as from the title, and left for wherever that was.
+    fn aside(self) -> bool {
+        matches!(self, Screen::Settings | Screen::Help | Screen::Load | Screen::Archive)
+    }
 }
 
 pub struct Client {
@@ -71,6 +91,8 @@ pub struct Client {
     pub demo: Option<Game>,
     demo_rx: Option<std::sync::mpsc::Receiver<World>>,
     pub setup: Setup,
+    pub party: friends::Party,
+    pub archive: archive::Archive,
     pub wants: Vec<Want>,
     pub time: f32,
     pub timings: bool,
@@ -81,9 +103,16 @@ pub struct Client {
     shown_map: u64,
     maps: u64,
     pub notice: Option<(String, f32)>,
+    /// The interface is put away, to see only the land.
+    pub bare: bool,
+    /// A picture is wanted of this frame.
+    snap: bool,
+    /// How the last picture came out.
+    painted: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
 }
 
 pub struct Setup {
+    pub tale: Tale,
     pub civ: Civ,
     pub map: MapKind,
     pub size: i32,
@@ -91,6 +120,9 @@ pub struct Setup {
     pub level: Difficulty,
     pub reveal: bool,
     pub collapse: bool,
+    /// Rivals who stand with you from the start, and whether envoys may bring more to your side.
+    pub allies: usize,
+    pub envoys: bool,
     pub seed: u64,
 }
 
@@ -119,8 +151,8 @@ impl Client {
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
         Client {
             g, r, ui, au, hush: Audio::new(true), io: Io { focus: true, ..Default::default() }, set, store, screen: Screen::Title, back: Screen::Title, game: None, demo: None, demo_rx: None,
-            setup: Setup { civ: Civ::Egypt, map: MapKind::Riverlands, size: 128, foes: 1, level: Difficulty::Steady, reveal: false, collapse: true, seed },
-            wants: Vec::new(), time: 0.0, timings: false, spots: Vec::new(), frame_ms: [0.0; 120], frame_i: 0, cpu_ms: 0.0, shown_map: 0, maps: 0, notice: None,
+            setup: Setup { tale: Tale::LESSON, civ: Civ::Egypt, map: MapKind::Riverlands, size: 128, foes: 1, level: Difficulty::Steady, reveal: false, collapse: true, allies: 0, envoys: true, seed },
+            party: friends::Party::default(), archive: archive::Archive::default(), wants: Vec::new(), time: 0.0, timings: false, spots: Vec::new(), frame_ms: [0.0; 120], frame_i: 0, cpu_ms: 0.0, shown_map: 0, maps: 0, notice: None, bare: false, snap: false, painted: None,
         }
     }
 
@@ -142,15 +174,32 @@ impl Client {
                     self.io.held = [false; 3];
                 }
             }
-            Ev::Wheel(_) => {}
+            Ev::Wheel(_) | Ev::Letter(_) => {}
         }
         self.io.queue.push(e);
     }
 
     pub fn start(&mut self, w: World) {
-        self.maps += 1;
         let me = w.cfg.seats.iter().position(|s| s.ai.is_none()).unwrap_or(0) as u8;
-        self.game = Some(Game::new(w, me, self.maps));
+        self.seat(w, me);
+    }
+    fn seat(&mut self, w: World, me: u8) {
+        self.maps += 1;
+        let reel = Reel::begin(&w, me);
+        let mut g = Game::new(w, me, self.maps);
+        g.reel = Some(reel);
+        self.enter(g);
+    }
+    /// Watch a match from its beginning.
+    pub fn screen(&mut self, reel: Reel) {
+        self.maps += 1;
+        match Game::screening(reel, self.maps) {
+            Ok(g) => self.enter(g),
+            Err(e) => self.say(format!("Could not show this match: {e}")),
+        }
+    }
+    fn enter(&mut self, g: Game) {
+        self.game = Some(g);
         self.demo = None;
         self.demo_rx = None;
         self.screen = Screen::Play;
@@ -164,7 +213,12 @@ impl Client {
         for _ in 0..s.foes {
             seats.push(Seat { civ: rest.swap_remove(rng.below(rest.len() as i32) as usize), ai: Some(s.level) });
         }
-        let w = World::new(Config { seed: s.seed, map: s.map, size: s.size, seats, reveal: s.reveal, collapse: s.collapse });
+        let mut w = World::new(Config { seed: s.seed, map: s.map, size: s.size, seats, reveal: s.reveal, collapse: s.collapse });
+        // Whoever stands with you stands with your other friends too.
+        for a in 0..=s.allies.min(s.foes - 1) as u8 {
+            (0..a).for_each(|b| w.ally(a, b));
+        }
+        w.court.closed = !s.envoys;
         self.setup.seed = rng.next();
         self.start(w);
     }
@@ -212,7 +266,9 @@ impl Client {
         self.time += dt;
         self.frame_ms[self.frame_i % 120] = dt * 1000.0;
         self.frame_i += 1;
-        self.ui.begin(w, h, self.set.zoom);
+        // The pages of the menu are laid out for 1000 lines or more.
+        let zoom = if self.screen == Screen::Play { self.set.zoom } else { self.set.zoom.min(1.08) };
+        self.ui.begin(w, h, zoom);
         let evs = std::mem::take(&mut self.io.queue);
         self.spots.clear();
         self.run_demo();
@@ -220,13 +276,14 @@ impl Client {
         let has = |a: KeyCode, b: KeyCode| self.io.down.contains(&a) || self.io.down.contains(&b);
         let mut cx = Cx {
             g: &self.g, ui: &mut self.ui, au: &mut self.au, spots: &mut self.spots, m: [self.io.mouse[0] / s, self.io.mouse[1] / s],
-            click: false, rclick: false, up: false, held: self.io.held, wheel: 0.0, keys: Vec::new(),
-            shift: has(KeyCode::ShiftLeft, KeyCode::ShiftRight), ctrl: has(KeyCode::ControlLeft, KeyCode::ControlRight),
+            click: false, rclick: false, up: false, held: self.io.held, wheel: 0.0, keys: Vec::new(), typed: String::new(),
+            shift: has(KeyCode::ShiftLeft, KeyCode::ShiftRight), ctrl: has(KeyCode::ControlLeft, KeyCode::ControlRight), alt: has(KeyCode::AltLeft, KeyCode::AltRight),
             over: false, mute: false, tip: None, time: self.time,
         };
         for e in &evs {
             match e {
                 Ev::Key(k, true) => cx.keys.push(*k),
+                Ev::Letter(c) => cx.typed.push(*c),
                 Ev::Button(Btn::Left, true) => cx.click = true,
                 Ev::Button(Btn::Left, false) => cx.up = true,
                 Ev::Button(Btn::Right, true) => cx.rclick = true,
@@ -241,13 +298,18 @@ impl Client {
                 game.frame(&mut cx, &self.io, &self.set, &self.r, dt, &mut go);
             }
         } else {
-            menu::draw(&mut cx, self.screen, &mut self.setup, &mut self.set, &mut self.store, self.g.rt, &mut go);
+            menu::draw(&mut cx, self.screen, &mut self.setup, &mut self.set, &mut self.store, &mut self.party, &mut self.archive, self.g.rt, self.game.is_some(), &mut go);
         }
         if self.timings {
             hud::timings(&mut cx, &self.r, &self.g, &self.frame_ms, self.cpu_ms, self.game.as_ref().or(self.demo.as_ref()));
         }
+        self.snap = keys.contains(&KeyCode::F12);
+        self.bare &= self.screen == Screen::Play && !keys.contains(&KeyCode::Escape) && self.game.as_ref().is_none_or(|g| g.speech.is_none());
+        if self.bare {
+            cx.ui.wipe();
+        }
         if let Some((t, at)) = &self.notice
-            && self.time - at < 3.0
+            && self.time - at < 3.0 && !self.snap
         {
             let (t, cw) = (t.clone(), cx.ui.size[0] / 2.0);
             let tw = cx.ui.width(Font::Body, 20.0, &t) + 48.0;
@@ -257,6 +319,10 @@ impl Client {
         for k in keys {
             match k {
                 KeyCode::F3 => self.timings = !self.timings,
+                KeyCode::F8 if self.screen == Screen::Play => {
+                    self.bare = !self.bare;
+                    self.notice = self.bare.then(|| ("F8 brings everything back, F12 takes a picture".into(), self.time));
+                }
                 KeyCode::F11 => {
                     self.set.fullscreen = !self.set.fullscreen;
                     go.push(Go::Apply);
@@ -265,8 +331,62 @@ impl Client {
             }
         }
         self.dispatch(go);
+        self.sit_down();
+        // Others do not wait while someone reads the help page.
+        if self.screen != Screen::Play && let Some(g) = self.game.as_mut().filter(|g| g.net.is_some()) {
+            g.advance(dt, &self.r, &mut self.au, self.time);
+        }
         self.render(out, w, h, dt);
+        if self.snap {
+            self.picture(w, h);
+        }
+        match self.painted.as_ref().map(|p| p.try_recv()) {
+            Some(Ok(Ok(()))) => self.say("Picture saved in Pictures, under Clay & Crown"),
+            Some(Ok(Err(e))) => self.say(format!("Could not save the picture: {e}")),
+            _ => {}
+        }
         self.cpu_ms += (began.elapsed().as_secs_f32() * 1000.0 - self.cpu_ms) * 0.05;
+    }
+
+    /// Draw this moment once more, to keep.
+    fn picture(&mut self, w: u32, h: u32) {
+        let t = self.g.texture("picture", w, h, self.g.out, TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, 1, 1);
+        self.render(&view(&t), w, h, 0.0);
+        let mut px = self.g.read(&t, 4);
+        if self.g.out == TextureFormat::Bgra8Unorm {
+            px.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+        }
+        let to = self.store.picture(self.game.as_ref().map(|g| &g.w), self.game.as_ref().map_or(0, |g| g.me));
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.painted = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(store::paint(&to, w, h, &px));
+        });
+    }
+
+    /// A match with others has begun.
+    fn sit_down(&mut self) {
+        if let Some((w, me)) = self.party.begun.take() {
+            self.setup.seed = Rng(self.setup.seed).next();
+            self.seat(w, me);
+            let g = self.game.as_mut().unwrap();
+            g.net = self.party.session.take();
+        }
+    }
+    /// Someone else is waiting for this machine.
+    pub fn in_company(&self) -> bool {
+        self.party.session.is_some() || self.game.as_ref().is_some_and(|g| g.net.is_some())
+    }
+    /// Time passes while nothing is drawn, for a match with others goes on.
+    pub fn unseen(&mut self, dt: f32) {
+        self.time += dt;
+        if self.screen == Screen::Together {
+            self.party.poll();
+            self.sit_down();
+        }
+        if let Some(g) = self.game.as_mut().filter(|g| g.net.is_some()) {
+            g.advance(dt, &self.r, &mut self.hush, self.time);
+        }
     }
 
     fn say(&mut self, t: impl Into<String>) {
@@ -276,14 +396,35 @@ impl Client {
     fn dispatch(&mut self, go: Vec<Go>) {
         for a in go {
             match a {
+                Go::LookUp(e) => {
+                    self.archive.look_up(e);
+                    self.dispatch(vec![Go::To(Screen::Archive)]);
+                }
                 Go::To(s) => {
-                    if matches!(s, Screen::Settings | Screen::Help | Screen::Load) && !matches!(self.screen, Screen::Settings | Screen::Help | Screen::Load) {
+                    if s.aside() && !self.screen.aside() {
                         self.back = self.screen;
                     }
                     self.screen = s;
                 }
-                Go::Back => self.screen = if matches!(self.screen, Screen::Setup) { Screen::Title } else { self.back },
+                Go::Back => {
+                    self.party.leave();
+                    self.screen = if matches!(self.screen, Screen::Setup | Screen::Stories | Screen::Together) { Screen::Title } else { self.back };
+                }
                 Go::Begin => self.new_game(),
+                Go::Tell(t, l) => {
+                    (self.setup.tale, self.setup.level) = (t, l);
+                    self.start(World::tell(t, l));
+                }
+                Go::Choose(t) => {
+                    self.leave();
+                    self.setup.tale = t;
+                    self.screen = Screen::Stories;
+                }
+                Go::Won(t, l) => {
+                    if let Err(e) = self.store.tell(t, l) {
+                        self.say(format!("Could not note this victory: {e}"));
+                    }
+                }
                 Go::Leave => self.leave(),
                 Go::Quit => self.wants.push(Want::Quit),
                 Go::Apply => {
@@ -302,7 +443,18 @@ impl Client {
                 }
                 Go::Save(slot) => {
                     if let Some(g) = &self.game {
-                        let r = self.store.save(&g.w, g.me, slot);
+                        // Someone who opens it later plays on with computers in the other seats.
+                        let r = if g.net.is_some() {
+                            World::load(&g.w.save()).and_then(|mut w| {
+                                let mut reel = g.reel.clone();
+                                for p in crate::net::alone(&mut w, g.me) {
+                                    reel.iter_mut().for_each(|r| r.abandon(w.tick, p));
+                                }
+                                self.store.save(&w, g.me, slot, reel.as_ref())
+                            })
+                        } else {
+                            self.store.save(&g.w, g.me, slot, g.reel.as_ref())
+                        };
                         match (r, slot) {
                             (Err(e), _) => self.say(format!("Could not save: {e}")),
                             (_, Slot::Auto) => {}
@@ -311,7 +463,13 @@ impl Client {
                     }
                 }
                 Go::Load(p) => match self.store.load(&p) {
-                    Ok(w) => self.start(w),
+                    Ok((w, reel)) => {
+                        self.start(w);
+                        // It can later be watched from its beginning, not from here.
+                        if let Some(g) = self.game.as_mut().filter(|_| reel.is_some()) {
+                            g.reel = reel;
+                        }
+                    }
                     Err(e) => {
                         self.au.play(Sfx::Deny);
                         self.say(format!("Could not load: {e}"));
@@ -320,6 +478,20 @@ impl Client {
                 Go::LoadQuick => match self.store.list().iter().find(|s| s.quick).map(|s| s.path.clone()) {
                     Some(p) => self.dispatch(vec![Go::Load(p)]),
                     None => self.say("No quick save yet. F5 makes one."),
+                },
+                Go::Shelve => {
+                    if let Some(g) = &self.game && let Some(r) = &g.reel && let Err(e) = self.store.shelve(&g.w, r) {
+                        self.say(format!("Could not keep this match: {e}"));
+                    }
+                }
+                Go::Rewatch => {
+                    if let Some(r) = self.game.as_ref().and_then(|g| g.reel.clone().or(g.film.as_ref().map(|f| f.reel.clone()))) {
+                        self.screen(r);
+                    }
+                }
+                Go::Watch(p) => match self.store.reel(&p) {
+                    Ok(r) => self.screen(r),
+                    Err(e) => self.say(format!("Could not show this match: {e}")),
                 },
                 Go::Forget(p) => {
                     if let Err(e) = self.store.forget(&p) {
@@ -332,11 +504,21 @@ impl Client {
 
     fn render(&mut self, out: &TextureView, w: u32, h: u32, dt: f32) {
         let mut enc = self.g.device.create_command_encoder(&CommandEncoderDescriptor { label: Some("frame") });
-        let live = self.game.is_some();
+        let reading = self.screen == Screen::Archive;
+        if reading {
+            let size = self.ui.size;
+            self.archive.play(dt, self.time, &self.r, &mut self.hush, size, &mut self.maps);
+        } else {
+            self.archive.close();
+        }
+        let live = self.game.is_some() && !reading;
         let playing = self.screen == Screen::Play;
-        match self.game.as_mut().or(self.demo.as_mut()) {
+        // The wind drops while the match stands still.
+        self.au.weather(self.game.as_ref().filter(|g| playing && !g.still()).map_or(0.0, |g| g.w.storm()));
+        let shown = if reading { self.archive.game() } else { self.game.as_mut().or(self.demo.as_mut()) };
+        match shown {
             Some(game) => {
-                if !live {
+                if !live && !reading {
                     game.drift(dt);
                     game.advance(dt, &self.r, &mut self.hush, self.time);
                 }
@@ -345,9 +527,10 @@ impl Client {
                     self.shown_map = game.serial;
                     self.r.set_map(&self.g, &game.w.map);
                 }
+                let fresh = std::mem::take(&mut game.fresh) || fresh;
                 self.r.grid = playing && game.placing();
                 game.present(&self.g, &mut self.r, &mut self.ui, self.time, dt, fresh, live);
-                let f = Frame { cam: game.view(), dry: game.w.dryness(), time: self.time, moving: &game.scene.moving, decals: &game.scene.decals, fog: live && !game.w.cfg.reveal && !game.watching };
+                let f = Frame { cam: game.view(), dry: game.w.dryness(), dusk: game.w.dusk(), storm: game.w.storm(), flash: game.flash(), time: self.time, moving: &game.scene.moving, decals: &game.scene.decals, fog: live && !game.open() };
                 self.r.render(&self.g, &mut enc, out, w, h, &f);
             }
             None => {

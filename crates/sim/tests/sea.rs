@@ -187,6 +187,31 @@ fn ferries_carry_an_army_to_another_island() {
 }
 
 #[test]
+fn ships_of_one_fleet_lie_side_by_side() {
+    let mut w = quiet(MapKind::MiddleSea, 4);
+    let (_, first) = port(&mut w, 0, UnitKind::Merchantman);
+    let at = w.units.get(first).unwrap().pos;
+    let mut fleet = vec![first];
+    fleet.extend((0..5).map(|_| launch(&mut w, 0, UnitKind::Merchantman, at)));
+    for s in &fleet {
+        let man = w.spawn(0, UnitKind::Levy, at);
+        let man = w.units.take(man.idx()).unwrap();
+        w.units.get_mut(*s).unwrap().cargo.push(man);
+    }
+    let there = V2::tile(w.players[1].start.0, w.players[1].start.1 + 5);
+    w.step(&[(0, Cmd::Land { units: fleet.clone(), to: there, queue: false })]);
+    let berths: Vec<V2> = fleet.iter().map(|s| match w.units.get(*s).unwrap().order {
+        Order::Land { at, .. } => at,
+        ref o => panic!("{o:?}"),
+    }).collect();
+    for (i, a) in berths.iter().enumerate() {
+        assert!(berths[..i].iter().all(|b| a.dist(*b) >= 2 * ONE), "two ships in one berth: {berths:?}");
+    }
+    run(&mut w, 1500);
+    assert!(fleet.iter().filter_map(|s| w.units.get(*s)).all(|s| s.cargo.is_empty()), "everyone is ashore");
+}
+
+#[test]
 fn a_sunk_ferry_takes_everyone_down() {
     let mut w = quiet(MapKind::MiddleSea, 4);
     let (_, ferry) = port(&mut w, 0, UnitKind::Merchantman);

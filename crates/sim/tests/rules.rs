@@ -327,7 +327,7 @@ fn each_people_has_its_strengths() {
     let w = Civ::ALL.map(seat);
     let at = |c: Civ| &w[c as usize];
     let plain = at(Civ::Assyria);
-    assert_eq!(at(Civ::Hatti).unit_cost(0, Chariot), Chariot.def().cost.map(|v| v * 85 / 100));
+    assert_eq!(at(Civ::Hatti).unit_cost(0, Chariot), Chariot.def().cost.map(|v| v * 75 / 100));
     // Bowmen on wheels gain from bows. Warriors who step down to fight gain from bronze.
     let mut taught = seat(Civ::Mycenae);
     taught.players[0].techs = 1 << Tech::ReedArrows as u32;
@@ -360,6 +360,51 @@ fn each_people_has_its_strengths() {
 }
 
 #[test]
+fn physicians_mend_the_wounded_and_never_fight() {
+    let mut c = cfg(3, [None, None]);
+    c.map = MapKind::OpenSteppe;
+    let mut w = World::new(c);
+    let n = w.map.n / 2;
+    let (x, y) = w.map.nearest_free(n, n, None, 20).unwrap();
+    let put = |w: &mut World, p: u8, k: UnitKind, dx: i32| {
+        let (x, y) = w.map.nearest_free(x + dx, y, None, 6).unwrap();
+        w.spawn(p, k, V2::tile(x, y))
+    };
+    let hp = |w: &World, i: Id| w.units.get(i).map_or(0, |u| u.hp);
+    let who = put(&mut w, 0, UnitKind::Physician, 0);
+    let hurt: Vec<Id> = [3, 5].map(|d| put(&mut w, 0, UnitKind::Swordsman, d)).to_vec();
+    let ram = put(&mut w, 0, UnitKind::Ram, -3);
+    let full = hp(&w, hurt[0]);
+    for i in hurt.iter().chain([&ram]) {
+        w.units.get_mut(*i).unwrap().hp = 10;
+    }
+    let home = w.units.get(who).unwrap().pos;
+    run(&mut w, 60 * TPS);
+    assert_eq!([hp(&w, hurt[0]), hp(&w, hurt[1]), hp(&w, ram)], [full, full, 10], "he sees to people, one after the other, and leaves timber alone");
+    let u = w.units.get(who).unwrap();
+    assert!(u.idle() && u.pos.dist(home) < 3 * ONE, "and goes back to his place");
+    // Sent along with an army he stops for whoever falls behind, then follows.
+    let to = V2::tile(x + 14, y);
+    w.units.get_mut(hurt[0]).unwrap().hp = 40;
+    w.step(&[(0, Cmd::Move { units: vec![who], to, attack: true, queue: false })]);
+    run(&mut w, 40 * TPS);
+    assert_eq!(hp(&w, hurt[0]), full);
+    assert!(w.units.get(who).unwrap().pos.dist(to) < 2 * ONE);
+    // Told to attack, he only walks there; an enemy beside him comes to no harm.
+    let foe = put(&mut w, 1, UnitKind::Settler, 16);
+    run(&mut w, 1);
+    w.step(&[(0, Cmd::Attack { units: vec![who], target: Target::Unit(foe), queue: false })]);
+    run(&mut w, 10 * TPS);
+    assert_eq!(hp(&w, foe), UnitKind::Settler.def().hp);
+    // Asked for by name.
+    w.units.get_mut(hurt[1]).unwrap().hp = 20;
+    w.step(&[(0, Cmd::Tend { units: vec![who], who: hurt[1], queue: false })]);
+    assert!(matches!(w.units.get(who).unwrap().order, units::Order::Tend { .. }));
+    run(&mut w, 60 * TPS);
+    assert_eq!(hp(&w, hurt[1]), full);
+}
+
+#[test]
 fn assyrians_carry_off_plunder() {
     for (civ, gain) in [(Civ::Assyria, true), (Civ::Egypt, false)] {
         let mut c = cfg(3, [None, None]);
@@ -377,5 +422,59 @@ fn assyrians_carry_off_plunder() {
         run(&mut w, 300);
         assert!(w.bldgs.get(b).is_none());
         assert_eq!(w.players[0].stock[1] > before[1], gain, "{civ:?}");
+    }
+}
+
+/// Too many settlers at one tree: those pushed aside find another instead of giving up, and wait
+/// their turn when there is none.
+#[test]
+fn a_crowd_at_one_tree_keeps_working() {
+    for groves in [1, 6] {
+        let mut w = World::new(Config { seed: 5, map: MapKind::OpenSteppe, size: 96, reveal: true, collapse: false, seats: vec![Seat { civ: Civ::Egypt, ai: None }; 2] });
+        let s = w.players[0].start;
+        for n in (0..w.map.nodes.len() as u32).filter(|n| w.map.nodes[*n as usize].amount > 0).collect::<Vec<_>>() {
+            w.map.drop_node(n);
+        }
+        w.map.patch(NodeKind::Tree, s.0 + 8, s.1, groves);
+        let node = w.map.nodes.iter().position(|n| n.amount > 0).unwrap() as u32;
+        let mut folk: Vec<Id> = w.units.iter().filter(|u| u.owner == 0 && u.kind == UnitKind::Settler).map(|u| u.id).collect();
+        while folk.len() < 14 {
+            let k = folk.len() as i32;
+            folk.push(w.spawn(0, UnitKind::Settler, V2::tile(s.0 + 4 + k % 3, s.1 - 3 + k / 3)));
+        }
+        w.step(&[(0, Cmd::Gather { units: folk.clone(), node, queue: false })]);
+        for t in 0..60 * TPS {
+            w.step(&[]);
+            if w.map.nodes.iter().all(|n| n.amount <= 0) {
+                break;
+            }
+            let idle = folk.iter().filter(|i| w.units.get(**i).is_some_and(|u| u.idle())).count();
+            assert_eq!(idle, 0, "{idle} gave up after {t} steps at {groves} trees");
+        }
+    }
+}
+
+/// Soldiers told to advance leave a house alone when its defenders come. Those sent at that very
+/// house keep to it.
+#[test]
+fn soldiers_face_soldiers_before_houses() {
+    for sent in [false, true] {
+        let mut w = quiet(4);
+        let s = w.players[1].start;
+        let (x, y) = (9..24).flat_map(|r| cmd::ring(s.0, s.1, r)).find(|(x, y)| w.can_place(0, BuildingKind::Dwelling, *x, *y) != Err(No::Blocked)).unwrap();
+        w.map.clear(cc_sim::math::Rect::sized(x, y, 2).grow(8));
+        let house = w.found(1, BuildingKind::Dwelling, x, y, true);
+        let men: Vec<Id> = (0..6).map(|i| w.spawn(0, UnitKind::Swordsman, V2::tile(x - 3 + i, y + 5))).collect();
+        run(&mut w, 10);
+        w.step(&[(0, if sent { Cmd::Attack { units: men.clone(), target: Target::Building(house), queue: false } } else { Cmd::March { units: men.clone(), to: V2::tile(x, y), queue: false } })]);
+        run(&mut w, 6 * TPS);
+        assert!(w.bldgs.get(house).unwrap().hp < 450, "they reached the house");
+        let foes: Vec<Id> = (0..3).map(|i| w.spawn(1, UnitKind::Levy, V2::tile(x - 1 + i, y - 4))).collect();
+        for f in &foes {
+            w.units.get_mut(*f).unwrap().order = Order::Hold;
+        }
+        run(&mut w, 2 * TPS);
+        let turned = men.iter().filter(|m| matches!(w.units.get(**m).unwrap().order, Order::Attack { target: Target::Unit(_), .. })).count();
+        assert_eq!(turned, if sent { 0 } else { men.len() }, "sent at the house: {sent}");
     }
 }

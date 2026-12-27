@@ -1,5 +1,7 @@
 //! Play computer-only matches in parallel and report pacing, balance and tick cost.
 //! arena [matches] [minutes] [players] [land 0-5, or "all" in turn] [first match]
+//! With several matches at once, the worst step may include part of another match, since they share
+//! their threads. To time one, play it alone.
 use cc_sim::*;
 use rayon::prelude::*;
 use std::time::Instant;
@@ -22,6 +24,8 @@ fn main() {
         let mut sea = vec![[0u32; 5]; players + 1];
         // Hungry meals, earthquakes and revolts.
         let mut woes = vec![[0u32; 3]; players];
+        // Caravans and trading ships launched, trips by land and by sea, goods brought home, goods taken from others.
+        let mut trade = vec![[0i32; 5]; players + 1];
         while w.winner.is_none() && w.tick < minutes * 60 * TPS {
             let t = Instant::now();
             w.step(&[]);
@@ -32,7 +36,14 @@ fn main() {
                 match e {
                     Event::NewEra { owner, .. } => eras[*owner as usize] += &format!(" {:.0}", w.tick as f32 / 1200.0),
                     Event::Trained { kind: UnitKind::FishingBoat, owner, .. } => sea[*owner as usize][0] += 1,
-                    Event::Trained { kind: UnitKind::Merchantman, owner, .. } => sea[*owner as usize][1] += 1,
+                    Event::Trained { kind, owner, .. } if kind.trades() && kind.sea() => sea[*owner as usize][1] += 1,
+                    Event::Trained { kind: UnitKind::Caravan, owner, .. } => trade[*owner as usize][0] += 1,
+                    Event::Sold { owner, at, n, .. } => {
+                        let i = if w.map.wet(at.tx(), at.ty()) { 2 } else { 1 };
+                        trade[*owner as usize][i] += 1;
+                        trade[*owner as usize][3] += n;
+                    }
+                    Event::Robbed { by, n, .. } => trade[*by as usize][4] += n,
                     Event::Trained { kind, owner, .. } if kind.sea() => sea[*owner as usize][2] += 1,
                     Event::Landed { owner, .. } => sea[*owner as usize][3] += 1,
                     Event::Woe { woe: Woe::Hunger, owner, .. } => woes[*owner as usize][0] += 1,
@@ -47,7 +58,7 @@ fn main() {
         for (i, p) in w.players.iter().take(cfg.seats.len()).enumerate() {
             let peak = p.stats.history.iter().map(|h| h.1 + h.2).max().unwrap_or(0);
             let last = p.stats.history.iter().rev().find(|h| h.1 + h.2 > 0).copied().unwrap_or_default();
-            s += &format!("\n     {} {:?} {:?} eras@{} sea {:?} woes {:?} seen {}% peak {peak} last {}s/{}m got {:?} kills {} lost {} razed {} idle {}", i, p.civ, cfg.seats[i].ai.unwrap(), eras[i], sea[i], woes[i], p.sight.iter().filter(|s| **s > 0).count() * 100 / p.sight.len(), last.1, last.2,
+            s += &format!("\n     {} {:?} {:?} eras@{} sea {:?} trade {:?} woes {:?} seen {}% peak {peak} last {}s/{}m got {:?} kills {} lost {} razed {} idle {}", i, p.civ, cfg.seats[i].ai.unwrap(), eras[i], sea[i], trade[i], woes[i], p.sight.iter().filter(|s| **s > 0).count() * 100 / p.sight.len(), last.1, last.2,
                 p.stats.gathered, p.stats.kills, p.stats.losses, p.stats.razed, w.units.iter().filter(|u| u.owner as usize == i && u.kind == UnitKind::Settler && u.idle()).count());
         }
         s

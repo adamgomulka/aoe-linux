@@ -39,11 +39,13 @@ pub enum Sfx {
     Lose,
     Quake,
     Omen,
+    Trade,
+    Thunder,
 }
-const ALL: [Sfx; 27] = [
+const ALL: [Sfx; 29] = [
     Sfx::Click, Sfx::Deny, Sfx::Select, Sfx::SelectArms, Sfx::Order, Sfx::OrderArms, Sfx::Place, Sfx::Chop, Sfx::Dig, Sfx::Hammer,
     Sfx::Clash, Sfx::Thud, Sfx::Loose, Sfx::Stick, Sfx::Heave, Sfx::Splash, Sfx::Collapse, Sfx::Fall, Sfx::Ready, Sfx::Built,
-    Sfx::Learned, Sfx::Alarm, Sfx::Era, Sfx::Win, Sfx::Lose, Sfx::Quake, Sfx::Omen,
+    Sfx::Learned, Sfx::Alarm, Sfx::Era, Sfx::Win, Sfx::Lose, Sfx::Quake, Sfx::Omen, Sfx::Trade, Sfx::Thunder,
 ];
 
 struct Buf {
@@ -158,7 +160,7 @@ const WOODY: [(f32, f32); 3] = [(1.0, 0.8), (2.4, 0.3), (4.1, 0.12)];
 const DRUM: [(f32, f32); 2] = [(1.0, 1.0), (1.59, 0.35)];
 
 fn make(s: Sfx) -> Vec<f32> {
-    let mut b = Buf::new(match s { Sfx::Era | Sfx::Win | Sfx::Lose | Sfx::Quake | Sfx::Omen => 4.5, Sfx::Collapse | Sfx::Alarm => 2.2, Sfx::Learned | Sfx::Built | Sfx::Ready | Sfx::Splash => 1.4, _ => 0.6 }, s as u64 * 77 + 5);
+    let mut b = Buf::new(match s { Sfx::Era | Sfx::Win | Sfx::Lose | Sfx::Quake | Sfx::Omen | Sfx::Thunder => 4.5, Sfx::Collapse | Sfx::Alarm => 2.2, Sfx::Learned | Sfx::Built | Sfx::Ready | Sfx::Splash => 1.4, _ => 0.6 }, s as u64 * 77 + 5);
     match s {
         Sfx::Click => b.tone(0.0, 900.0, 700.0, 0.018, &WOODY, 0.4),
         Sfx::Deny => b.tone(0.0, 190.0, 150.0, 0.09, &WOODY, 0.6).tone(0.12, 160.0, 120.0, 0.10, &WOODY, 0.6),
@@ -184,6 +186,8 @@ fn make(s: Sfx) -> Vec<f32> {
             &mut b
         }
         Sfx::Fall => b.tone(0.0, 210.0, 90.0, 0.10, &DRUM, 0.45).noise(0.05, 0.07, 150.0, 1100.0, 0.4),
+        // Metal set down on a scale.
+        Sfx::Trade => b.tone(0.0, 1480.0, 1470.0, 0.10, &BELL, 0.20).tone(0.09, 1980.0, 1965.0, 0.13, &BELL, 0.16).noise(0.0, 0.015, 1500.0, 6000.0, 0.15),
         Sfx::Ready => b.pluck(0.0, 294.0, 0.4, 0.6).pluck(0.09, 440.0, 0.4, 0.6),
         Sfx::Built => b.pluck(0.0, 294.0, 0.4, 0.6).pluck(0.10, 370.0, 0.4, 0.6).pluck(0.20, 440.0, 0.45, 0.6).tone(0.0, 110.0, 80.0, 0.12, &DRUM, 0.4),
         Sfx::Learned => b.tone(0.0, 587.0, 587.0, 0.5, &BELL, 0.22).tone(0.14, 880.0, 880.0, 0.6, &BELL, 0.22),
@@ -206,6 +210,14 @@ fn make(s: Sfx) -> Vec<f32> {
                 let t = i as f32 * 0.11 + 0.03 * (i % 4) as f32;
                 let v = (t * 2.2).min(1.0) * (1.0 - t / 3.4).max(0.0);
                 b.noise(t, 0.30, 30.0, 420.0, 0.75 * v).tone(t, 58.0 - (i % 5) as f32 * 4.0, 34.0, 0.26, &DRUM, 0.65 * v);
+            }
+            &mut b
+        }
+        Sfx::Thunder => {
+            b.noise(0.0, 0.10, 300.0, 3200.0, 0.5).noise(0.02, 0.5, 40.0, 700.0, 0.8);
+            for i in 0..14 {
+                let t = 0.12 + i as f32 * 0.17 + 0.05 * (i % 3) as f32;
+                b.noise(t, 0.42, 25.0, 260.0, 0.7 * (1.0 - t / 3.2).max(0.0) * if i % 4 == 1 { 1.3 } else { 0.8 });
             }
             &mut b
         }
@@ -353,12 +365,46 @@ struct Mix {
     sfx: f32,
     song: f32,
     stop: bool,
+    wind: Wind,
+}
+
+/// Wind and rain, as loud as the storm.
+struct Wind {
+    want: f32,
+    now: f32,
+    t: f32,
+    rng: Rng,
+    low: [f32; 2],
+    hiss: [f32; 2],
+}
+impl Wind {
+    fn new() -> Wind {
+        Wind { want: 0.0, now: 0.0, t: 0.0, rng: Rng(77), low: [0.0; 2], hiss: [0.0; 2] }
+    }
+    fn next(&mut self) -> [f32; 2] {
+        self.now += (self.want - self.now) * 0.00003;
+        if self.now < 0.002 {
+            return [0.0; 2];
+        }
+        self.t += 1.0 / RATE as f32;
+        // Gusts come and go, first on one side and then on the other.
+        let gust = [0.0, 1.3].map(|p| 0.62 + 0.25 * (self.t * 0.9 + p).sin() + 0.13 * (self.t * 2.3 + p).sin());
+        std::array::from_fn(|i| {
+            let n = self.rng.unit() * 2.0 - 1.0;
+            self.low[i] += (n - self.low[i]) * (0.012 + 0.03 * gust[i]);
+            self.hiss[i] += (n - self.hiss[i]) * 0.35;
+            (self.low[i] * 1.5 * gust[i] + (n - self.hiss[i]) * 0.045) * self.now
+        })
+    }
 }
 impl Mix {
     fn fill(&mut self, out: &mut [i16]) {
         for f in out.chunks_exact_mut(2) {
             let m = if self.song > 0.0 { self.music.next() } else { [0.0; 2] };
             let (mut l, mut r) = (m[0] * self.song, m[1] * self.song);
+            let gale = self.wind.next();
+            l += gale[0] * self.sfx;
+            r += gale[1] * self.sfx;
             for v in &mut self.voices {
                 let i = v.pos as usize;
                 if i + 1 < v.buf.len() {
@@ -390,7 +436,7 @@ impl Audio {
     pub fn new(silent: bool) -> Audio {
         use rayon::prelude::*;
         let bank = if silent { Vec::new() } else { ALL.par_iter().map(|s| Arc::new(make(*s))).collect() };
-        let mix = Arc::new(Mutex::new(Mix { voices: Vec::new(), music: Music::new(0xD00D), sfx: 0.7, song: 0.5, stop: false }));
+        let mix = Arc::new(Mutex::new(Mix { voices: Vec::new(), music: Music::new(0xD00D), sfx: 0.7, song: 0.5, stop: false, wind: Wind::new() }));
         let live = !silent && match Pcm::open() {
             Ok(p) => {
                 let m = mix.clone();
@@ -412,6 +458,10 @@ impl Audio {
         let mut m = self.mix.lock().unwrap();
         m.music.heat += (h - m.music.heat) * 0.02;
     }
+    /// 0 to 1: how hard it storms.
+    pub fn weather(&self, storm: f32) {
+        self.mix.lock().unwrap().wind.want = storm;
+    }
     pub fn play(&mut self, s: Sfx) {
         self.play_at(s, 0.5, 1.0);
     }
@@ -420,7 +470,7 @@ impl Audio {
         if !self.live || vol < 0.02 {
             return;
         }
-        let wild = !matches!(s, Sfx::Era | Sfx::Win | Sfx::Lose | Sfx::Alarm | Sfx::Learned | Sfx::Quake | Sfx::Omen);
+        let wild = !matches!(s, Sfx::Era | Sfx::Win | Sfx::Lose | Sfx::Alarm | Sfx::Learned | Sfx::Quake | Sfx::Omen | Sfx::Thunder);
         let rate = if wild { 0.92 + 0.16 * self.rng.unit() } else { 1.0 };
         let mut m = self.mix.lock().unwrap();
         // A crowd of identical blows is one roar, not forty.
@@ -431,7 +481,7 @@ impl Audio {
     }
     /// Offline mix of every effect followed by music, for checking by ear or tool.
     pub fn demo(sec: f32) -> Vec<i16> {
-        let mut m = Mix { voices: Vec::new(), music: Music::new(0xD00D), sfx: 0.7, song: 0.0, stop: false };
+        let mut m = Mix { voices: Vec::new(), music: Music::new(0xD00D), sfx: 0.7, song: 0.0, stop: false, wind: Wind::new() };
         let mut out = Vec::new();
         let mut buf = vec![0i16; BLOCK * 2];
         for s in ALL {
@@ -441,6 +491,12 @@ impl Audio {
                 out.extend(&buf);
             }
         }
+        m.wind.want = 1.0;
+        for _ in 0..8 * RATE / BLOCK {
+            m.fill(&mut buf);
+            out.extend(&buf);
+        }
+        m.wind = Wind::new();
         m.song = 0.5;
         for i in 0..(sec * RATE as f32 / BLOCK as f32) as usize {
             m.music.heat = if i as f32 * BLOCK as f32 / RATE as f32 > sec * 0.6 { 1.0 } else { 0.0 };

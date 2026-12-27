@@ -28,6 +28,8 @@ const QUAKES: [u32; 3] = [s(260), s(400), s(590)];
 const REVOLTS: [u32; 3] = [s(350), s(530), s(670)];
 /// People eat this often while the famine lasts.
 const MEAL: u32 = s(15);
+/// In each stretch of this length there is a shower or none.
+const SEASON: u32 = s(4 * 60);
 /// Unrest cannot rise above this.
 pub const UNREST_MAX: u8 = 10;
 
@@ -70,6 +72,8 @@ pub enum Triumph {
     Temple,
     /// The strongest people still standing when the collapse was over.
     Endured,
+    /// A story reached its end.
+    Told,
 }
 
 impl World {
@@ -91,6 +95,25 @@ impl World {
     /// 0 to 1: how far the land has dried out.
     pub fn dryness(&self) -> f32 {
         self.since().map_or(0.0, |t| (t as f32 / s(150) as f32).min(1.0))
+    }
+    /// 0 to 1: how hard it rains. Nothing depends on it, and once the drought begins it stops.
+    pub(crate) fn shower(&self) -> f32 {
+        let (season, t) = (self.tick / SEASON, (self.tick % SEASON) as f32 / TPS as f32);
+        let mut r = Rng(self.cfg.seed ^ ((season as u64 + 1) * 0x5AFE));
+        if r.below(100) >= 45 {
+            return 0.0;
+        }
+        let (hard, long) = (0.22 + 0.24 * r.unit(), 45.0 + 50.0 * r.unit());
+        let from = 20.0 + r.unit() * (SEASON as f32 / TPS as f32 - long - 40.0);
+        let wet = ((t - from) / 14.0).min((from + long - t) / 20.0).clamp(0.0, 1.0);
+        hard * wet * (1.0 - 12.0 * self.dryness()).max(0.0)
+    }
+    /// 0 to 1: how far the age has run out. The light goes with it.
+    pub fn dusk(&self) -> f32 {
+        if self.story.is_some() {
+            return self.evening();
+        }
+        self.since().map_or(0.0, |t| (t as f32 / LENGTH as f32).min(1.0))
     }
     /// Percent of a harvest left to a people in the drought.
     pub(crate) fn harvest(&self, p: u8) -> i32 {
@@ -350,17 +373,24 @@ impl World {
     /// Raiders go from one building to the next; emptied ships hunt along the coast.
     fn drive_raiders(&mut self) {
         let who = self.raiders();
-        let idle: Vec<(Id, V2, bool)> = self.units.iter().filter(|u| u.owner == who && u.idle() && u.hp > 0).map(|u| (u.id, u.pos, u.kind.sea())).collect();
+        self.hunt(who, |_| true);
+    }
+
+    /// Send a seat's idle soldiers, those that `may` go, against whatever foe is nearest.
+    pub(crate) fn hunt(&mut self, who: u8, may: impl Fn(&crate::units::Unit) -> bool) {
+        let idle: Vec<(Id, V2, bool)> = self.units.iter().filter(|u| u.owner == who && u.kind.military() && u.idle() && u.hp > 0 && may(u)).map(|u| (u.id, u.pos, u.kind.sea())).collect();
         let mut out = Vec::new();
+        // In a story every ship has come for someone, however far off.
+        let reach = if self.story.is_some() { i32::MAX } else { 24 * ONE };
         for (id, at, sea) in idle {
             let c = self.region_of(self.units.get(id).unwrap());
             let prey = if sea {
-                let ships = self.units.iter().filter(|u| u.owner < who && u.kind.sea() && u.hp > 0 && self.region_of(u) == c).map(|u| u.pos);
-                let ports = self.bldgs.iter().filter(|b| b.owner < who && b.kind == BuildingKind::Harbour && self.map.borders(true, b.rect(), c)).map(|b| b.rect().center());
-                ships.chain(ports).filter(|p| p.dist(at) < 24 * ONE).min_by_key(|p| p.dist2(at))
+                let ships = self.units.iter().filter(|u| self.foes(who, u.owner) && u.kind.sea() && u.hp > 0 && self.region_of(u) == c).map(|u| u.pos);
+                let ports = self.bldgs.iter().filter(|b| self.foes(who, b.owner) && b.kind == BuildingKind::Harbour && self.map.borders(true, b.rect(), c)).map(|b| b.rect().center());
+                ships.chain(ports).filter(|p| p.dist(at) < reach).min_by_key(|p| p.dist2(at))
             } else {
-                let homes = self.bldgs.iter().filter(|b| b.owner < who && b.kind != BuildingKind::Palisade && self.map.touches(b.rect(), c)).map(|b| b.rect().center());
-                homes.min_by_key(|p| p.dist2(at)).or_else(|| self.units.iter().filter(|u| u.owner < who && !u.kind.sea() && self.region_of(u) == c).map(|u| u.pos).min_by_key(|p| p.dist2(at)))
+                let homes = self.bldgs.iter().filter(|b| self.foes(who, b.owner) && b.kind != BuildingKind::Palisade && self.map.touches(b.rect(), c)).map(|b| b.rect().center());
+                homes.min_by_key(|p| p.dist2(at)).or_else(|| self.units.iter().filter(|u| self.foes(who, u.owner) && !u.kind.sea() && self.region_of(u) == c).map(|u| u.pos).min_by_key(|p| p.dist2(at)))
             };
             if let Some(to) = prey {
                 out.push(Cmd::Move { units: vec![id], to, attack: true, queue: false });

@@ -5,6 +5,7 @@ use crate::map::NodeKind;
 use crate::math::*;
 use crate::path::Goal;
 use crate::pool::Id;
+use crate::trade::Road;
 use crate::units::*;
 use crate::world::*;
 use serde::{Deserialize, Serialize};
@@ -34,6 +35,32 @@ pub enum Cmd {
     DeleteUnit { unit: Id },
     DeleteBuilding { building: Id },
     Resign,
+    /// Physicians see to someone; the rest walk there.
+    Tend { units: Vec<Id>, who: Id, queue: bool },
+    /// Merchants trade abroad by a road until told otherwise.
+    Venture { units: Vec<Id>, road: u8, queue: bool },
+    /// Send goods to another king.
+    Gift { to: u8, res: Res, n: i32 },
+    /// Offer a treaty, or accept the one on offer.
+    Treaty { with: u8 },
+    Decline { from: u8 },
+    /// Call a treaty off, with notice.
+    Renounce { with: u8 },
+    /// Advance as one body, fighting whatever is met.
+    March { units: Vec<Id>, to: V2, queue: bool },
+    /// Guard the way between here and there.
+    Patrol { units: Vec<Id>, to: V2 },
+    Hold { units: Vec<Id> },
+    /// Take cover inside.
+    Shelter { units: Vec<Id>, building: Id, queue: bool },
+    /// Every settler close by runs for the nearest door.
+    Alarm,
+    /// Everyone out of a building, or of all of them.
+    AllClear { building: Option<Id> },
+    /// A computer king takes over from a player who left.
+    Regent,
+    /// Close the roads to a rival's merchants, together with one's brother.
+    Embargo { on: u8 },
 }
 
 /// Tiles of a straight wall between two points, connected orthogonally.
@@ -57,10 +84,25 @@ pub fn wall_tiles(a: (i32, i32), b: (i32, i32)) -> Vec<(i32, i32)> {
 }
 
 impl World {
+    /// No order reaches beyond the edge of the land, whoever sent it.
+    fn within_bounds(&self, mut cmd: Cmd) -> Option<Cmd> {
+        let n = self.map.n;
+        match &mut cmd {
+            Cmd::Move { to, .. } | Cmd::Land { to, .. } | Cmd::Rally { to, .. } | Cmd::March { to, .. } | Cmd::Patrol { to, .. } => {
+                *to = V2 { x: to.x.clamp(0, n * ONE - 1), y: to.y.clamp(0, n * ONE - 1) };
+            }
+            Cmd::Place { x, y, .. } if !self.map.inside(*x, *y) => return None,
+            Cmd::Wall { from, to, .. } if !self.map.inside(from.0, from.1) || !self.map.inside(to.0, to.1) => return None,
+            _ => {}
+        }
+        Some(cmd)
+    }
+
     pub fn apply(&mut self, p: u8, cmd: Cmd) {
         if p as usize >= self.players.len() || self.players[p as usize].defeated || self.winner.is_some() {
             return;
         }
+        let Some(cmd) = self.within_bounds(cmd) else { return };
         match cmd {
             Cmd::Move { units, to, attack, queue } => {
                 let ids = self.own_units(p, &units);
@@ -70,11 +112,33 @@ impl World {
                 }
             }
             Cmd::Attack { units, target, queue } => {
-                if self.target_owner(target).is_none_or(|o| o == p) || !self.target_seen(p, target) {
+                if self.target_owner(target).is_none_or(|o| self.friends(o, p)) || !self.target_seen(p, target) {
                     return;
                 }
+                let at = match target {
+                    Target::Unit(t) => self.units.get(t).map(|t| t.pos),
+                    Target::Building(b) => self.bldgs.get(b).map(|b| b.rect().center()),
+                };
                 for id in self.own_units(p, &units) {
-                    self.give(id, Order::Attack { target, home: None }, queue);
+                    // Those who cannot fight come along.
+                    let armed = self.units.get(id).is_some_and(|u| u.kind.def().atk > 0);
+                    self.give(id, match at { Some(to) if !armed => Order::AttackMove { to }, _ => Order::Attack { target, home: None } }, queue);
+                }
+            }
+            Cmd::Tend { units, who, queue } => {
+                let Some(t) = self.units.get(who).filter(|t| self.friends(t.owner, p)) else { return };
+                let to = t.pos;
+                for id in self.own_units(p, &units) {
+                    let heals = id != who && self.units.get(id).is_some_and(|u| u.kind.heals());
+                    self.give(id, if heals { Order::Tend { who, home: None } } else { Order::Move { to } }, queue);
+                }
+            }
+            Cmd::Venture { units, road, queue } => {
+                let Some(r) = self.roads.get(road as usize).cloned() else { return };
+                for id in self.own_units(p, &units) {
+                    if self.units.get(id).is_some_and(|u| u.kind.trades() && r.end(u.kind.sea()).is_some()) {
+                        self.give(id, Order::Venture { road }, queue);
+                    }
                 }
             }
             Cmd::Gather { units, node, queue } => {
@@ -125,10 +189,8 @@ impl World {
             }
             Cmd::Board { units, ship, queue } => self.fill(p, &units, ship, queue),
             Cmd::Land { units, to, queue } => {
-                for id in self.own_units(p, &units) {
-                    if let Some((at, to)) = self.landing_for(id, to) {
-                        self.give(id, Order::Land { at, to }, queue);
-                    }
+                for (id, at, to) in self.berths(p, &units, to) {
+                    self.give(id, Order::Land { at, to }, queue);
                 }
             }
             Cmd::Place { kind, x, y, units, queue } => {
@@ -212,12 +274,12 @@ impl World {
                 }
             }
             Cmd::DeleteUnit { unit } => {
-                if self.units.get(unit).is_some_and(|u| u.owner == p) {
+                if self.units.get(unit).is_some_and(|u| u.owner == p && u.kind != UnitKind::King) {
                     self.units.get_mut(unit).unwrap().hp = 0;
                 }
             }
             Cmd::DeleteBuilding { building } => {
-                if let Some(b) = self.bldgs.get_mut(building).filter(|b| b.owner == p) {
+                if let Some(b) = self.bldgs.get_mut(building).filter(|b| b.owner == p && b.kind != BuildingKind::Tent) {
                     let (done, kind) = (b.done, b.kind);
                     b.hp = 0;
                     if !done {
@@ -226,6 +288,40 @@ impl World {
                 }
             }
             Cmd::Resign => self.defeat(p),
+            Cmd::March { units, to, queue } => {
+                let ids = self.own_units(p, &units);
+                for (id, to, pace) in self.pace(self.formation(&ids, to)) {
+                    self.give(id, Order::March { to, pace }, queue);
+                }
+            }
+            Cmd::Patrol { units, to } => {
+                let ids: Vec<Id> = self.own_units(p, &units).into_iter().filter(|i| self.soldier(*i)).collect();
+                for (id, to) in self.formation(&ids, to) {
+                    let from = self.units.get(id).unwrap().pos;
+                    self.give(id, Order::Patrol { to, from }, false);
+                }
+            }
+            Cmd::Hold { units } => {
+                for id in self.own_units(p, &units).into_iter().filter(|i| self.soldier(*i)).collect::<Vec<_>>() {
+                    self.give(id, Order::Hold, false);
+                }
+            }
+            Cmd::Shelter { units, building, queue } => self.take_cover(p, &units, building, queue),
+            Cmd::Alarm => self.sound_alarm(p),
+            Cmd::AllClear { building } => self.come_out(p, building),
+            Cmd::Regent => {
+                let (i, level) = (p as usize, Difficulty::Steady);
+                if i < self.cfg.seats.len() && self.ais[i].is_none() && self.story.is_none() {
+                    self.cfg.seats[i].ai = Some(level);
+                    self.ais[i] = Some(crate::ai::Ai::new(p, level));
+                    self.events.push(Event::Regent { owner: p });
+                }
+            }
+            Cmd::Gift { to, res, n } => self.send_gift(p, to, res, n),
+            Cmd::Treaty { with } => self.swear(p, with),
+            Cmd::Decline { from } => self.decline(p, from),
+            Cmd::Renounce { with } => self.renounce(p, with),
+            Cmd::Embargo { on } => self.shut(p, on),
         }
     }
 
@@ -293,6 +389,33 @@ impl World {
         let to = if (x, y) == (to.tx(), to.ty()) { to } else { V2::tile(x, y) };
         let ((ax, ay), _) = self.map.landing(self.region_of(s), self.map.comp_at(x, y), to)?;
         Some((V2::tile(ax, ay), to))
+    }
+
+    /// A stretch of shore for each of several ships, so that they lie side by side.
+    fn berths(&self, p: u8, ids: &[Id], to: V2) -> Vec<(Id, V2, V2)> {
+        let mut fleet: Vec<(i64, Id)> = self.own_units(p, ids).into_iter().map(|i| (self.units.get(i).unwrap().pos.dist2(to), i)).collect();
+        fleet.sort();
+        let mut taken: Vec<V2> = self
+            .units
+            .iter()
+            .filter(|u| u.owner == p && u.kind.sea() && !ids.contains(&u.id))
+            .filter_map(|u| match u.order {
+                Order::Land { at, .. } => Some(at),
+                Order::Idle => Some(u.pos),
+                _ => None,
+            })
+            .collect();
+        let mut out = Vec::new();
+        for (_, id) in fleet {
+            let Some((first, to)) = self.landing_for(id, to) else { continue };
+            let (s, c) = (self.region_of(self.units.get(id).unwrap()), self.map.comp_at(to.tx(), to.ty()));
+            // On a crowded shore they lie as they can.
+            let far = (first.dist(to) / ONE + 16).min(self.map.n);
+            let at = self.map.berth(s, c, to, &taken, far).map_or(first, |((x, y), _)| V2::tile(x, y));
+            taken.push(at);
+            out.push((id, at, to));
+        }
+        out
     }
 
     fn own_units(&self, p: u8, ids: &[Id]) -> Vec<Id> {
@@ -378,13 +501,39 @@ impl World {
         out
     }
 
+    fn soldier(&self, id: Id) -> bool {
+        self.units.get(id).is_some_and(|u| u.kind.military() || u.kind.heals())
+    }
+    /// How fast each may go for all to get there together: the slowest at his best, those with
+    /// further to walk as much quicker as they can.
+    fn pace(&self, slots: Vec<(Id, V2)>) -> Vec<(Id, V2, u16)> {
+        let of = |id: Id, to: V2| self.units.get(id).map(|u| (u.pos.dist(to) as i64, self.unit_speed(u.owner, u.kind).max(1) as i64)).unwrap_or((0, 1));
+        let slow = slots.iter().map(|(i, t)| of(*i, *t).1).min().unwrap_or(1);
+        let time = slots.iter().map(|(i, t)| of(*i, *t)).map(|(d, v)| d * 64 / v).max().unwrap_or(0).max(1);
+        slots.into_iter().map(|(i, t)| {
+            let (d, v) = of(i, t);
+            (i, t, (d * 64 / time).clamp(slow, v) as u16)
+        }).collect()
+    }
+
     /// First order for a freshly trained unit.
     pub fn rally(&mut self, id: Id, rally: Option<(V2, u32)>) {
-        let Some((to, node)) = rally else { return };
         let Some(kind) = self.units.get(id).map(|u| u.kind) else { return };
+        let Some((to, node)) = rally else {
+            // A caravan needs no telling where the metal is.
+            if kind == UnitKind::Caravan && let Some(at) = self.units.get(id).map(|u| u.pos) {
+                let far = |r: &Road| r.end(false).filter(|_| r.gives == Res::Metal).map(|e| e.dist(at));
+                let road = (0..self.roads.len()).filter_map(|i| Some((far(&self.roads[i])?, i))).min();
+                if let Some((_, i)) = road {
+                    self.give(id, Order::Venture { road: i as u8 }, false);
+                }
+            }
+            return;
+        };
         let o = match self.map.nodes.get(node as usize) {
             Some(n) if kind.gathers(n.kind) && n.amount > 0 => Order::Gather { node, kind: n.kind, near: n.pos() },
             Some(n) if kind.gathers(n.kind) => Order::Gather { node, kind: n.kind, near: to },
+            _ if kind.trades() && let Some(road) = self.road_at(to, kind.sea(), 4 * ONE) => Order::Venture { road },
             _ => Order::Move { to },
         };
         self.give(id, o, false);
@@ -419,24 +568,15 @@ impl World {
 
 /// Tiles at Chebyshev distance r.
 pub fn ring(cx: i32, cy: i32, r: i32) -> impl Iterator<Item = (i32, i32)> {
-    let side = (2 * r).max(1);
-    (0..if r == 0 { 1 } else { 8 * r }).map(move |i| {
-        if r == 0 {
-            return (cx, cy);
-        }
-        let (e, k) = (i / side, i % side);
-        match e {
-            0 => (cx - r + k, cy - r),
-            1 => (cx + r, cy - r + k),
-            2 => (cx + r - k, cy + r),
-            _ => (cx - r, cy + r - k),
-        }
+    (0..if r == 0 { 1 } else { 4 }).flat_map(move |side| {
+        let (x, y, dx, dy) = [(cx - r, cy - r, 1, 0), (cx + r, cy - r, 0, 1), (cx + r, cy + r, -1, 0), (cx - r, cy + r, 0, -1)][side];
+        (0..(2 * r).max(1)).map(move |k| (x + k * dx, y + k * dy))
     })
 }
 
 pub(crate) fn goal_of(o: &Order) -> Option<Goal> {
     match o {
-        Order::Move { to } | Order::AttackMove { to } => Some(Goal::Point(*to)),
+        Order::Move { to } | Order::AttackMove { to } | Order::March { to, .. } | Order::Patrol { to, .. } => Some(Goal::Point(*to)),
         Order::Land { at, .. } => Some(Goal::Point(*at)),
         _ => None,
     }

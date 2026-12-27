@@ -83,6 +83,16 @@ impl<T> Pool<T> {
             self.live -= 1;
         }
     }
+    /// Everyone has the handle of their own place, and only empty places are free.
+    pub fn whole(&self, id: impl Fn(&T) -> Id) -> bool {
+        let mut free = vec![false; self.slots.len()];
+        let once = self.free.iter().all(|i| free.get_mut(*i as usize).is_some_and(|f| !std::mem::replace(f, true)));
+        let own = |(i, s): (usize, &Slot<T>)| match &s.val {
+            Some(v) => !free[i] && id(v).0 == i as u32 | (s.generation as u32) << 16,
+            None => true,
+        };
+        once && self.slots.len() < 0xffff && self.live as usize + self.free.len() == self.slots.len() && self.slots.iter().enumerate().all(own)
+    }
     pub fn at(&self, i: usize) -> Option<&T> {
         self.slots.get(i)?.val.as_ref()
     }

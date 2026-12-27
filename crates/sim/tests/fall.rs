@@ -321,3 +321,24 @@ fn a_match_in_the_middle_of_it_can_be_saved() {
     }
     assert_eq!(w.hash(), b.hash());
 }
+
+/// It rains now and then until the troubles begin, and never after.
+#[test]
+fn the_rains_fail_with_the_drought() {
+    let mut w = world(MapKind::Riverlands, [Civ::Egypt, Civ::Hatti], true);
+    let wet = |w: &mut World, from: u32, to: u32| {
+        (from..to).filter(|t| {
+            w.tick = t * TPS;
+            let s = w.storm();
+            assert!((0.0..0.5).contains(&s), "{s} is no shower");
+            s > 0.0
+        }).count() as u32
+    };
+    let some = wet(&mut w, 0, 6 * 3600);
+    assert!((6 * 180..6 * 1100).contains(&some), "{some} seconds of rain in six hours");
+    rich(&mut w);
+    w.tick = 0;
+    until(&mut w, 1);
+    let at = w.fall.as_ref().expect("omens").at / TPS;
+    assert_eq!(wet(&mut w, at + 15, at + 1200), 0);
+}

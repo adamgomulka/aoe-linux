@@ -26,8 +26,16 @@ pub const WHITE: Rgba = [1.0; 4];
 #[derive(Clone, PartialEq, Debug)]
 pub enum Go {
     To(Screen),
+    /// Open the Archive at this page.
+    LookUp(super::archive::Entry),
     Back,
     Begin,
+    /// Play a story.
+    Tell(Tale, Difficulty),
+    /// Leave for the page of stories, with this one open.
+    Choose(Tale),
+    /// Remember that a story was won.
+    Won(Tale, Difficulty),
     Leave,
     Quit,
     Apply,
@@ -35,6 +43,11 @@ pub enum Go {
     Load(PathBuf),
     LoadQuick,
     Forget(PathBuf),
+    /// Put the match that has just ended with those that can be watched again.
+    Shelve,
+    /// Watch the match that has just ended, or one from the shelf.
+    Rewatch,
+    Watch(PathBuf),
 }
 
 pub struct Tip {
@@ -56,8 +69,11 @@ pub struct Cx<'a> {
     pub held: [bool; 3],
     pub wheel: f32,
     pub keys: Vec<KeyCode>,
+    /// Letters typed, as the keyboard's own layout has them.
+    pub typed: String,
     pub shift: bool,
     pub ctrl: bool,
+    pub alt: bool,
     /// Pointer is on a panel, so the world ignores it.
     pub over: bool,
     /// Widgets draw but do not react (something modal is on top).
@@ -194,5 +210,13 @@ pub fn no_text(n: No) -> String {
         No::Buildings => "Needs more kinds of building from this era".into(),
         No::Busy => "Already under way".into(),
         No::Last => "The final era has been reached".into(),
+        No::Roads => "No road leads abroad from this land".into(),
+        No::Envoys => "No envoys go there".into(),
+        No::Quarter => "Envoys travel with merchants. Build a Merchants' Quarter".into(),
+        No::Sworn => "You already have a treaty, and nobody keeps two".into(),
+        No::Taken => "They are sworn to another".into(),
+        No::Brother => "That takes two: swear a treaty with somebody first".into(),
+        No::Shut => "One ban at a time: wait until the last is lifted".into(),
+        No::Alone => "Nobody else is left to stand against".into(),
     }
 }

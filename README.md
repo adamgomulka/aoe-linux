@@ -33,11 +33,46 @@ cargo run --release
 
 `./install.sh --remove` takes the game out again and leaves your saves alone.
 
+### Learn to play
+
+![The first lesson: the king asks for firewood, and an arrow points to the trees](docs/lesson.jpg)
+
+**The King's Letters** teaches the game in about ten minutes. You are Himuili, the new governor of
+a small town on the Hittite frontier. The king writes with one task at a time, a line at the foot
+of the screen says how to do it, and an arrow shows where. Nothing attacks until you are ready.
+The title page offers it to anyone who has not played before, and it stays on the Stories page.
+
 ### Three ways to win
 
 - **Conquest.** Destroy every rival.
 - **A Great Temple.** Raise one in the Age of Great Kings and hold it for eight minutes.
 - **Endurance.** Be the strongest people still standing when the collapse is over.
+
+### Stories
+
+![Hittite chariots reach the wall of shields around the pharaoh's camp](docs/qadesh.jpg)
+
+Besides open matches there are stories. Five are battles or seasons that really happened, with
+goals, people who speak, and events that come when they came. The voyage to Crete is made up
+around a real merchant and a real cargo, and the end of Pylos around the lists its scribes left:
+
+| Story | When | You are | What you must do |
+|---|---|---|---|
+| **The Road through Aruna** | 1479 BC | Thutmose III | Slip through the hills to Megiddo, win the battle, take the city |
+| **The Battle of Qadesh** | 1274 BC | Ramses II | Hold the camp against the chariots until help comes |
+| **Copper for Crete** | About 1260 BC | The ships of Sinaranu, a merchant | Take copper aboard on Cyprus, and bring it past pirates and through a storm to Crete |
+| **The Last Days of Ugarit** | About 1190 BC | King Ammurapi | Bring your people away by sea before the city falls, and the king after them |
+| **Watchers on the Coast** | About 1180 BC | King Enkhelyawon of Pylos | Guard a long coast with small watches, call up rowers from the towns, and leave by ship |
+| **The Eighth Year** | 1177 BC | Ramses III | Stop the Sea Peoples by land and at the river mouths, and settle the families in their ox-carts |
+| **Over Mount Kashiari** | About 1114 BC | Tiglath-Pileser I | Beat five kings and live off the plunder |
+
+Each can be played at three levels, and ends with what is known of how it really went. Your king
+fights well and must not fall, so keep him behind his men. Dragging a box round your army leaves
+him out of it, so that he does not charge with the rest. Hold Ctrl as you drag to take him along.
+
+![Rain and white water around ships that lie in a cove](docs/storm.jpg)
+
+![The palace of Pylos burns at nightfall](docs/pylos.jpg)
 
 ### First steps
 
@@ -56,29 +91,95 @@ cargo run --release
 | **Hittites** | Cheaper chariots, trained faster | Three-man Chariot, armoured in scales | Fall hardest |
 | **Mycenaeans** | Faster building, cheaper ships | Panoply Bearer, who shrugs off arrows | Fall hard |
 | **Minoans** | Fast ships, fishing, cheap Harbours | Great Shield, who needs no copper | Fall hard |
-| **Cypriots** | Copper, trade, metal crafts | | Flourish |
+| **Cypriots** | Copper, barter, metal crafts | Ingot Ship, a trader that brings home the most | Flourish |
 | **Canaanites** | Timber and trade | Maryannu, a chartered bowman in the lightest chariot | Flourish |
 | **Assyrians** | Armour and plunder | Sapper, who undermines walls | Hold firm |
-| **Babylonians** | Fields, clay, faster learning | | Hold firm |
+| **Babylonians** | Fields, faster learning | Physician, who mends the wounded | Hold firm |
 
 Egypt's Royal Guard are Sherden in horned helmets, sea raiders taken into the king's service.
+
+A Physician looks after wounded people and animals nearby without being told. Send him with an
+army by attack-move and he stops for whoever is hurt, or right-click someone to have them seen to.
+
+**Standing orders.** An army sent by attack-move marches as one body, the fast waiting for the
+slow. Soldiers can patrol between two places, or hold their ground and strike only what comes
+within reach.
+
+**Taking cover.** Right-click your own Palace or a Watchtower to send people inside. Nobody there
+can be hurt, wounds mend, and the building shoots more arrows. Press B to sound the alarm:
+settlers and caravans close by run for the nearest door. Press it again to send them back to
+what they were doing. A Palace holds twenty and a Watchtower six. Horses and machines stay out.
 
 In place of the War Chariot, Mycenaeans and Minoans have the Chariot Warrior, who rides to the
 fight and steps down to strike.
 
 Matches have up to five computer rivals at three skill levels, on six kinds of land and
-three map sizes. There is no multiplayer yet.
+three map sizes.
+
+### Playing together
+
+![The table before a match: two players, two computer kings, and the terms](docs/table.jpg)
+
+Up to six players can share a match on one network, each on their own machine, as rivals or as
+allies against computer kings. Choose *Play Together*, then either host a match or join one that is
+listed. If the list stays empty, type the address shown on the host's screen.
+
+- The host picks the land and the terms, and sets the speed. Anyone can pause and go on.
+- Press Enter to write to the others. Tab chooses between everyone and your allies. Hold Alt and
+  click the land or the map to show your allies a place; Space takes them there.
+- Everyone needs the same version of the game. A different one is refused at the door.
+- When someone leaves, a computer king takes over their people. When the host leaves, each of the
+  others can play on alone, and saves made in such a match open as matches against computers.
+- The host's firewall must let guests in: TCP port 47115, and UDP port 47116 on every machine
+  that wants to see the list. On Fedora and
+  Red Hat systems that is `sudo firewall-cmd --add-port=47115/tcp --add-port=47116/udp`, until the next restart.
+
+The game listens only while it hosts or while the *Play Together* page is open. Messages are not
+encrypted, so play with people you trust, on a network you trust.
 
 ### The sea
 
 ![Two raiders' ships, a Merchantman, a Galley and a fishing boat at a harbour](docs/ships.jpg)
 
 A Harbour launches four ships: the **Fishing Boat**, the **Merchantman**, which carries ten
-people, the **Galley**, full of archers, and the **Boarding Ship**, which grapples and boards.
+people or trades abroad, the **Galley**, full of archers, and the **Boarding Ship**, which grapples and boards.
 Right-click a Merchantman to go aboard, then right-click dry land to go ashore.
 
 Two lands are made for ships: the **Middle Sea**, with everyone around one shore, and the
 **Broken Isles**, where each people has an island.
+
+### Trade
+
+![Laden caravans reach a Cypriot market while two Ingot Ships lie off the harbour](docs/trade.jpg)
+
+Three or four roads lead out of every land, some by sea, each to a country known for one thing:
+food, timber, or copper and tin. A stone and a flag mark where they leave, and the map shows them.
+A Merchants' Quarter sends out **Caravans**, and an empty Merchantman trades from a Harbour.
+Choose a road with the buttons, or right-click its end. Merchants then go back and forth by
+themselves. The longer the road, the more they bring.
+
+Merchants are unarmed. Whoever kills one on the way home keeps the goods, so guard your roads and
+watch your rivals'.
+
+### Kings and treaties
+
+![A king's envoy brings the offer of a treaty](docs/letter.jpg)
+
+With two rivals or more, one of them can become your brother. Build a Merchants' Quarter, since
+envoys travel with the merchants, then click a rival's name in the score list to send gifts or
+offer a treaty. Gifts win a king over; killing his people and robbing his merchants does the
+opposite. Kings write to you too, most of all when they fear somebody stronger.
+
+Brothers do not fight, share what they see, open their gates to each other and win together, and
+their merchants earn more. Each king may have only one. A treaty can be called off, which ends the
+peace 45 seconds later and is held against you everywhere.
+
+While you have a brother, you can also close the roads to one rival at a time. For four minutes
+their merchants bring home 30% less, but the treaty adds nothing to your trade or your brother's
+until the ban is over. Computer kings can do the same to you.
+
+The New Game menu can also put one or two rivals on your side from the start, or do away with
+treaties.
 
 ### The collapse
 
@@ -92,34 +193,64 @@ happens, the troubles start. They strike everyone and last thirteen minutes:
 | 0 | **Drought** shrinks every harvest but fish | Fishing Boats |
 | 1 | **Famine**: people eat from your stores, and the hungry grow restless | Full stores, Granaries |
 | 2 and 8 | **Raiders**. The Sea Peoples land, the second time by land as well where they can. Assyria and Babylonia are raided overland instead | Walls, towers, Galleys |
-| 3½ | **The tin roads are cut**: arms and barter cost more | Arming early |
+| 3½ | **The roads are cut**: arms and barter cost more, and merchants bring less | Arming early |
 | 4 to 11 | Three **earthquakes** | Stone Footings, repairs |
 | 6 to 12 | **Revolts**, as strong as the unrest | Feeding your people |
+
+Until then a shower passes over the land now and then. After the first trouble it never rains again.
 
 Until the roads are cut, a Merchants' Quarter brings tin and makes bronze arms 15% cheaper.
 How hard the troubles strike follows how each people really fared. *Collapse: Never* in the New Game
 menu turns it all off.
 
+### The Archive
+
+![The Archive, open at the Chariot, with a team walking on the stage beside the page](docs/archive.jpg)
+
+The Archive on the title page describes every soldier, ship, building, craft and people, and each
+trouble of the collapse. Its figures come from the game's own rules: what a unit is worth, whom it
+beats and who beats it. Below them stands what is known of the real thing, how sure that is, and
+whose work it follows. Select anything during a match and press F2 to read about it.
+
 ### Controls
 
 | Input | Action |
 |---|---|
-| Left click, drag | Select; double-click selects all of a kind |
+| Left click, drag | Select; double-click selects all of a kind; Ctrl + drag takes the king too |
 | Right click | Move, gather, attack, build, board, land, set the rally point |
 | Shift + order | Queue orders; train five at once |
 | Q W E R T, A S D F G, Z X C V | Command buttons, by position on the grid |
 | A, then click | Attack-move with soldiers |
+| Z, then click | Patrol between here and there |
+| X | Hold ground |
+| B | Sound the alarm; again for all clear |
 | D | Outrunners and Galleys explore by themselves |
 | F, then click | Set everyone aboard ashore |
 | Arrows or screen edge, wheel, middle drag | Move, zoom, pull the view |
 | \[ and \], Home | Turn the view; reset it |
 | Ctrl + 1 to 9, then 1 to 9 | Make a group; recall it |
-| `.`, H, Space | Next idle settler or fishing boat; your Palace; the latest alarm |
+| `.` and `,` | Next idle settler or fishing boat; next band of soldiers standing idle |
+| H, Space | Your Palace; the latest alarm |
 | Delete | Destroy what is selected |
+| Click a rival's score | Send gifts, offer a treaty or close the roads |
+| Enter; Alt + click | Write to the other players; show allies a place, on the land or the map |
 | P, + and - | Pause; change game speed |
 | F5, F9 | Quick save, quick load |
+| F1, F2 | Help; look up what is selected in the Archive |
+| F8, F12 | Hide the interface; save a picture in `~/Pictures/Clay & Crown` |
 | F3, F11 | Frame timings, fullscreen |
 | Esc | Cancel, or open the menu |
+
+### Watch it again
+
+![A match being watched again, with the time bar and the choice of eyes](docs/again.jpg)
+
+**Watch Again** on the page of results shows the whole match from its beginning. So does **Past
+Matches** on the Load Game page, which keeps the last 20 you played to the end, stories and matches
+with others included. Click the time bar to go to any moment, watch at half to eight times the
+speed, and look through the eyes of any people or see everything at once. A match loaded from a save
+is shown whole as well. `,` and `.` go back and on by half a minute. What is kept is the land at
+the start and every order since, so a match can be shown only by the version that played it.
 
 ### Options
 
@@ -131,7 +262,9 @@ clay-and-crown sound FILE.wav           write every effect and a minute of music
 
 Settings are kept in `~/.config/clay-and-crown/settings`, and saves in
 `~/.local/share/clay-and-crown/saves`. The game also saves by itself every three minutes.
-A save opens only in the version that wrote it. Later versions list it but leave it alone.
+Past matches are in `matches` beside them.
+Every file carries a fingerprint of itself, so a damaged one is reported and not opened. A save from
+a version that kept its saves in another way is listed but left alone.
 
 ## Hardware
 
@@ -146,16 +279,16 @@ The game is tuned for a 12-core Haswell Xeon with a GeForce RTX 3070 on a 4K scr
   `.cargo/config.toml` for an older processor.
 
 Measured with `clay-and-crown bench` at 3840×2160 with ray tracing on, six computer
-players, 395 units and 269 buildings:
+players, 516 units and 320 buildings:
 
 | View | Median frame | 99th percentile |
 |---|---|---|
-| Close | 10.9 ms (92 frames/s) | 16.5 ms |
-| Normal | 11.0 ms (91 frames/s) | 23.4 ms |
-| Farthest | 11.0 ms (91 frames/s) | 17.4 ms |
+| Close | 10.6 ms (94 frames/s) | 15.3 ms |
+| Normal | 11.0 ms (91 frames/s) | 15.6 ms |
+| Farthest | 11.1 ms (90 frames/s) | 14.2 ms |
 
-One step of the rules takes 0.5 ms on average, against a budget of 50 ms. The slowest frames
-are those where a building is finished during a busy step. The benchmark waits for the card
+One step of the rules takes 0.4 ms on average, against a budget of 50 ms. The slowest frames
+are those that also run a step late in a big match. The benchmark waits for the card
 after each frame, which the game itself does not, so play is a little smoother than this.
 
 Cards without ray tracing use a shadow map instead, chosen automatically. `--software`
@@ -167,9 +300,11 @@ draws on the processor, which works but is far too slow to play.
 |---|---|
 | `crates/sim` | The rules: deterministic, whole-number arithmetic, no graphics |
 | `crates/sim/src/fall.rs` | The collapse |
+| `crates/sim/src/story/` | The stories and the first lesson |
 | `docs/history.md` | What each part of the game rests on |
-| `crates/game/src/client` | Menus, heads-up display, orders, saves |
+| `crates/game/src/client` | Menus, heads-up display, orders, saves, past matches, the lesson's hints, the Archive |
 | `crates/game/src/render` | Vulkan renderer (wgpu) and models built in code |
+| `crates/game/src/net.rs` | Matches over a network |
 | `crates/game/src/audio.rs` | Synthesised effects and music |
 | `crates/game/src/shell.rs` | Window, swap chain, benchmark |
 
@@ -180,13 +315,17 @@ cargo clippy --release --workspace --all-targets
 
 The play-through tests drive the real game with mouse and keyboard events, and need a
 Vulkan device. `CC_SHOTS=folder` keeps the pictures they take. `CC_SOFT=1` runs them
-without a graphics card, which takes many minutes instead of about fifteen seconds.
+without a graphics card, which takes many minutes instead of about forty seconds.
 
 `cargo run --release -p cc-sim --example arena` plays matches between computer players and
 prints who won, how, and what the collapse did to each. Use it to check the balance.
 
 The rules advance only through player commands and always give the same result for the same
-commands, so lockstep multiplayer could be added without changing them.
+commands. Shared matches and *Watch Again* rest on that: only orders are sent or kept, and a
+fingerprint of the world shows whether everyone still has the same one.
+
+`CC_WILD=200` before the tests named `wild` and `monkey` plays that many matches with orders and
+key presses at random, and opens that many worlds with damaged saves, to look for crashes.
 
 The typefaces are Marcellus and Alegreya Sans, both under the SIL Open Font License
 (see `assets/fonts`).

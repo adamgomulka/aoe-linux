@@ -15,7 +15,7 @@ use glam::vec3;
 const MINI: f32 = 206.0;
 
 /// Colour of whoever owns something, raiders included.
-fn livery(w: &World, p: u8) -> Rgba {
+pub fn livery(w: &World, p: u8) -> Rgba {
     if p == w.raiders() { rgb(0x3a2f42) } else { team(p) }
 }
 fn team(p: u8) -> Rgba {
@@ -70,6 +70,15 @@ impl Game {
                 }
             }
         }
+        for f in &self.floats {
+            let age = (cx.time - f.born) / 2.2;
+            let (x, z) = f.at.to_f32();
+            if let Some(s) = self.project(vec3(x, ground(&self.w.map, x, z) + 1.2 + age * 1.1, z)) {
+                let a = (2.2 * (1.0 - age)).clamp(0.0, 1.0);
+                cx.icon(res_icon(f.res), R::new(s.x - 36.0, s.y - 15.0, 30.0, 30.0), fade(WHITE, a));
+                cx.text(Font::Bold, 22.0, s.x - 4.0, s.y - 13.0, fade(if f.n > 0 { BONE } else { BAD }, a), &format!("{:+}", f.n));
+            }
+        }
         if let Some(b) = self.drag_box(cx.m, cx.held[0]) {
             cx.ui.frame(b, fade(OCHRE, 0.10), fade(BONE, 0.9), 1.0, 1.5);
         }
@@ -78,13 +87,27 @@ impl Game {
         if then == 0 { u32::MAX } else { self.w.tick.saturating_sub(then) }
     }
 
-    pub fn hud(&mut self, cx: &mut Cx, go: &mut Vec<Go>) {
+    pub fn hud(&mut self, cx: &mut Cx, r: &World3d, go: &mut Vec<Go>) {
         self.top(cx);
-        self.scores(cx);
+        if self.w.story.is_some() {
+            self.title_bar(cx);
+            self.goals(cx);
+            self.voices(cx);
+        } else {
+            self.scores(cx);
+            self.letter(cx);
+        }
+        if let Hit::Road(i) = self.hover && let Some(r) = self.w.roads.get(i as usize) {
+            cx.tip = Some(Tip { title: self.road_name(i), body: format!("{} Right-click it with a caravan or an empty merchant ship.", r.desc()), cost: None, why: None });
+        }
         self.map_panel(cx);
         self.notices(cx);
         self.chosen(cx);
         self.grid(cx, go);
+        self.film_panel(cx);
+        if !self.menu {
+            self.coach(cx, r);
+        }
         if let Some(t) = cx.tip.take() {
             self.tip(cx, t);
         }
@@ -104,44 +127,57 @@ impl Game {
                 _ => {}
             }
         }
-        let q = R::new(12.0, 10.0, 690.0, 50.0);
-        cx.panel(q);
-        for r in Res::ALL {
-            let i = r as usize;
-            let x = q.x + 12.0 + i as f32 * 138.0;
-            cx.icon(res_icon(r), R::new(x, q.y + 5.0, 40.0, 40.0), WHITE);
-            let tw = cx.text(Font::Bold, 24.0, x + 44.0, q.y + 9.0, BONE, &num(stock[i]));
-            if hands[i] > 0 {
-                cx.text(Font::Body, 16.0, x + 49.0 + tw, q.y + 17.0, DIM, &hands[i].to_string());
+        let hidden = self.w.within.iter().filter(|x| x.1.owner == self.me).count();
+        let town = self.tale().is_none_or(|d| d.town);
+        if town {
+            let q = R::new(12.0, 10.0, 690.0, 50.0);
+            cx.panel(q);
+            for r in Res::ALL {
+                let i = r as usize;
+                let x = q.x + 12.0 + i as f32 * 138.0;
+                cx.icon(res_icon(r), R::new(x, q.y + 5.0, 40.0, 40.0), WHITE);
+                let tw = cx.text(Font::Bold, 24.0, x + 44.0, q.y + 9.0, BONE, &num(stock[i]));
+                if hands[i] > 0 {
+                    cx.text(Font::Body, 16.0, x + 49.0 + tw, q.y + 17.0, DIM, &hands[i].to_string());
+                }
+                if cx.hot(R::new(x, q.y, 132.0, q.h)) {
+                    cx.tip = Some(Tip { title: r.name().into(), body: format!("{} in store. {} settler{} bringing in more.", stock[i], hands[i], if hands[i] == 1 { "" } else { "s" }), cost: None, why: None });
+                }
             }
-            if cx.hot(R::new(x, q.y, 132.0, q.h)) {
-                cx.tip = Some(Tip { title: r.name().into(), body: format!("{} in store. {} settler{} bringing in more.", stock[i], hands[i], if hands[i] == 1 { "" } else { "s" }), cost: None, why: None });
+            let x = q.x + 564.0;
+            cx.icon(M::Prop(Prop::People), R::new(x, q.y + 4.0, 42.0, 42.0), WHITE);
+            cx.text(Font::Bold, 24.0, x + 42.0, q.y + 9.0, if pop >= cap { BAD } else { BONE }, &format!("{pop}/{cap}"));
+            if cx.hot(R::new(x, q.y, 130.0, q.h)) {
+                cx.tip = Some(Tip { title: "People".into(), body: format!("{pop} of {cap} housed.{} Houses and Palaces make room, up to {POP_LIMIT}.", if hidden > 0 { format!(" {hidden} are behind walls.") } else { String::new() }), cost: None, why: None });
             }
-        }
-        let x = q.x + 564.0;
-        cx.icon(M::Prop(Prop::People), R::new(x, q.y + 4.0, 42.0, 42.0), WHITE);
-        cx.text(Font::Bold, 24.0, x + 42.0, q.y + 9.0, if pop >= cap { BAD } else { BONE }, &format!("{pop}/{cap}"));
-        if cx.hot(R::new(x, q.y, 130.0, q.h)) {
-            cx.tip = Some(Tip { title: "People".into(), body: format!("{pop} of {cap} housed. Houses and Palaces make room, up to {POP_LIMIT}."), cost: None, why: None });
+        } else {
+            // An army in the field has nothing to count but its men.
+            let n = self.w.units.iter().filter(|u| u.owner == self.me).count();
+            let q = R::new(12.0, 10.0, 170.0, 50.0);
+            cx.panel(q);
+            cx.icon(M::Prop(Prop::Swords), R::new(q.x + 10.0, q.y + 4.0, 42.0, 42.0), WHITE);
+            cx.text(Font::Bold, 24.0, q.x + 58.0, q.y + 9.0, BONE, &format!("{n} men"));
         }
 
-        // Era, and progress toward the next.
-        let e = R::new(w / 2.0 - 150.0, 10.0, 300.0, 50.0);
-        cx.panel(e);
-        cx.icon(M::Prop(Prop::Era(era as u8)), R::new(e.x + 10.0, e.y + 3.0, 44.0, 44.0), WHITE);
-        cx.text(Font::Title, 25.0, e.x + 62.0, e.y + 9.0, BONE, era.name());
-        let job = self.w.bldgs.iter().filter(|b| b.owner == self.me).flat_map(|b| b.queue.front()).find(|j| matches!(j.what, Work::Era(_)));
-        if let Some(j) = job {
-            cx.bar(R::new(e.x + 62.0, e.y + 38.0, 224.0, 6.0), 1.0 - j.left as f32 / j.total as f32, OCHRE);
+        if self.w.story.is_none() {
+            // Era, and progress toward the next.
+            let e = R::new(w / 2.0 - 150.0, 10.0, 300.0, 50.0);
+            cx.panel(e);
+            cx.icon(M::Prop(Prop::Era(era as u8)), R::new(e.x + 10.0, e.y + 3.0, 44.0, 44.0), WHITE);
+            cx.text(Font::Title, 25.0, e.x + 62.0, e.y + 9.0, BONE, era.name());
+            let job = self.w.bldgs.iter().filter(|b| b.owner == self.me).flat_map(|b| b.queue.front()).find(|j| matches!(j.what, Work::Era(_)));
+            if let Some(j) = job {
+                cx.bar(R::new(e.x + 62.0, e.y + 38.0, 224.0, 6.0), 1.0 - j.left as f32 / j.total as f32, OCHRE);
+            }
+            if let Some((p, at)) = self.w.monument {
+                let who = if p == self.me { "Your Great Temple stands. Hold it for".to_string() } else { format!("{} wins in", self.pname(p)) };
+                let t = format!("{who} {}", clock(at.saturating_sub(self.w.tick)));
+                let tw = cx.ui.width(Font::Bold, 21.0, &t) + 40.0;
+                cx.panel(R::new(w / 2.0 - tw / 2.0, 68.0, tw, 38.0));
+                cx.center(Font::Bold, 21.0, w / 2.0, 74.0, if p == self.me { GOOD } else { BAD }, &t);
+            }
+            self.fall_panel(cx, if self.w.monument.is_some() { 112.0 } else { 68.0 });
         }
-        if let Some((p, at)) = self.w.monument {
-            let who = if p == self.me { "Your Great Temple stands. Hold it for".to_string() } else { format!("{} wins in", self.pname(p)) };
-            let t = format!("{who} {}", clock(at.saturating_sub(self.w.tick)));
-            let tw = cx.ui.width(Font::Bold, 21.0, &t) + 40.0;
-            cx.panel(R::new(w / 2.0 - tw / 2.0, 68.0, tw, 38.0));
-            cx.center(Font::Bold, 21.0, w / 2.0, 74.0, if p == self.me { GOOD } else { BAD }, &t);
-        }
-        self.fall_panel(cx, if self.w.monument.is_some() { 112.0 } else { 68.0 });
 
         let q = R::new(w - 402.0, 10.0, 390.0, 50.0);
         cx.panel(q);
@@ -150,7 +186,19 @@ impl Game {
         let note = if self.paused { "Paused".to_string() } else if self.speed != 1.0 { format!("{}x", self.speed) } else { String::new() };
         cx.text(Font::Bold, 18.0, q.x + 92.0, q.y + 14.0, OCHRE, &note);
         let b = R::new(q.x + 164.0, q.y + 6.0, 116.0, 38.0);
+        if self.held() > 1.5 {
+            let t = if self.net.as_ref().is_some_and(|n| n.hosts()) { "Waiting for a player who has fallen behind" } else { "Waiting for the host" };
+            let tw = cx.ui.width(Font::Bold, 21.0, t) + 40.0;
+            cx.panel(R::new(w / 2.0 - tw / 2.0, 168.0, tw, 38.0));
+            cx.center(Font::Bold, 21.0, w / 2.0, 174.0, OCHRE, t);
+        }
         let live = idle > 0;
+        if cx.button(R::new(q.x + 288.0, q.y + 6.0, 94.0, 38.0), "Menu", false) {
+            self.menu = true;
+        }
+        if !town {
+            return;
+        }
         cx.spot("Idle", b);
         let hot = cx.hot(b);
         cx.ui.frame(b, if live && hot { CELL_HI } else { CELL }, if live { OCHRE } else { LINE }, 5.0, 1.5);
@@ -162,9 +210,6 @@ impl Game {
                 cx.click = false;
                 self.idle_button(cx);
             }
-        }
-        if cx.button(R::new(q.x + 288.0, q.y + 6.0, 94.0, 38.0), "Menu", false) {
-            self.menu = true;
         }
     }
 
@@ -209,11 +254,36 @@ impl Game {
         for (i, (s, p)) in order.into_iter().enumerate() {
             let y = q.y + 7.0 + i as f32 * 26.0;
             let out = self.w.players[p as usize].defeated;
+            let row = R::new(q.x + 4.0, y - 1.0, q.w - 8.0, 26.0);
+            let deals = p != self.me && !out && !self.w.court.closed && self.outcome.is_none();
+            let hot = deals && cx.hot(row);
+            if hot || self.envoy == Some(p) {
+                cx.ui.frame(row, fade(CELL_HI, 0.8), OCHRE, 4.0, 1.0);
+            }
             cx.ui.frame(R::new(q.x + 10.0, y + 6.0, 13.0, 13.0), team(p), INK, 3.0, 1.0);
-            let c = if out { fade(DIM, 0.6) } else if p == self.me { BONE } else { DIM };
-            cx.text(if p == self.me { Font::Bold } else { Font::Body }, 17.0, q.x + 31.0, y + 2.0, c, &self.pname(p));
+            let c = if out { fade(DIM, 0.6) } else if p == self.me || hot { BONE } else if self.w.friends(self.me, p) { GOOD } else { DIM };
+            let name = self.pname(p);
+            let tw = cx.text(if p == self.me { Font::Bold } else { Font::Body }, 17.0, q.x + 31.0, y + 2.0, c, &name);
+            // Whom they have sworn to, by colour.
+            if let Some(b) = self.w.brother(p).filter(|_| !out) {
+                cx.icon(M::Prop(Prop::Tablet), R::new(q.x + 33.0 + tw, y + 1.0, 22.0, 22.0), WHITE);
+                cx.ui.frame(R::new(q.x + 55.0 + tw, y + 8.0, 9.0, 9.0), team(b), INK, 2.0, 1.0);
+            }
             cx.right(Font::Bold, 17.0, q.x + q.w - 12.0, y + 2.0, c, &if out { "Defeated".into() } else { num(s as i32) });
+            if deals {
+                cx.spot(&name, row);
+                cx.over |= row.has(cx.m);
+            }
+            if hot {
+                cx.tip = Some(Tip { title: name, body: "Click to send envoys: gifts, a treaty, or a ban on their merchants.".into(), cost: None, why: None });
+                if cx.click {
+                    cx.click = false;
+                    cx.au.play(crate::audio::Sfx::Click);
+                    self.envoy = if self.envoy == Some(p) { None } else { Some(p) };
+                }
+            }
         }
+        self.envoys(cx, q.y + q.h + 12.0);
     }
 
     fn map_panel(&mut self, cx: &mut Cx) {
@@ -243,6 +313,25 @@ impl Game {
         for i in 0..4 {
             cx.ui.line(v[i], v[(i + 1) % 4], 1.6, fade(BONE, 0.95));
         }
+        for r in &self.w.roads {
+            for (x, y) in r.land.into_iter().chain(r.sea) {
+                let c = to(x as f32 + 0.5, y as f32 + 0.5);
+                cx.icon(res_icon(r.gives), R::new(c[0] - 10.0, c[1] - 10.0, 20.0, 20.0), WHITE);
+            }
+        }
+        if let Some(s) = &self.w.story {
+            for p in &s.places {
+                let (x, z) = p.at.to_f32();
+                let c = to(x, z);
+                let r = (p.r as f32 / n * MINI).max(5.0);
+                cx.ui.frame(R::new(c[0] - r, c[1] - r, r * 2.0, r * 2.0), fade(OCHRE, 0.10), fade(OCHRE, 0.9), r, 1.6);
+            }
+            for u in s.cast.iter().filter_map(|c| self.w.units.get(c.0)).filter(|u| self.sees(u)) {
+                let (x, z) = u.pos.to_f32();
+                let c = to(x, z);
+                cx.ui.frame(R::new(c[0] - 5.0, c[1] - 5.0, 10.0, 10.0), livery(&self.w, u.owner), BONE, 5.0, 1.8);
+            }
+        }
         for (at, t) in &self.pings {
             let age = cx.time - t;
             if age < 6.0 {
@@ -252,10 +341,22 @@ impl Game {
                 cx.ui.frame(R::new(p[0] - s / 2.0, p[1] - s / 2.0, s, s), fade(BAD, 0.12), BAD, s / 2.0, 2.0);
             }
         }
+        for (at, t, who) in &self.looks {
+            let (age, (x, z)) = (cx.time - t, at.to_f32());
+            if age < 8.0 {
+                let (p, s, c) = (to(x, z), 12.0 + 22.0 * (age * 1.2).fract(), livery(&self.w, *who));
+                cx.ui.frame(R::new(p[0] - s / 2.0, p[1] - s / 2.0, s, s), fade(c, 0.15), BONE, s / 2.0, 2.4);
+                cx.ui.fill(R::new(p[0] - 4.0, p[1] - 4.0, 8.0, 8.0), c, 4.0);
+            }
+        }
         let (dx, dy) = (cx.m[0] - mid[0], cx.m[1] - mid[1]);
         let (u, v) = ((dx * cs + dy * sn) / MINI + 0.5, (-dx * sn + dy * cs) / MINI + 0.5);
         let inside = !cx.mute && (0.0..1.0).contains(&u) && (0.0..1.0).contains(&v);
         let at = V2 { x: (u.clamp(0.0, 0.999) * n * ONE as f32) as i32, y: (v.clamp(0.0, 0.999) * n * ONE as f32) as i32 };
+        if cx.click && inside && cx.alt && self.net.is_some() {
+            cx.click = false;
+            self.point(cx, at);
+        }
         if cx.click && inside {
             self.mini_drag = true;
         }
@@ -302,7 +403,7 @@ impl Game {
             let d = u.kind.def();
             let civ = civ_of(&self.w, u.owner);
             cx.icon(M::of(u.kind, civ), big.inset(2.0), WHITE);
-            let nw = cx.text(Font::Title, 29.0, tx, y - 4.0, BONE, d.name);
+            let nw = cx.text(Font::Title, 29.0, tx, y - 4.0, BONE, self.w.named(u.id).unwrap_or(d.name));
             if u.owner != self.me && u.owner != GAIA {
                 cx.ui.frame(R::new(tx + nw + 16.0, y + 7.0, 14.0, 14.0), livery(&self.w, u.owner), INK, 3.0, 1.0);
                 let who = match u.kind {
@@ -318,7 +419,8 @@ impl Game {
             cx.text(Font::Bold, 18.0, tx + 232.0, y + 29.0, BONE, &format!("{} / {}", u.hp.max(0), u.max_hp));
             if u.owner != GAIA {
                 let (a, r) = (self.w.unit_armor(u.owner, u.kind), self.w.unit_range(u.owner, u.kind));
-                let mut s = format!("Attack {}     Armour {} blade, {} pierce", self.w.unit_attack(u.owner, u.kind), a[0].max(0), a[1]);
+                let does = if u.kind.trades() { "Unarmed".into() } else if u.kind.heals() { format!("Mends {} a second", units::MEND * TPS as i32 / d.reload as i32) } else { format!("Attack {}", self.w.unit_attack(u.owner, u.kind)) };
+                let mut s = format!("{does}     Armour {} blade, {} pierce", a[0].max(0), a[1]);
                 if d.shot.is_some() {
                     s += &format!("     Reach {:.1}", r as f32 / ONE as f32);
                 }
@@ -331,10 +433,10 @@ impl Game {
                 }
                 cx.text(Font::Bold, 19.0, tx, y + 88.0, OCHRE, &t);
                 if u.carry > 0 {
+                    let much = if u.kind.trades() { u.carry.to_string() } else { format!("{} of {}", u.carry, self.w.carry_cap(self.me, u.kind)) };
                     cx.icon(res_icon(u.carry_res), R::new(tx, y + 110.0, 28.0, 28.0), WHITE);
-                    cx.text(Font::Bold, 19.0, tx + 32.0, y + 114.0, BONE, &format!("{} of {}", u.carry, self.w.carry_cap(self.me, u.kind)));
-                }
-                if d.hold > 0 {
+                    cx.text(Font::Bold, 19.0, tx + 32.0, y + 114.0, BONE, &much);
+                } else if d.hold > 0 {
                     let w = cx.text(Font::Bold, 19.0, tx, y + 114.0, BONE, &format!("Aboard: {} of {}", u.aboard(), d.hold));
                     for (i, c) in u.cargo.iter().enumerate() {
                         cx.icon(M::of(c.kind, civ), R::new(tx + w + 14.0 + i as f32 * 36.0, y + 106.0, 34.0, 34.0), WHITE);
@@ -357,8 +459,9 @@ impl Game {
         let (tx, y) = (big.x + 152.0, big.y);
         let d = b.kind.def();
         let late = self.w.players[b.owner as usize].era >= Era::Late;
-        cx.icon(M::Building(b.kind, late), big.inset(2.0), WHITE);
-        let nw = cx.text(Font::Title, 29.0, tx, y - 4.0, BONE, d.name);
+        let shields = crate::scene::shield_wall(&self.w, b.kind, b.owner);
+        cx.icon(if shields { M::Shields } else { M::Building(b.kind, late) }, big.inset(2.0), WHITE);
+        let nw = cx.text(Font::Title, 29.0, tx, y - 4.0, BONE, if shields { "Wall of Shields" } else { d.name });
         if b.owner != self.me {
             cx.ui.frame(R::new(tx + nw + 16.0, y + 7.0, 14.0, 14.0), team(b.owner), INK, 3.0, 1.0);
             cx.text(Font::Body, 19.0, tx + nw + 38.0, y + 3.0, DIM, &self.pname(b.owner));
@@ -375,13 +478,43 @@ impl Game {
             cx.text(Font::Body, 19.0, tx, y + 84.0, if b.crew == 0 { BAD } else { BONE }, &c);
             return;
         }
+        if self.w.can_shelter(self.me, b.id) {
+            let n: i32 = self.w.inside(b.id).map(|u| u.kind.def().pop).sum();
+            if n > 0 {
+                let at = R::new(tx + nw + 18.0, y - 1.0, 230.0, 30.0);
+                cx.icon(M::Prop(Prop::People), R::new(at.x, at.y, 30.0, 30.0), WHITE);
+                let v = self.w.volley(b);
+                cx.text(Font::Bold, 19.0, at.x + 34.0, at.y + 4.0, BONE, &format!("{n} of {} inside", b.kind.shelter()));
+                if cx.hot(at) {
+                    cx.tip = Some(Tip { title: "Behind the walls".into(), body: format!("Nobody inside can be hurt, and wounds mend. This building now shoots {v} arrow{} at a time.", if v == 1 { "" } else { "s" }), cost: None, why: None });
+                }
+            }
+        }
         if b.queue.is_empty() {
             let t = match b.kind {
                 BuildingKind::Field => format!("{} food left in this sowing.", b.food.max(0)),
-                BuildingKind::Exchange => format!("Giving {}. Choose what to take.", self.sell.name()),
+                BuildingKind::Exchange => {
+                    let on = |u: &&units::Unit| u.owner == self.me && u.kind == UnitKind::Caravan;
+                    let (here, far) = (self.w.units.iter().filter(on).count(), self.w.abroad.iter().map(|a| &a.1).filter(on).count());
+                    let out = if here + far > 0 { format!(" Caravans: {here} on the road, {far} abroad.") } else { String::new() };
+                    format!("Giving {}. Choose what to take.{out}", self.sell.name())
+                }
                 _ => d.desc.to_string(),
             };
             cx.para(19.0, tx, y + 60.0, q.w - 190.0, DIM, &t);
+            // Who is inside, by kind.
+            let mut kinds: Vec<(UnitKind, i32)> = Vec::new();
+            for u in self.w.inside(b.id) {
+                match kinds.iter_mut().find(|k| k.0 == u.kind) {
+                    Some(k) => k.1 += 1,
+                    None => kinds.push((u.kind, 1)),
+                }
+            }
+            for (i, (k, n)) in kinds.into_iter().take(7).enumerate() {
+                let x = tx + i as f32 * 76.0;
+                cx.icon(self.pic(k), R::new(x, y + 94.0, 40.0, 40.0), WHITE);
+                cx.text(Font::Bold, 19.0, x + 40.0, y + 104.0, BONE, &n.to_string());
+            }
             return;
         }
         let me = &self.w.players[self.me as usize];
@@ -547,14 +680,16 @@ impl Game {
         let [w, h] = cx.ui.size;
         cx.ui.fill(R::new(0.0, 0.0, w, h), fade(INK, 0.45), 0.0);
         cx.over = true;
-        let q = R::new(w / 2.0 - 210.0, h / 2.0 - 300.0, 420.0, 600.0);
+        let again = self.w.story.as_ref().map(|s| Go::Tell(s.tale, s.level));
+        let hh = if again.is_some() { 732.0 } else { 666.0 };
+        let q = R::new(w / 2.0 - 210.0, h / 2.0 - hh / 2.0, 420.0, hh);
         cx.banded(q);
-        cx.center(Font::Title, 40.0, w / 2.0, q.y + 30.0, BONE, "Paused");
+        cx.center(Font::Title, 40.0, w / 2.0, q.y + 30.0, BONE, if self.net.is_some() { "Menu" } else { "Paused" });
         let mut y = q.y + 98.0;
         let live = self.outcome.is_none();
         for (label, on, act) in [
             ("Resume", true, None), ("Save Game", live, Some(Go::Save(Slot::New))), ("Load Game", true, Some(Go::To(Screen::Load))), ("Settings", true, Some(Go::To(Screen::Settings))),
-            ("How to Play", true, Some(Go::To(Screen::Help))), ("Resign", live, None), ("Main Menu", true, Some(Go::Leave)),
+            ("How to Play", true, Some(Go::To(Screen::Help))), ("The Archive", true, Some(Go::To(Screen::Archive))), ("Start Again", again.is_some(), again), ("Resign", live, None), ("Main Menu", true, Some(Go::Leave)),
         ] {
             if !on {
                 continue;
@@ -592,6 +727,7 @@ impl Game {
         let why = match (won, self.w.winner, self.w.how) {
             (true, _, Some(Triumph::Temple)) => "Your Great Temple stood the test. Your name outlives the age.".to_string(),
             (true, _, Some(Triumph::Endured)) => "The old world has fallen, and your people still stand.".into(),
+            (true, Some(p), _) if p != self.me || self.w.brother(p).is_some() => "No rival remains to you or to your brother king.".into(),
             (true, ..) => "No rival remains.".into(),
             (false, Some(p), Some(Triumph::Temple)) => format!("{} held a Great Temple to the end.", self.pname(p)),
             (false, Some(p), Some(Triumph::Endured)) => format!("{} came through the collapse stronger than you.", self.pname(p)),
@@ -625,6 +761,9 @@ impl Game {
         }
         if cx.button(R::new(q.x + q.w - 496.0, by, 228.0, 50.0), "Keep Watching", false) {
             self.watching = true;
+        }
+        if cx.button(R::new(q.x + q.w - 716.0, by, 208.0, 50.0), "Watch Again", false) {
+            go.push(Go::Rewatch);
         }
     }
 

@@ -91,6 +91,9 @@ impl Live {
     fn draw(&mut self, el: &ActiveEventLoop) {
         if self.hidden {
             std::thread::sleep(std::time::Duration::from_millis(30));
+            let now = Instant::now();
+            self.client.unseen((now - self.last).as_secs_f32().min(0.1));
+            self.last = now;
             return;
         }
         let tex = match self.surface.get_current_texture() {
@@ -154,6 +157,17 @@ impl ApplicationHandler for Shell {
             }
         }
     }
+    /// A window out of sight is never asked to draw, but others at the table still wait for it.
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        let Some(l) = self.live.as_mut().filter(|l| l.client.in_company()) else { return el.set_control_flow(ControlFlow::Wait) };
+        let now = Instant::now();
+        let dt = (now - l.last).as_secs_f32();
+        if dt > 0.15 {
+            l.client.unseen(dt.min(0.25));
+            l.last = now;
+        }
+        el.set_control_flow(ControlFlow::WaitUntil(now + std::time::Duration::from_millis(50)));
+    }
     fn window_event(&mut self, el: &ActiveEventLoop, _: WindowId, e: WindowEvent) {
         let Some(l) = &mut self.live else { return };
         match e {
@@ -182,6 +196,9 @@ impl ApplicationHandler for Shell {
                 MouseScrollDelta::PixelDelta(p) => p.y as f32 / 60.0,
             })),
             WindowEvent::KeyboardInput { event, .. } => {
+                if event.state == ElementState::Pressed && let Some(t) = &event.text {
+                    t.chars().filter(|c| !c.is_control()).for_each(|c| l.client.event(Ev::Letter(c)));
+                }
                 if let PhysicalKey::Code(k) = event.physical_key
                     && !event.repeat
                 {

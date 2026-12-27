@@ -1,6 +1,7 @@
 //! Title, new game, load, settings and help.
 
 use super::cx::*;
+use super::friends::Party;
 use super::store::*;
 use super::{Screen, Setup};
 use crate::render::models::{Id as M, Prop};
@@ -9,20 +10,28 @@ use cc_sim::*;
 use winit::keyboard::KeyCode;
 
 #[allow(clippy::too_many_arguments)]
-pub fn draw(cx: &mut Cx, s: Screen, setup: &mut Setup, set: &mut Settings, store: &mut Store, rt: bool, go: &mut Vec<Go>) {
+pub fn draw(cx: &mut Cx, s: Screen, setup: &mut Setup, set: &mut Settings, store: &mut Store, party: &mut Party, archive: &mut super::archive::Archive, rt: bool, busy: bool, go: &mut Vec<Go>) {
     let [w, h] = cx.ui.size;
     cx.over = true;
-    // A soft edge keeps text readable over the battle behind.
-    cx.ui.gradient(R::new(0.0, 0.0, w, h), fade(INK, if s == Screen::Title { 0.25 } else { 0.55 }), fade(INK, 0.70));
+    // A soft edge keeps text readable over the battle behind. The Archive has a stage there instead.
+    if s != Screen::Archive {
+        cx.ui.gradient(R::new(0.0, 0.0, w, h), fade(INK, if s == Screen::Title { 0.25 } else { 0.55 }), fade(INK, 0.70));
+    }
     if s != Screen::Title && cx.key(KeyCode::Escape) {
         go.push(Go::Back);
     }
     match s {
         Screen::Title => title(cx, store, go),
         Screen::Setup => new_game(cx, setup, go),
+        Screen::Stories => super::tales::page(cx, setup, store, go),
         Screen::Load => load(cx, store, go),
         Screen::Settings => settings(cx, set, rt, go),
-        Screen::Help => help(cx, go),
+        Screen::Help => help(cx, !busy, go),
+        Screen::Archive => archive.page(cx, go),
+        Screen::Together => {
+            let seed = setup.seed;
+            party.page(cx, &mut setup.civ, seed, go);
+        }
         Screen::Play => {}
     }
 }
@@ -44,8 +53,8 @@ fn title(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
     let saves = store.list();
     let newest = saves.iter().find(|s| !s.foreign);
     let mut item = |cx: &mut Cx, label: &str| {
-        let hit = cx.button(R::new(c - bw / 2.0, by, bw, 54.0), label, false);
-        by += 66.0;
+        let hit = cx.button(R::new(c - bw / 2.0, by, bw, 50.0), label, false);
+        by += 60.0;
         hit
     };
     if let Some(s) = newest
@@ -53,46 +62,59 @@ fn title(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
     {
         go.push(Go::Load(s.path.clone()));
     }
+    // Someone new to this.
+    if saves.is_empty() && !Tale::ALL.into_iter().any(|t| store.told(t).is_some()) && item(cx, "Learn to Play") {
+        go.push(Go::Tell(Tale::LESSON, Difficulty::Gentle));
+    }
     if item(cx, "New Game") {
         go.push(Go::To(Screen::Setup));
     }
-    if !saves.is_empty() && item(cx, "Load Game") {
+    if item(cx, "Play Together") {
+        go.push(Go::To(Screen::Together));
+    }
+    if item(cx, "Stories") {
+        go.push(Go::To(Screen::Stories));
+    }
+    if (!saves.is_empty() || !store.matches().is_empty()) && item(cx, "Load Game") {
         store.rescan();
         go.push(Go::To(Screen::Load));
     }
-    if item(cx, "Settings") {
-        go.push(Go::To(Screen::Settings));
+    if item(cx, "The Archive") {
+        go.push(Go::To(Screen::Archive));
     }
     if item(cx, "How to Play") {
         go.push(Go::To(Screen::Help));
+    }
+    if item(cx, "Settings") {
+        go.push(Go::To(Screen::Settings));
     }
     if item(cx, "Quit") {
         go.push(Go::Quit);
     }
 }
 
-fn head(cx: &mut Cx, r: R, t: &str) {
+pub fn head(cx: &mut Cx, r: R, t: &str) {
     cx.banded(r);
     cx.text(Font::Title, 44.0, r.x + 36.0, r.y + 32.0, BONE, t);
 }
 
 /// The picture that stands for a people.
-fn emblem(c: Civ) -> M {
+pub fn emblem(c: Civ) -> M {
     match c {
         Civ::Egypt => M::Unit(UnitKind::NubianBowman),
         Civ::Hatti => M::Unit(UnitKind::HeavyChariot),
         Civ::Mycenae => M::Unit(UnitKind::PanoplyBearer),
         Civ::Crete => M::Unit(UnitKind::GreatShield),
-        Civ::Cyprus => M::Prop(Prop::Metal),
+        Civ::Cyprus => M::Unit(UnitKind::IngotShip),
         Civ::Canaan => M::Unit(UnitKind::Maryannu),
         Civ::Assyria => M::Unit(UnitKind::Sapper),
-        Civ::Babylon => M::Building(BuildingKind::Monument, true),
+        Civ::Babylon => M::Unit(UnitKind::Physician),
     }
 }
 
 fn new_game(cx: &mut Cx, s: &mut Setup, go: &mut Vec<Go>) {
     let [w, h] = cx.ui.size;
-    let r = R::new(w / 2.0 - 620.0, h / 2.0 - 405.0, 1240.0, 810.0);
+    let r = R::new(w / 2.0 - 620.0, h / 2.0 - 445.0, 1240.0, 890.0);
     head(cx, r, "New Game");
     let (x, mut y) = (r.x + 36.0, r.y + 104.0);
     cx.text(Font::Bold, 20.0, x, y, OCHRE, "Your people");
@@ -156,14 +178,34 @@ fn new_game(cx: &mut Cx, s: &mut Setup, go: &mut Vec<Go>) {
     if s.foes > 3 && s.size < 128 {
         s.size = 128;
     }
+    s.allies = s.allies.min(s.foes - 1);
+    row(cx, x, y, "Rivals on your side");
+    y += 30.0;
+    for (i, n) in ["None", "One", "Two"].into_iter().enumerate() {
+        let open = i < s.foes;
+        if cx.button(R::new(x + i as f32 * 128.0, y, 120.0, 46.0), n, s.allies == i) && open {
+            s.allies = i;
+        }
+    }
+    let side = match (s.allies, s.envoys) {
+        (0, true) => "Everyone stands alone at first. Gifts and envoys can win you one king as a brother, if there are two rivals or more.",
+        (0, false) => "Everyone stands alone to the end.",
+        (_, true) => "You share sight and gates from the start, and win together. The others may still find a brother by envoy.",
+        (_, false) => "You share sight and gates from the start, and win together.",
+    };
+    cx.para(17.0, x + 420.0, y + 2.0, r.w - 72.0 - 420.0, DIM, side);
+    y += 62.0;
     if cx.button(R::new(x, y, 248.0, 42.0), if s.reveal { "Map: Revealed" } else { "Map: Unexplored" }, s.reveal) {
         s.reveal = !s.reveal;
     }
     if cx.button(R::new(x + 260.0, y, 248.0, 42.0), if s.collapse { "Collapse: Comes" } else { "Collapse: Never" }, s.collapse) {
         s.collapse = !s.collapse;
     }
+    if cx.button(R::new(x + 520.0, y, 248.0, 42.0), if s.envoys { "Treaties: By Envoy" } else { "Treaties: None" }, s.envoys) {
+        s.envoys = !s.envoys;
+    }
     let what = if s.collapse { "Two minutes after the first Great King, drought, famine, earthquakes and raiders begin. The strongest people left when they end wins." } else { "The Bronze Age goes on until someone wins it." };
-    cx.para(17.0, x + 526.0, y + 1.0, r.w - 72.0 - 526.0, DIM, what);
+    cx.para(17.0, x, y + 54.0, 690.0, DIM, what);
     let by = r.y + r.h - 78.0;
     if cx.button(R::new(r.x + r.w - 296.0, by, 260.0, 54.0), "Begin", true) || cx.key(KeyCode::Enter) {
         go.push(Go::Begin);
@@ -177,9 +219,15 @@ fn load(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
     let [w, h] = cx.ui.size;
     let r = R::new(w / 2.0 - 460.0, h / 2.0 - 380.0, 920.0, 760.0);
     head(cx, r, "Load Game");
-    let list = store.list();
+    for (i, (label, past)) in [("Saved Games", false), ("Past Matches", true)].into_iter().enumerate() {
+        if cx.button(R::new(r.x + r.w - 396.0 + i as f32 * 184.0, r.y + 36.0, 176.0, 44.0), label, store.past == past) {
+            store.past = past;
+        }
+    }
+    let past = store.past;
+    let list = if past { store.matches() } else { store.list() };
     if list.is_empty() {
-        cx.text(Font::Body, 22.0, r.x + 36.0, r.y + 120.0, DIM, "No saved games yet. Press F5 during a game to make one.");
+        cx.text(Font::Body, 22.0, r.x + 36.0, r.y + 120.0, DIM, if past { "Every match played to its end is kept here, to be watched again." } else { "No saved games yet. Press F5 during a game to make one." });
     }
     for (i, s) in list.iter().take(9).enumerate() {
         let q = R::new(r.x + 36.0, r.y + 104.0 + i as f32 * 60.0, r.w - 72.0 - 112.0, 52.0);
@@ -190,7 +238,7 @@ fn load(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
         cx.right(Font::Body, 18.0, q.x + q.w - 18.0, q.y + 15.0, DIM, if s.foreign { "from another version" } else { &s.age });
         if hot && cx.click {
             cx.au.play(crate::audio::Sfx::Click);
-            go.push(Go::Load(s.path.clone()));
+            go.push(if past { Go::Watch(s.path.clone()) } else { Go::Load(s.path.clone()) });
         }
         if cx.button(R::new(q.x + q.w + 12.0, q.y, 100.0, 52.0), "Delete", false) {
             go.push(Go::Forget(s.path.clone()));
@@ -260,11 +308,12 @@ fn settings(cx: &mut Cx, s: &mut Settings, rt: bool, go: &mut Vec<Go>) {
     }
 }
 
-fn help(cx: &mut Cx, go: &mut Vec<Go>) {
+/// `fresh`: nothing is lost by starting the lesson from here.
+fn help(cx: &mut Cx, fresh: bool, go: &mut Vec<Go>) {
     let [w, h] = cx.ui.size;
-    let r = R::new(w / 2.0 - 640.0, h / 2.0 - 450.0, 1280.0, 900.0);
+    let r = R::new(w / 2.0 - 700.0, h / 2.0 - 480.0, 1400.0, 960.0);
     head(cx, r, "How to Play");
-    let (a, b) = (r.x + 36.0, r.x + 660.0);
+    let (a, b) = (r.x + 36.0, r.x + 790.0);
     let mut y = r.y + 108.0;
     let steps = [
         (M::Unit(UnitKind::Settler), "Put settlers to work", "Select settlers and right-click berries, trees, clay pits or copper veins. They carry goods to the nearest building that takes them."),
@@ -272,14 +321,15 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
         (M::Building(BuildingKind::Field, false), "Plant fields", "Berries and gazelles run out. One settler works each Field, and it is resown for timber."),
         (M::Prop(Prop::Era(1)), "Enter a new era", "Raise two different buildings of your current era, then advance at the Palace. New eras open soldiers, crafts and buildings."),
         (M::Unit(UnitKind::Merchantman), "Take to the sea", "Build a Harbour on a shore. Right-click a Merchantman to board it, then right-click dry land to go ashore."),
-        (M::Prop(Prop::Swords), "Fight with the right arms", "Spears stop chariots. Chariots run down archers. Archers wear down infantry. Swords cut through spears. Rams and siege towers break walls."),
+        (M::Unit(UnitKind::Caravan), "Trade abroad", "Caravans from the Merchants' Quarter and empty merchant ships follow roads out of the land and bring goods home. Robbers keep what they take."),
+        (M::Prop(Prop::Swords), "Fight with the right arms", "Spears stop chariots. Chariots run down archers. Archers wear down infantry. Swords cut through spears. Rams and siege towers break walls. Right-click your Palace or a Watchtower to take cover inside."),
         (M::Unit(UnitKind::SeaRaider), "Outlast the collapse", "The first Great King brings on the end of the age. Fill your stores, build Granaries, fish, and mend walls after earthquakes. The hungry revolt."),
         (M::Building(BuildingKind::Monument, true), "Win", "Destroy every rival, hold a Great Temple for eight minutes, or be the strongest people when the collapse ends."),
     ];
     for (i, t, d) in steps {
         cx.icon(i, R::new(a, y, 76.0, 76.0), WHITE);
         cx.text(Font::Bold, 21.0, a + 100.0, y, OCHRE, t);
-        let end = cx.para(18.0, a + 100.0, y + 28.0, 490.0, BONE, d);
+        let end = cx.para(18.0, a + 100.0, y + 28.0, 620.0, BONE, d);
         y = (y + 90.0).max(end + 12.0);
     }
     let mut y = r.y + 108.0;
@@ -289,26 +339,37 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
         ("Shift + order", "Queue orders; train five at once"),
         ("Q W E R T ...", "Command buttons, by position on the grid"),
         ("A, then click", "Attack-move with soldiers"),
+        ("Z, then click", "Patrol between here and there"),
+        ("X", "Hold ground: strike, but do not chase"),
+        ("B", "Alarm: settlers take cover; again for all clear"),
         ("Arrows, screen edge", "Move the view"),
-        ("Wheel", "Zoom"),
-        ("Middle drag", "Pull the view"),
+        ("Wheel, middle drag", "Zoom; pull the view"),
         ("[ and ]", "Turn the view; Home resets it"),
+        ("Ctrl + drag", "Select everyone, settlers and the king too"),
         ("Ctrl + 1 to 9", "Make a group; the number recalls it"),
         ("D, with a scout", "Outrunners and Galleys explore by themselves"),
-        (".", "Next idle settler or fishing boat"),
+        (".  and  ,", "Next idle settler; next band of idle soldiers"),
         ("H", "Your Palace"),
         ("Space", "Jump to the latest alarm"),
         ("Delete", "Destroy what is selected"),
+        ("Click a rival's score", "Send gifts, offer a treaty, close the roads"),
+        ("Enter, Alt + click", "Write to the other players; show allies a place"),
         ("P, + and -", "Pause; change game speed"),
+        ("F2", "Look up what is selected in the Archive"),
         ("F5, F9", "Quick save, quick load"),
+        ("F8, F12", "Hide the interface; take a picture"),
         ("F3, F11", "Frame timings, fullscreen"),
         ("Esc", "Cancel, or open the menu"),
     ] {
         cx.text(Font::Bold, 19.0, b, y, OCHRE, k);
         cx.text(Font::Body, 19.0, b + 200.0, y, BONE, d);
-        y += 32.5;
+        y += 28.0;
     }
-    if cx.button(R::new(r.x + r.w - 200.0, r.y + r.h - 74.0, 164.0, 50.0), "Back", false) {
+    let by = r.y + r.h - 74.0;
+    if fresh && cx.button(R::new(r.x + r.w - 480.0, by, 268.0, 50.0), "Play the First Lesson", true) {
+        go.push(Go::Tell(Tale::LESSON, Difficulty::Gentle));
+    }
+    if cx.button(R::new(r.x + r.w - 200.0, by, 164.0, 50.0), "Back", false) {
         go.push(Go::Back);
     }
 }

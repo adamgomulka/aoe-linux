@@ -5,7 +5,7 @@ use crate::audio::{Audio, Sfx};
 use crate::render::gpu::Gpu;
 use crate::render::models::Id as M;
 use crate::render::world::*;
-use cc_sim::units::{Pose, Unit};
+use cc_sim::units::{Order, Pose, Unit};
 use cc_sim::*;
 use glam::{Vec3, vec3};
 use rayon::prelude::*;
@@ -41,6 +41,10 @@ struct Ruin {
     t: f32,
 }
 
+/// Room for ground cover, trees and stones; the rest of the list is for buildings.
+const MAX_FIXED: usize = 54_000;
+const EMPTY: Inst = Inst { pos: [0.0; 3], yaw: 0.0, mesh: 0, flags: 7, phase: 0.0, scale: 0.0, progress: 1.0, tint: 0, pitch: 0.0, fade: 0.0 };
+
 pub struct Scene {
     vis: Vec<Option<Vis>>,
     corpses: Vec<Corpse>,
@@ -54,6 +58,10 @@ pub struct Scene {
     town: u64,
     wild: u64,
     worn: Vec<u8>,
+    /// Ground cover with its tile, and whether it shows.
+    cover: Vec<(u32, Inst, bool)>,
+    /// How each tree, bush and stone of the map stands: 0 gone, 1 there, 2 a stump.
+    stand: Vec<u8>,
     rng: Rng,
     clock: f32,
     mini_at: f32,
@@ -90,7 +98,7 @@ impl Scene {
     pub fn new(n: i32) -> Scene {
         Scene {
             vis: Vec::new(), corpses: Vec::new(), felled: Vec::new(), ruins: Vec::new(), sunk: Vec::new(), moving: Vec::new(), decals: Vec::new(), parts: Vec::new(),
-            fog: vec![0; (n * n * 2) as usize], town: 0, wild: 0, worn: Vec::new(), rng: Rng(4), clock: 0.0, mini_at: 0.0, heat: 0.0,
+            fog: vec![0; (n * n * 2) as usize], town: 0, wild: 0, worn: Vec::new(), cover: Vec::new(), stand: Vec::new(), rng: Rng(4), clock: 0.0, mini_at: 0.0, heat: 0.0,
         }
     }
 
@@ -118,20 +126,25 @@ impl Scene {
         let wild = mix(w.map.nodes.len() as u64, w.map.nodes.iter().filter(|n| n.amount > 0).count() as u64);
         let built = town != self.town || force;
         if !built && wild == self.wild {
+            let homes = w.bldgs.iter().filter(|b| b.done && w.seen_building(me, b));
+            r.mark_fixed(self.cover.len() + self.stand.len(), homes.map(|b| b.owner as u32 | soot(b) << 16));
             return;
         }
         (self.town, self.wild) = (town, wild);
         let m = &w.map;
-        let mut v: Vec<Inst> = Vec::with_capacity(24_000);
         if built {
             self.worn.clear();
             self.worn.resize((m.n * m.n) as usize, 0);
         }
-        let homes = w.bldgs.iter().filter(|b| b.done && w.seen_building(me, b)).map(|b| (b.kind, b.owner, b.x, b.y));
-        let gone = w.ghosts.iter().filter(|q| q.who >> me & 1 != 0).map(|q| (q.kind, q.owner, q.x, q.y));
-        for (kind, owner, x, y) in homes.chain(gone) {
+        // What comes and goes is laid out anew each time, after all that keeps its place.
+        let mut tail: Vec<Inst> = Vec::new();
+        let homes = w.bldgs.iter().filter(|b| b.done && w.seen_building(me, b)).map(|b| (b.kind, b.owner, b.x, b.y, soot(b)));
+        let gone = w.ghosts.iter().filter(|q| q.who >> me & 1 != 0).map(|q| (q.kind, q.owner, q.x, q.y, 0));
+        for (kind, owner, x, y, soot) in homes.chain(gone) {
             let s = kind.def().size;
-            v.push(building_inst(r, w, kind, owner, x as f32 + s as f32 / 2.0, y as f32 + s as f32 / 2.0, 1.0));
+            let mut i = building_inst(r, w, kind, owner, x as f32 + s as f32 / 2.0, y as f32 + s as f32 / 2.0, 1.0);
+            i.flags |= soot << 16;
+            tail.push(i);
             if built && !matches!(kind, BuildingKind::Field | BuildingKind::Palisade) {
                 for (grow, amount) in [(0, 255u8), (1, 170)] {
                     for (tx, ty) in cc_sim::math::Rect::sized(x, y, s).grow(grow).tiles().filter(|t| m.inside(t.0, t.1)) {
@@ -141,31 +154,81 @@ impl Scene {
                 }
             }
         }
-        let r_ = &*r;
-        v.par_extend(m.nodes.par_iter().filter_map(|nd| {
-            let (fx, fz) = (nd.x as f32 + 0.5, nd.y as f32 + 0.5);
-            let h = hash(nd.x, nd.y, 3);
-            let jit = |k: u32| (unit_f(h.rotate_left(k)) - 0.5) * 0.42;
-            if nd.kind == NodeKind::Tree {
-                let (var, yaw, scale, tint) = Self::tree_look(nd.x, nd.y);
-                let (x, z) = (fx + jit(9), fz + jit(21));
-                let pos = [x, ground(m, x, z), z];
-                if nd.amount > 0 {
-                    return Some(Inst { pos, yaw, mesh: r_.mesh(M::Node(NodeKind::Tree, var)), scale, tint, ..Default::default() });
-                }
-                let clear = m.bld_at[m.at(nd.x, nd.y)] == map::NONE;
-                return clear.then(|| Inst { pos, yaw, mesh: r_.mesh(M::Stump), scale: scale * 0.9, ..Default::default() });
-            }
-            let var = if nd.kind == NodeKind::Carcass { 0 } else { (h % 2) as u8 };
-            let y = if nd.kind == NodeKind::Fish { WATER } else { ground(m, fx, fz) };
-            (nd.amount > 0).then(|| Inst { pos: [fx, y, fz], yaw: unit_f(h) * TAU, mesh: r_.mesh(M::Node(nd.kind, var)), scale: 1.02, ..Default::default() })
-        }));
-        // Loose ground cover, thinner on big maps to stay within the instance budget.
-        let thin = (128.0 * 128.0) / (m.n * m.n) as f32;
+        if built {
+            r.set_splat(g, m, &self.worn);
+        }
         let worn = &self.worn;
-        v.par_extend((0..m.n * m.n).into_par_iter().flat_map_iter(|i| {
+        let shows = |tile: u32| m.bld_at[tile as usize] == map::NONE && worn[tile as usize] <= 200;
+        let how = |nd: &map::Node| match nd.kind {
+            _ if nd.amount > 0 => 1,
+            NodeKind::Tree if m.bld_at[m.at(nd.x, nd.y)] == map::NONE => 2,
+            _ => 0,
+        };
+        if force {
+            self.cover = Self::strew(r, m);
+            self.cover.truncate(MAX_FIXED.saturating_sub(m.nodes.len()));
+            self.cover.iter_mut().for_each(|c| c.2 = shows(c.0));
+            self.stand = m.nodes.iter().map(how).collect();
+            let r_ = &*r;
+            let mut v: Vec<Inst> = self.cover.iter().map(|c| if c.2 { c.1 } else { EMPTY }).collect();
+            v.par_extend(m.nodes.par_iter().zip(&self.stand).map(|(nd, s)| Self::node_inst(r_, m, nd, *s)));
+            v.extend(tail);
+            r.set_fixed(self.cover.len(), v);
+            return;
+        }
+        let mut changes: Vec<(u32, Inst)> = Vec::new();
+        for (k, c) in self.cover.iter_mut().enumerate() {
+            if c.2 != shows(c.0) {
+                c.2 = !c.2;
+                changes.push((k as u32, if c.2 { c.1 } else { EMPTY }));
+            }
+        }
+        let first = self.cover.len();
+        for (k, (nd, was)) in m.nodes.iter().zip(&mut self.stand).enumerate() {
+            let now = how(nd);
+            if now != *was {
+                *was = now;
+                changes.push(((first + k) as u32, Self::node_inst(r, m, nd, now)));
+            }
+        }
+        // Game brought down since the match began.
+        tail.extend(m.nodes[self.stand.len()..].iter().map(|nd| Self::node_inst(r, m, nd, how(nd))));
+        r.mend_fixed(&changes, first + self.stand.len(), &tail, built);
+    }
+
+    /// Look over everything that rarely moves at the next picture.
+    #[cfg(test)]
+    pub fn look_again(&mut self) {
+        self.town = 0;
+    }
+
+    fn node_inst(r: &World3d, m: &Map, nd: &map::Node, how: u8) -> Inst {
+        if how == 0 {
+            return EMPTY;
+        }
+        let (fx, fz) = (nd.x as f32 + 0.5, nd.y as f32 + 0.5);
+        let h = hash(nd.x, nd.y, 3);
+        if nd.kind == NodeKind::Tree {
+            let jit = |k: u32| (unit_f(h.rotate_left(k)) - 0.5) * 0.42;
+            let (var, yaw, scale, tint) = Self::tree_look(nd.x, nd.y);
+            let (x, z) = (fx + jit(9), fz + jit(21));
+            let pos = [x, ground(m, x, z), z];
+            return if how == 1 {
+                Inst { pos, yaw, mesh: r.mesh(M::Node(NodeKind::Tree, var)), scale, tint, ..Default::default() }
+            } else {
+                Inst { pos, yaw, mesh: r.mesh(M::Stump), scale: scale * 0.9, ..Default::default() }
+            };
+        }
+        let var = if nd.kind == NodeKind::Carcass { 0 } else { (h % 2) as u8 };
+        let y = if nd.kind == NodeKind::Fish { WATER } else { ground(m, fx, fz) };
+        Inst { pos: [fx, y, fz], yaw: unit_f(h) * TAU, mesh: r.mesh(M::Node(nd.kind, var)), scale: 1.02, ..Default::default() }
+    }
+
+    /// Loose ground cover, thinner on big maps to stay within the instance budget.
+    fn strew(r: &World3d, m: &Map) -> Vec<(u32, Inst, bool)> {
+        let thin = (128.0 * 128.0) / (m.n * m.n) as f32;
+        (0..m.n * m.n).into_par_iter().flat_map_iter(|i| {
             let (x, y, i) = (i % m.n, i / m.n, i as usize);
-            let open = m.bld_at[i] == map::NONE && worn[i] <= 200;
             let base = match m.terrain[i] {
                 Terrain::Grass => 1.15,
                 Terrain::Meadow => 1.7,
@@ -174,7 +237,7 @@ impl Scene {
                 Terrain::Shallow => 0.5,
                 Terrain::Water => 0.0,
             } * thin.min(1.0);
-            (0..if open { 2u32 } else { 0 }).filter_map(move |k| {
+            (0..2u32).filter_map(move |k| {
                 let h = hash(x, y, 10 + k);
                 if unit_f(h) > base * 0.5 {
                     return None;
@@ -192,13 +255,9 @@ impl Scene {
                 if kind == 4 && gy < WATER - 0.22 {
                     return None;
                 }
-                Some(Inst { pos: [fx, gy, fz], yaw: unit_f(h.rotate_left(41)) * TAU, mesh: r_.mesh(M::Decor(kind)), scale: 0.8 + 0.6 * unit_f(h.rotate_left(50)), ..Default::default() })
+                Some((i as u32, Inst { pos: [fx, gy, fz], yaw: unit_f(h.rotate_left(41)) * TAU, mesh: r.mesh(M::Decor(kind)), scale: 0.8 + 0.6 * unit_f(h.rotate_left(50)), ..Default::default() }, true))
             })
-        }));
-        if built {
-            r.set_splat(g, m, &self.worn);
-        }
-        r.set_fixed(v, built);
+        }).collect()
     }
 
     pub fn puff(&mut self, at: Vec3, n: usize, color: [f32; 4], size: f32, speed: f32, life: f32, up: f32, fall: f32, now: f32) {
@@ -210,6 +269,37 @@ impl Scene {
                 pos: (at + vec3(a.cos(), 0.0, a.sin()) * size * 0.8).to_array(), born: now - 0.001, vel: [a.cos() * s, up * (0.5 + self.rng.unit()), a.sin() * s],
                 life: life * j, color, size: size * j, grow: size * 0.7, drag: 2.2, fall,
             });
+        }
+    }
+
+    /// A building on fire: smoke first, then flames on a few spots of the roof, more and
+    /// taller the worse it gets, and their light on the ground.
+    fn burn(&mut self, at: Vec3, s: f32, tall: f32, bad: f32, id: u32, dt: f32, now: f32) {
+        let area = s.min(4.0) * s.min(4.0);
+        let spots = (s * 2.0) as u32 + 1;
+        let mut some = |rate: f32| (rate * dt + self.rng.unit()) as usize;
+        let (smoke, fire, sparks) = (some((1.0 + 6.0 * bad) * s), some(((bad - 0.25) * 1.4).clamp(0.0, 1.0) * (6.0 + 5.0 * area)), some((bad - 0.4).max(0.0) * area * 0.8));
+        for k in 0..smoke + fire + sparks {
+            // Fire keeps to its places, and takes new ones as it grows.
+            let lit = 1 + (bad * spots as f32) as u32;
+            let h = hash(id as i32, (self.rng.unit() * lit as f32) as i32, 77);
+            let (dx, dz) = ((unit_f(h) - 0.5) * 0.66, (unit_f(h.rotate_left(23)) - 0.5) * 0.66);
+            let roof = tall * (0.62 - 0.5 * dx.abs().max(dz.abs()));
+            let mut p = at + vec3(dx * s + (self.rng.unit() - 0.5) * 0.36, roof, dz * s + (self.rng.unit() - 0.5) * 0.36);
+            if k < smoke {
+                p.y += 0.35;
+                let g = 0.05 + 0.05 * self.rng.unit();
+                self.puff(p, 1, [g, g * 0.92, g * 0.88, 0.30 + 0.30 * bad], 0.17 + 0.14 * bad, 0.22, 2.6 + 2.2 * bad, 1.5, -0.34 - 0.22 * bad, now);
+            } else if k < smoke + fire {
+                self.puff(p, 1, [1.0, 1.0, 1.0, -0.85], 0.17 + 0.17 * bad, 0.05, 0.75, 0.32, 0.0, now);
+            } else {
+                self.puff(p, 1, [6.0, 2.2, 0.4, 0.9], 0.018, 0.7, 1.5, 1.9, -0.3, now);
+            }
+        }
+        if bad > 0.3 {
+            let flicker = 0.8 + 0.12 * (now * 13.0 + id as f32).sin() + 0.08 * (now * 23.0 + id as f32 * 2.0).sin();
+            let r = s * (0.8 + 0.5 * bad);
+            self.decals.push(Decal { pos: [at.x, at.z], size: [r, r], color: [1.5, 0.48, 0.07, (bad - 0.3) * 0.42 * flicker], kind: 3, a: 0.0, b: 0.0, c: 0.0 });
         }
     }
 
@@ -256,6 +346,8 @@ impl Scene {
                     snd(s, *at, 0.4);
                     self.puff(at3(*at, 0.4), 3, c, 0.035, 0.9, 0.45, 1.1, 4.5, now);
                 }
+                Event::Sold { at, owner, .. } if *owner == me => snd(Sfx::Trade, *at, 0.7),
+                Event::Robbed { at, by, .. } if sees(*at) || *by == me => snd(Sfx::Trade, *at, 0.9),
                 Event::Boarded { at, .. } | Event::Landed { at, .. } if sees(*at) => snd(Sfx::Heave, *at, 0.35),
                 Event::Died { kind, owner, at, face } if kind.sea() && (sees(*at) || *owner == me) => {
                     snd(Sfx::Splash, *at, 1.0);
@@ -354,7 +446,8 @@ impl Scene {
         };
         let sea = u.kind.sea();
         // Hulls ride a slow swell, each in its own time.
-        let swell = if sea { (self.clock * 1.3 + (u.id.0 % 31) as f32).sin() * 0.018 } else { 0.0 };
+        let own = (u.id.0 % 31) as f32;
+        let swell = if sea { (self.clock * 1.3 + own).sin() * 0.018 + (self.clock * 2.3 + own).sin() * 0.05 * w.storm() } else { 0.0 };
         let y = level(&w.map, u.kind, x, z) + swell;
         let owner = tint_of(w, u.owner);
         let big = match def.class { Class::Siege => 1.05, Class::Ship => 1.0, _ => 0.9 };
@@ -370,6 +463,15 @@ impl Scene {
         }
         if u.carry > 0 && u.kind == UnitKind::Settler {
             self.moving.push(Inst { mesh: r.mesh(M::Load(u.carry_res as u8)), flags: owner, phase: 0.0, ..inst });
+        }
+        if u.carry > 0 && u.kind == UnitKind::Caravan {
+            self.moving.push(Inst { mesh: r.mesh(M::Freight(u.carry_res as u8)), flags: owner, phase: 0.0, ..inst });
+        }
+        // A shimmer over a patient while someone is seeing to him.
+        if let Order::Tend { who, .. } = u.order && u.pose == Pose::Pick && self.rng.unit() < dt * 6.0 && let Some(t) = w.units.get(who) {
+            let (x, z) = t.pos.to_f32();
+            let now = self.clock;
+            self.puff(vec3(x, ground(&w.map, x, z) + 0.35, z), 1, [0.75, 1.5, 0.55, 0.75], 0.030, 0.16, 1.0, 0.55, 0.0, now);
         }
         // Hooves raise dust.
         if mounted && u.pose == Pose::Walk && self.rng.unit() < dt * 5.0 && y > WATER {
@@ -393,6 +495,17 @@ impl Scene {
                 v.seen = false;
             }
         }
+        for q in &w.roads {
+            for (sea, at) in [(false, q.end(false)), (true, q.end(true))].into_iter().filter_map(|(s, e)| Some((s, e?))) {
+                let (x, z) = at.to_f32();
+                let swell = if sea { (now * 1.1 + x).sin() * 0.015 } else { 0.0 };
+                let y = if sea { WATER + swell } else { ground(&w.map, x, z) };
+                // Seen from the land, the stone's face and the ship's side.
+                let mid = w.map.n as f32 / 2.0;
+                let yaw = (mid - x).atan2(mid - z) + if sea { 1.2 } else { 0.0 };
+                self.moving.push(Inst { pos: [x, y, z], yaw, mesh: r.mesh(M::Way(q.gives as u8, sea)), flags: tint_of(w, GAIA), pitch: swell * 1.6, scale: 1.0, ..Default::default() });
+            }
+        }
         for b in w.bldgs.iter().filter(|b| !b.done && w.seen_building(me, b)) {
             let s = b.kind.def().size;
             let c = b.rect().center().to_f32();
@@ -408,12 +521,9 @@ impl Scene {
             let hurt = b.hp as f32 / b.max_hp as f32;
             let s = b.kind.def().size as f32;
             let roll = self.rng.unit();
-            if hurt < 0.6 && b.kind != BuildingKind::Field && roll < dt * (9.0 - hurt * 10.0) * s.min(3.0) {
-                let p = vec3(x + (self.rng.unit() - 0.5) * s * 0.7, y + 0.5 + self.rng.unit() * 0.6, z + (self.rng.unit() - 0.5) * s * 0.7);
-                self.puff(p, 1, [0.10, 0.09, 0.09, 0.5], 0.20, 0.12, 2.6, 1.0, -0.15, now);
-                if hurt < 0.35 {
-                    self.puff(p, 2, [5.0, 1.7, 0.35, 0.8], 0.11, 0.10, 0.55, 1.0, -0.4, now);
-                }
+            if hurt < 0.6 && b.kind != BuildingKind::Field {
+                let m = if shield_wall(w, b.kind, b.owner) { M::Shields } else { M::Building(b.kind, w.players[b.owner as usize].era >= Era::Late) };
+                self.burn(vec3(x, y, z), s, r.height_of(m), 1.0 - hurt / 0.6, b.id.0, dt, now);
             } else if roll < dt * 1.6 {
                 match b.kind {
                     BuildingKind::Palace => self.puff(vec3(x - 0.8, y + 2.05, z - 0.8), 1, [0.60, 0.57, 0.54, 0.20], 0.16, 0.05, 3.6, 0.55, -0.06, now),
@@ -556,10 +666,37 @@ pub fn team_rgb(p: u8) -> [u8; 3] {
     [[222, 92, 58], [70, 140, 214], [72, 184, 152], [236, 188, 62], [172, 100, 190], [220, 222, 216]][p as usize % 6]
 }
 
+/// How black a building is, 0 to 7.
+fn soot(b: &Building) -> u32 {
+    let hurt = b.hp as f32 / b.max_hp as f32;
+    if b.kind == BuildingKind::Field { 0 } else { ((0.62 - hurt).max(0.0) * 12.0).min(7.0) as u32 }
+}
 pub fn building_inst(r: &World3d, w: &World, kind: BuildingKind, owner: u8, x: f32, z: f32, progress: f32) -> Inst {
     let late = w.players[owner as usize].era >= Era::Late;
+    if shield_wall(w, kind, owner) {
+        return Inst { pos: [x, floor(&w.map, kind, x, z), z], yaw: outward(w, owner, x, z), mesh: r.mesh(M::Shields), flags: owner as u32, progress, ..Default::default() };
+    }
     let yaw = if kind == BuildingKind::Harbour { seaward(&w.map, x, z) } else { 0.0 };
     Inst { pos: [x, floor(&w.map, kind, x, z), z], yaw, mesh: r.mesh(M::Building(kind, late)), flags: owner as u32, progress, ..Default::default() }
+}
+/// At Qadesh the king's camp was fenced with shields, not stakes.
+pub fn shield_wall(w: &World, kind: BuildingKind, owner: u8) -> bool {
+    kind == BuildingKind::Palisade && owner == 0 && w.story.as_ref().is_some_and(|s| s.tale == cc_sim::story::Tale::Qadesh)
+}
+/// The turn that makes a length of a camp's wall face away from the tent.
+fn outward(w: &World, owner: u8, x: f32, z: f32) -> f32 {
+    let Some(c) = w.bldgs.iter().find(|b| b.owner == owner && b.kind == BuildingKind::Tent).map(|b| b.rect().center()) else { return 0.0 };
+    let (dx, dz) = (x - c.x as f32 / ONE as f32, z - c.y as f32 / ONE as f32);
+    let wall = |dx: i32, dz: i32| {
+        let (a, b) = (x.floor() as i32 + dx, z.floor() as i32 + dz);
+        w.map.inside(a, b) && w.bldgs.iter().any(|q| q.kind == BuildingKind::Palisade && (q.x, q.y) == (a, b))
+    };
+    let (along_x, along_z) = (wall(1, 0) || wall(-1, 0), wall(0, 1) || wall(0, -1));
+    match (along_x, along_z) {
+        (true, false) => if dz > 0.0 { 0.0 } else { std::f32::consts::PI },
+        (false, true) => std::f32::consts::FRAC_PI_2 * dx.signum(),
+        _ => dx.signum().atan2(dz.signum()),
+    }
 }
 /// The quarter turn that points a Harbour's quay at the most open water.
 fn seaward(m: &Map, x: f32, z: f32) -> f32 {
