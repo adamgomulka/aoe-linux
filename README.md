@@ -193,6 +193,8 @@ happens, the troubles start. They strike everyone and last thirteen minutes:
 | 4 to 11 | Three **earthquakes** | Stone Footings, repairs |
 | 6 to 12 | **Revolts**, as strong as the unrest | Feeding your people |
 
+Until then a shower passes over the land now and then. After the first trouble it never rains again.
+
 Until the roads are cut, a Merchants' Quarter brings tin and makes bronze arms 15% cheaper.
 How hard the troubles strike follows how each people really fared. *Collapse: Never* in the New Game
 menu turns it all off.
@@ -256,7 +258,8 @@ clay-and-crown sound FILE.wav           write every effect and a minute of music
 Settings are kept in `~/.config/clay-and-crown/settings`, and saves in
 `~/.local/share/clay-and-crown/saves`. The game also saves by itself every three minutes.
 Past matches are in `matches` beside them.
-A save opens only in the version that wrote it. Later versions list it but leave it alone.
+Every file carries a fingerprint of itself, so a damaged one is reported and not opened. A save from
+a version that kept its saves in another way is listed but left alone.
 
 ## Hardware
 
@@ -275,9 +278,9 @@ players, 516 units and 320 buildings:
 
 | View | Median frame | 99th percentile |
 |---|---|---|
-| Close | 10.5 ms (95 frames/s) | 16.0 ms |
-| Normal | 10.8 ms (92 frames/s) | 15.4 ms |
-| Farthest | 11.0 ms (91 frames/s) | 14.1 ms |
+| Close | 10.6 ms (94 frames/s) | 15.3 ms |
+| Normal | 11.0 ms (91 frames/s) | 15.6 ms |
+| Farthest | 11.1 ms (90 frames/s) | 14.2 ms |
 
 One step of the rules takes 0.4 ms on average, against a budget of 50 ms. The slowest frames
 are those that also run a step late in a big match. The benchmark waits for the card
@@ -307,13 +310,17 @@ cargo clippy --release --workspace --all-targets
 
 The play-through tests drive the real game with mouse and keyboard events, and need a
 Vulkan device. `CC_SHOTS=folder` keeps the pictures they take. `CC_SOFT=1` runs them
-without a graphics card, which takes many minutes instead of about fifteen seconds.
+without a graphics card, which takes many minutes instead of about forty seconds.
 
 `cargo run --release -p cc-sim --example arena` plays matches between computer players and
 prints who won, how, and what the collapse did to each. Use it to check the balance.
 
 The rules advance only through player commands and always give the same result for the same
-commands, so lockstep multiplayer could be added without changing them.
+commands. Shared matches and *Watch Again* rest on that: only orders are sent or kept, and a
+fingerprint of the world shows whether everyone still has the same one.
+
+`CC_WILD=200` before the tests named `wild` and `monkey` plays that many matches with orders and
+key presses at random, and opens that many worlds with damaged saves, to look for crashes.
 
 The typefaces are Marcellus and Alegreya Sans, both under the SIL Open Font License
 (see `assets/fonts`).
