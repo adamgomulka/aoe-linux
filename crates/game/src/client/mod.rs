@@ -101,6 +101,12 @@ pub struct Client {
     shown_map: u64,
     maps: u64,
     pub notice: Option<(String, f32)>,
+    /// The interface is put away, to see only the land.
+    pub bare: bool,
+    /// A picture is wanted of this frame.
+    snap: bool,
+    /// How the last picture came out.
+    painted: Option<std::sync::mpsc::Receiver<Result<(), String>>>,
 }
 
 pub struct Setup {
@@ -144,7 +150,7 @@ impl Client {
         Client {
             g, r, ui, au, hush: Audio::new(true), io: Io { focus: true, ..Default::default() }, set, store, screen: Screen::Title, back: Screen::Title, game: None, demo: None, demo_rx: None,
             setup: Setup { tale: Tale::LESSON, civ: Civ::Egypt, map: MapKind::Riverlands, size: 128, foes: 1, level: Difficulty::Steady, reveal: false, collapse: true, allies: 0, envoys: true, seed },
-            party: friends::Party::default(), archive: archive::Archive::default(), wants: Vec::new(), time: 0.0, timings: false, spots: Vec::new(), frame_ms: [0.0; 120], frame_i: 0, cpu_ms: 0.0, shown_map: 0, maps: 0, notice: None,
+            party: friends::Party::default(), archive: archive::Archive::default(), wants: Vec::new(), time: 0.0, timings: false, spots: Vec::new(), frame_ms: [0.0; 120], frame_i: 0, cpu_ms: 0.0, shown_map: 0, maps: 0, notice: None, bare: false, snap: false, painted: None,
         }
     }
 
@@ -294,8 +300,13 @@ impl Client {
         if self.timings {
             hud::timings(&mut cx, &self.r, &self.g, &self.frame_ms, self.cpu_ms, self.game.as_ref().or(self.demo.as_ref()));
         }
+        self.snap = keys.contains(&KeyCode::F12);
+        self.bare &= self.screen == Screen::Play && !keys.contains(&KeyCode::Escape);
+        if self.bare {
+            cx.ui.wipe();
+        }
         if let Some((t, at)) = &self.notice
-            && self.time - at < 3.0
+            && self.time - at < 3.0 && !self.snap
         {
             let (t, cw) = (t.clone(), cx.ui.size[0] / 2.0);
             let tw = cx.ui.width(Font::Body, 20.0, &t) + 48.0;
@@ -305,6 +316,10 @@ impl Client {
         for k in keys {
             match k {
                 KeyCode::F3 => self.timings = !self.timings,
+                KeyCode::F8 if self.screen == Screen::Play => {
+                    self.bare = !self.bare;
+                    self.notice = self.bare.then(|| ("F8 brings everything back, F12 takes a picture".into(), self.time));
+                }
                 KeyCode::F11 => {
                     self.set.fullscreen = !self.set.fullscreen;
                     go.push(Go::Apply);
@@ -319,7 +334,31 @@ impl Client {
             g.advance(dt, &self.r, &mut self.au, self.time);
         }
         self.render(out, w, h, dt);
+        if self.snap {
+            self.picture(w, h);
+        }
+        match self.painted.as_ref().map(|p| p.try_recv()) {
+            Some(Ok(Ok(()))) => self.say("Picture saved in Pictures, under Clay & Crown"),
+            Some(Ok(Err(e))) => self.say(format!("Could not save the picture: {e}")),
+            _ => {}
+        }
         self.cpu_ms += (began.elapsed().as_secs_f32() * 1000.0 - self.cpu_ms) * 0.05;
+    }
+
+    /// Draw this moment once more, to keep.
+    fn picture(&mut self, w: u32, h: u32) {
+        let t = self.g.texture("picture", w, h, self.g.out, TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, 1, 1);
+        self.render(&view(&t), w, h, 0.0);
+        let mut px = self.g.read(&t, 4);
+        if self.g.out == TextureFormat::Bgra8Unorm {
+            px.chunks_exact_mut(4).for_each(|p| p.swap(0, 2));
+        }
+        let to = self.store.picture(self.game.as_ref().map(|g| &g.w), self.game.as_ref().map_or(0, |g| g.me));
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.painted = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(store::paint(&to, w, h, &px));
+        });
     }
 
     /// A match with others has begun.

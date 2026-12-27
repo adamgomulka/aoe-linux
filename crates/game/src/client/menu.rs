@@ -357,12 +357,13 @@ fn help(cx: &mut Cx, fresh: bool, go: &mut Vec<Go>) {
         ("P, + and -", "Pause; change game speed"),
         ("F2", "Look up what is selected in the Archive"),
         ("F5, F9", "Quick save, quick load"),
+        ("F8, F12", "Hide the interface; take a picture"),
         ("F3, F11", "Frame timings, fullscreen"),
         ("Esc", "Cancel, or open the menu"),
     ] {
         cx.text(Font::Bold, 19.0, b, y, OCHRE, k);
         cx.text(Font::Body, 19.0, b + 200.0, y, BONE, d);
-        y += 30.0;
+        y += 29.0;
     }
     let by = r.y + r.h - 74.0;
     if fresh && cx.button(R::new(r.x + r.w - 480.0, by, 268.0, 50.0), "Play the First Lesson", true) {

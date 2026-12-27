@@ -1433,6 +1433,49 @@ fn every_land_and_shadow_mode_draws() {
 }
 
 #[test]
+fn pictures_are_kept_with_or_without_the_interface() {
+    let mut b = Bot::play("pictures", duel(5));
+    b.key(KeyCode::F12);
+    b.run(1);
+    b.key(KeyCode::F8);
+    b.run(1);
+    assert!(b.c.bare);
+    b.shot("bare-with-a-word");
+    b.key(KeyCode::F12);
+    b.run(1);
+    let album = b.dir.join("pictures");
+    let t = std::time::Instant::now();
+    let names = loop {
+        let mut n: Vec<_> = std::fs::read_dir(&album).into_iter().flatten().flatten().map(|f| f.path()).filter(|p| p.extension().is_some_and(|e| e == "png")).collect();
+        if n.len() == 2 {
+            n.sort();
+            break n;
+        }
+        assert!(t.elapsed().as_secs() < 20, "{n:?}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    let px: Vec<Vec<u8>> = names.iter().map(|p| {
+        let mut r = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(p).unwrap())).read_info().unwrap();
+        let mut px = vec![0; r.output_buffer_size().unwrap()];
+        let i = r.next_frame(&mut px).unwrap();
+        assert_eq!((i.width, i.height, i.color_type), (1920, 1080, png::ColorType::Rgb));
+        px
+    }).collect();
+    // The panels are gone, and the land is where it was.
+    let at = |k: usize, x: usize, y: usize| &px[k][(y * 1920 + x) * 3..][..3];
+    let far = |x: usize, y: usize| at(0, x, y).iter().zip(at(1, x, y)).map(|(a, b)| a.abs_diff(*b) as u32).sum::<u32>();
+    let (panel, land) = ((0..200).map(|i| far(20 + i, 900)).sum::<u32>(), (0..200).map(|i| far(900 + i, 300)).sum::<u32>());
+    assert!(panel > 2000 && land < panel / 4, "{panel} and {land}");
+    for (n, p) in ["picture-full", "picture-bare"].iter().zip(&px) {
+        keep(n, 1920, 1080, &p.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect::<Vec<_>>());
+    }
+    // The menu is never hidden.
+    b.key(KeyCode::Escape);
+    b.run(1);
+    assert!(!b.c.bare);
+}
+
+#[test]
 fn it_rains_now_and_then() {
     let mut b = Bot::new("rain", 1920, 1080, true);
     b.c.start(World::new(duel(4)));

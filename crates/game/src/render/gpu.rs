@@ -150,7 +150,6 @@ impl Gpu {
         self.device.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &g, immediate_size: 0 })
     }
     /// Read a texture back to tightly packed bytes.
-    #[cfg(test)]
     pub fn read(&self, t: &Texture, bpp: u32) -> Vec<u8> {
         let (w, h) = (t.width(), t.height());
         let row = (w * bpp).next_multiple_of(256);

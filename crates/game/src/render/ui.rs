@@ -134,6 +134,10 @@ impl Ui {
         self.scale = (h as f32 / 1080.0).max(0.5) * zoom;
         self.size = [w as f32 / self.scale, h as f32 / self.scale];
     }
+    /// Forget what was to be drawn this frame.
+    pub fn wipe(&mut self) {
+        self.v.clear();
+    }
     pub fn set_minimap(&mut self, g: &Gpu, n: u32, rgba: &[u8]) {
         if self.mini.width() != n {
             self.mini = g.texture("minimap", n, n, TextureFormat::Rgba8Unorm, TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST, 1, 1);

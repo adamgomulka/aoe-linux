@@ -227,6 +227,7 @@ whose work it follows. Select anything during a match and press F2 to read about
 | P, + and - | Pause; change game speed |
 | F5, F9 | Quick save, quick load |
 | F1, F2 | Help; look up what is selected in the Archive |
+| F8, F12 | Hide the interface; save a picture in `~/Pictures/Clay & Crown` |
 | F3, F11 | Frame timings, fullscreen |
 | Esc | Cancel, or open the menu |
 

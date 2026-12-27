@@ -20,8 +20,6 @@ bytemuck = { version = "1.25", features = ["derive"] }
 fontdue = "0.9"
 pollster = "1"
 libloading = "0.9"
-
-[dev-dependencies]
 png = "0.18"
 
 [lints]

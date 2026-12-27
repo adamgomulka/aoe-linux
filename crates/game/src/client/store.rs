@@ -45,6 +45,8 @@ pub struct Store {
     saves: PathBuf,
     /// Matches played to the end.
     shelf: PathBuf,
+    /// Pictures of the game.
+    album: PathBuf,
     cache: Option<Vec<std::rc::Rc<Saved>>>,
     played: Option<Vec<std::rc::Rc<Saved>>>,
     /// The page of saves shows past matches instead.
@@ -57,11 +59,11 @@ impl Store {
     pub fn new(dir: Option<PathBuf>) -> Store {
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| ".".into()));
         let xdg = |k: &str, d: &str| std::env::var_os(k).map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(d)).join("clay-and-crown");
-        let (c, s) = match dir {
-            Some(d) => (d.clone(), d),
-            None => (xdg("XDG_CONFIG_HOME", ".config"), xdg("XDG_DATA_HOME", ".local/share")),
+        let (c, s, album) = match dir {
+            Some(d) => (d.clone(), d.clone(), d.join("pictures")),
+            None => (xdg("XDG_CONFIG_HOME", ".config"), xdg("XDG_DATA_HOME", ".local/share"), home.join("Pictures/Clay & Crown")),
         };
-        Store { config: c.join("settings"), tales: c.join("stories"), saves: s.join("saves"), shelf: s.join("matches"), cache: None, played: None, past: false }
+        Store { config: c.join("settings"), tales: c.join("stories"), saves: s.join("saves"), shelf: s.join("matches"), album, cache: None, played: None, past: false }
     }
     /// Unknown or damaged lines are ignored rather than fatal.
     pub fn settings(&self, rt: bool) -> Settings {
@@ -124,6 +126,11 @@ impl Store {
         }
         self.played = None;
         Ok(())
+    }
+    /// Where the next picture of this match goes.
+    pub fn picture(&self, w: Option<&World>, me: u8) -> PathBuf {
+        let name = w.map_or("Clay & Crown".into(), |w| format!("{}, {} min", title(w, me), w.tick / cc_sim::TPS / 60));
+        self.album.join(format!("{}.png", fresh(&self.album, &name, "png")))
     }
     /// The hardest this story has been won at.
     pub fn told(&self, t: Tale) -> Option<Difficulty> {
@@ -224,6 +231,18 @@ fn opened(b: &[u8]) -> Result<&[u8], String> {
         Some(_) => Err("the file is damaged".into()),
         None => Ok(b),
     }
+}
+
+/// Write a picture down. Takes a moment, so not on the thread that draws.
+pub fn paint(p: &Path, w: u32, h: u32, rgba: &[u8]) -> Result<(), String> {
+    let mut b = Vec::new();
+    let mut e = png::Encoder::new(&mut b, w, h);
+    // The window itself is solid, whatever was left in its fourth channel.
+    e.set_color(png::ColorType::Rgb);
+    e.set_compression(png::Compression::Fast);
+    let rgb: Vec<u8> = rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
+    e.write_header().and_then(|mut w| w.write_image_data(&rgb)).map_err(|e| e.to_string())?;
+    put(p, &b)
 }
 
 /// Write beside the target, then swap, so a crash never leaves half a file.
