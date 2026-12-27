@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Clay & Crown
+Comment=Build a kingdom of the Bronze Age, and see it through the end
+Exec=clay-and-crown
+Icon=clay-and-crown
+Terminal=false
+Categories=Game;StrategyGame;
+Keywords=strategy;history;bronze age;ships;battle;
+StartupWMClass=clay-and-crown
