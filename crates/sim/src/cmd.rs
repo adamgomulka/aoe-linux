@@ -165,17 +165,18 @@ impl World {
                 if ok && self.afford(p, cost) {
                     self.pay(p, cost);
                     let time = self.train_time(p, kind);
-                    self.bldgs.get_mut(building).unwrap().queue.push_back(Job { what: Work::Train(kind), left: time, total: time });
+                    self.bldgs.get_mut(building).unwrap().queue.push_back(Job { what: Work::Train(kind), left: time, total: time, cost });
                 }
             }
             Cmd::Research { building, tech } => {
                 let d = tech.def();
                 let ok = self.can_research(p, tech).is_ok()
                     && self.bldgs.get(building).is_some_and(|b| b.owner == p && b.done && b.kind == d.at && b.queue.len() < QUEUE_MAX);
-                if ok && self.afford(p, d.cost) {
-                    self.pay(p, d.cost);
+                let cost = self.tech_cost(p, tech);
+                if ok && self.afford(p, cost) {
+                    self.pay(p, cost);
                     let time = self.tech_time(p, tech);
-                    self.bldgs.get_mut(building).unwrap().queue.push_back(Job { what: Work::Tech(tech), left: time, total: time });
+                    self.bldgs.get_mut(building).unwrap().queue.push_back(Job { what: Work::Tech(tech), left: time, total: time, cost });
                 }
             }
             Cmd::Advance { building } => {
@@ -184,15 +185,14 @@ impl World {
                     let ok = self.bldgs.get(building).is_some_and(|b| b.owner == p && b.done && b.kind == BuildingKind::Palace && b.queue.len() < QUEUE_MAX);
                     if ok && self.afford(p, cost) {
                         self.pay(p, cost);
-                        self.bldgs.get_mut(building).unwrap().queue.push_back(Job { what: Work::Era(era), left: time, total: time });
+                        self.bldgs.get_mut(building).unwrap().queue.push_back(Job { what: Work::Era(era), left: time, total: time, cost });
                     }
                 }
             }
             Cmd::Cancel { building, slot } => {
                 let Some(b) = self.bldgs.get_mut(building).filter(|b| b.owner == p && slot < b.queue.len()) else { return };
                 let job = b.queue.remove(slot).unwrap();
-                let cost = self.job_cost(p, job.what);
-                self.refund(p, cost, 100);
+                self.refund(p, job.cost, 100);
             }
             Cmd::Rally { building, to } => {
                 let node = if self.map.inside(to.tx(), to.ty()) { self.map.node_at[self.map.at(to.tx(), to.ty())] } else { return };

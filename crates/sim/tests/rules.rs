@@ -3,7 +3,7 @@ use cc_sim::*;
 
 fn cfg(seed: u64, ai: [Option<Difficulty>; 2]) -> Config {
     Config {
-        seed, map: MapKind::OpenSteppe, size: 96, reveal: false,
+        seed, map: MapKind::OpenSteppe, size: 96, reveal: false, collapse: false,
         seats: vec![Seat { civ: Civ::Egypt, ai: ai[0] }, Seat { civ: Civ::Assyria, ai: ai[1] }],
     }
 }

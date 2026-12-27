@@ -5,7 +5,7 @@ use cc_sim::units::{Order, Target};
 use cc_sim::*;
 
 fn cfg(map: MapKind, seed: u64, reveal: bool, ai: Option<Difficulty>) -> Config {
-    Config { seed, map, size: 96, reveal, seats: vec![Seat { civ: Civ::Mycenae, ai }, Seat { civ: Civ::Assyria, ai }] }
+    Config { seed, map, size: 96, reveal, collapse: false, seats: vec![Seat { civ: Civ::Mycenae, ai }, Seat { civ: Civ::Assyria, ai }] }
 }
 fn quiet(map: MapKind, seed: u64) -> World {
     World::new(cfg(map, seed, true, None))

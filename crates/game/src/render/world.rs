@@ -106,6 +106,7 @@ struct Globals {
     map: Vec4,
     screen: Vec4,
     mood: Vec4,
+    fate: Vec4,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -279,6 +280,8 @@ pub struct Frame<'a> {
     pub moving: &'a [Inst],
     pub decals: &'a [Decal],
     pub fog: bool,
+    /// 0 to 1: how far drought has gone.
+    pub dry: f32,
 }
 
 const COMMON: &str = include_str!("../shaders/common.wgsl");
@@ -740,6 +743,7 @@ impl World3d {
             map: Vec4::new(land.n, WATER, f.fog as u32 as f32, traced as u32 as f32),
             screen: Vec4::new(w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32),
             mood: Vec4::new((self.shadows == Shadows::Map) as u32 as f32, 1.0, 1.0, self.grid as u32 as f32),
+            fate: Vec4::new(f.dry, 0.0, 0.0, 0.0),
         }));
         let nd = f.decals.len().min(MAX_DECAL);
         if nd > 0 {
@@ -936,7 +940,7 @@ impl World3d {
         g.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&Globals {
             vp, inv_vp: vp.inverse(), sun_vp: Mat4::IDENTITY, planes: [Vec4::new(0.0, 0.0, 0.0, 1e6); 6], cam: (dir * 50.0).extend(0.4),
             sun: vec3(-0.35, 0.75, 0.75).normalize().extend(total as f32), map: Vec4::new(64.0, -99.0, -1.0, 0.0),
-            screen: Vec4::new(w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32), mood: Vec4::new(0.0, 0.62, 0.80, 0.0),
+            screen: Vec4::new(w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32), mood: Vec4::new(0.0, 0.62, 0.80, 0.0), fate: Vec4::ZERO,
         }));
         for m in &mut self.meshes {
             m.max_dist = m.max_dist.abs();

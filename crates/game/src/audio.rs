@@ -37,11 +37,13 @@ pub enum Sfx {
     Era,
     Win,
     Lose,
+    Quake,
+    Omen,
 }
-const ALL: [Sfx; 25] = [
+const ALL: [Sfx; 27] = [
     Sfx::Click, Sfx::Deny, Sfx::Select, Sfx::SelectArms, Sfx::Order, Sfx::OrderArms, Sfx::Place, Sfx::Chop, Sfx::Dig, Sfx::Hammer,
     Sfx::Clash, Sfx::Thud, Sfx::Loose, Sfx::Stick, Sfx::Heave, Sfx::Splash, Sfx::Collapse, Sfx::Fall, Sfx::Ready, Sfx::Built,
-    Sfx::Learned, Sfx::Alarm, Sfx::Era, Sfx::Win, Sfx::Lose,
+    Sfx::Learned, Sfx::Alarm, Sfx::Era, Sfx::Win, Sfx::Lose, Sfx::Quake, Sfx::Omen,
 ];
 
 struct Buf {
@@ -156,7 +158,7 @@ const WOODY: [(f32, f32); 3] = [(1.0, 0.8), (2.4, 0.3), (4.1, 0.12)];
 const DRUM: [(f32, f32); 2] = [(1.0, 1.0), (1.59, 0.35)];
 
 fn make(s: Sfx) -> Vec<f32> {
-    let mut b = Buf::new(match s { Sfx::Era | Sfx::Win | Sfx::Lose => 4.5, Sfx::Collapse | Sfx::Alarm => 2.2, Sfx::Learned | Sfx::Built | Sfx::Ready | Sfx::Splash => 1.4, _ => 0.6 }, s as u64 * 77 + 5);
+    let mut b = Buf::new(match s { Sfx::Era | Sfx::Win | Sfx::Lose | Sfx::Quake | Sfx::Omen => 4.5, Sfx::Collapse | Sfx::Alarm => 2.2, Sfx::Learned | Sfx::Built | Sfx::Ready | Sfx::Splash => 1.4, _ => 0.6 }, s as u64 * 77 + 5);
     match s {
         Sfx::Click => b.tone(0.0, 900.0, 700.0, 0.018, &WOODY, 0.4),
         Sfx::Deny => b.tone(0.0, 190.0, 150.0, 0.09, &WOODY, 0.6).tone(0.12, 160.0, 120.0, 0.10, &WOODY, 0.6),
@@ -199,6 +201,15 @@ fn make(s: Sfx) -> Vec<f32> {
             }
             b.horn(1.25, 294.0, 2.4, 0.7).horn(1.25, 440.0, 2.4, 0.5).tone(1.25, 100.0, 55.0, 0.4, &DRUM, 0.8)
         }
+        Sfx::Quake => {
+            for i in 0..26 {
+                let t = i as f32 * 0.11 + 0.03 * (i % 4) as f32;
+                let v = (t * 2.2).min(1.0) * (1.0 - t / 3.4).max(0.0);
+                b.noise(t, 0.30, 30.0, 420.0, 0.75 * v).tone(t, 58.0 - (i % 5) as f32 * 4.0, 34.0, 0.26, &DRUM, 0.65 * v);
+            }
+            &mut b
+        }
+        Sfx::Omen => b.horn(0.0, 110.0, 1.5, 0.7).horn(0.9, 131.0, 1.4, 0.6).horn(1.8, 104.0, 2.2, 0.7).tone(0.0, 70.0, 40.0, 0.8, &DRUM, 0.8).tone(1.8, 64.0, 36.0, 1.0, &DRUM, 0.8),
         Sfx::Lose => {
             for (i, f) in [294.0, 262.0, 220.0, 175.0].into_iter().enumerate() {
                 b.horn(i as f32 * 0.55, f / 2.0, if i == 3 { 1.8 } else { 0.5 }, 0.8);
@@ -409,7 +420,7 @@ impl Audio {
         if !self.live || vol < 0.02 {
             return;
         }
-        let wild = !matches!(s, Sfx::Era | Sfx::Win | Sfx::Lose | Sfx::Alarm | Sfx::Learned);
+        let wild = !matches!(s, Sfx::Era | Sfx::Win | Sfx::Lose | Sfx::Alarm | Sfx::Learned | Sfx::Quake | Sfx::Omen);
         let rate = if wild { 0.92 + 0.16 * self.rng.unit() } else { 1.0 };
         let mut m = self.mix.lock().unwrap();
         // A crowd of identical blows is one roar, not forty.

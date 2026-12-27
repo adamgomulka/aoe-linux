@@ -37,8 +37,8 @@ fn title(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
     cx.center(Font::Title, 116.0, c + 3.0, y + 5.0, fade(INK, 0.7), "Clay & Crown");
     cx.center(Font::Title, 116.0, c, y, BONE, "Clay & Crown");
     cx.ui.band(R::new(c - tw / 2.0, y + 142.0, tw, 20.0), TERRA, INK);
-    cx.center(Font::Body, 27.0, c + 1.0, y + 177.0, INK, "Raise a people from the first hearth to the bronze crown");
-    cx.center(Font::Body, 27.0, c, y + 175.0, BONE, "Raise a people from the first hearth to the bronze crown");
+    cx.center(Font::Body, 27.0, c + 1.0, y + 177.0, INK, "Build a kingdom of the Bronze Age, and see it through the end");
+    cx.center(Font::Body, 27.0, c, y + 175.0, BONE, "Build a kingdom of the Bronze Age, and see it through the end");
     let bw = 340.0;
     let mut by = y + 252.0;
     let newest = store.list().first().cloned();
@@ -158,6 +158,11 @@ fn new_game(cx: &mut Cx, s: &mut Setup, go: &mut Vec<Go>) {
     if cx.button(R::new(x, y, 248.0, 42.0), if s.reveal { "Map: Revealed" } else { "Map: Unexplored" }, s.reveal) {
         s.reveal = !s.reveal;
     }
+    if cx.button(R::new(x + 260.0, y, 248.0, 42.0), if s.collapse { "Collapse: Comes" } else { "Collapse: Never" }, s.collapse) {
+        s.collapse = !s.collapse;
+    }
+    let what = if s.collapse { "Two minutes after the first Great King, drought, famine, earthquakes and raiders begin. The strongest people left when they end wins." } else { "The Bronze Age goes on until someone wins it." };
+    cx.para(17.0, x + 526.0, y + 1.0, r.w - 72.0 - 526.0, DIM, what);
     let by = r.y + r.h - 78.0;
     if cx.button(R::new(r.x + r.w - 296.0, by, 260.0, 54.0), "Begin", true) || cx.key(KeyCode::Enter) {
         go.push(Go::Begin);
@@ -256,7 +261,7 @@ fn settings(cx: &mut Cx, s: &mut Settings, rt: bool, go: &mut Vec<Go>) {
 
 fn help(cx: &mut Cx, go: &mut Vec<Go>) {
     let [w, h] = cx.ui.size;
-    let r = R::new(w / 2.0 - 640.0, h / 2.0 - 420.0, 1280.0, 840.0);
+    let r = R::new(w / 2.0 - 640.0, h / 2.0 - 450.0, 1280.0, 900.0);
     head(cx, r, "How to Play");
     let (a, b) = (r.x + 36.0, r.x + 660.0);
     let mut y = r.y + 108.0;
@@ -267,7 +272,8 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
         (M::Prop(Prop::Era(1)), "Enter a new era", "Raise two different buildings of your current era, then advance at the Palace. New eras open soldiers, crafts and buildings."),
         (M::Unit(UnitKind::Merchantman), "Take to the sea", "Build a Harbour on a shore. Right-click a Merchantman to board it, then right-click dry land to go ashore."),
         (M::Prop(Prop::Swords), "Fight with the right arms", "Spears stop chariots. Chariots run down archers. Archers wear down infantry. Swords cut through spears. Rams and siege towers break walls."),
-        (M::Building(BuildingKind::Monument, true), "Win", "Destroy every rival, or raise a Great Temple in the Age of Great Kings and defend it for eight minutes."),
+        (M::Unit(UnitKind::SeaRaider), "Outlast the collapse", "The first Great King brings on the end of the age. Fill your stores, build Granaries, fish, and mend walls after earthquakes. The hungry revolt."),
+        (M::Building(BuildingKind::Monument, true), "Win", "Destroy every rival, hold a Great Temple for eight minutes, or be the strongest people when the collapse ends."),
     ];
     for (i, t, d) in steps {
         cx.icon(i, R::new(a, y, 76.0, 76.0), WHITE);

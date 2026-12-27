@@ -116,7 +116,7 @@ fn place(v: VIn, i: Inst) -> VOut {
     var c = lin(v.col.rgb);
     let tint = unpack_rgb(i.tint);
     if mat == 1u { c = team_color(i.flags & 0xffu); }
-    else if mat == 4u { c *= tint * 2.0; }
+    else if mat == 4u { c *= tint * 2.0; c = mix(c, dot(c, vec3f(0.35, 0.55, 0.10)) * vec3f(1.75, 1.22, 0.55), g.fate.x * 0.55); }
     out.col = c;
     out.mat = mat;
     out.id = u32(i.progress * 1000.0) | (u32(clamp(i.fade, 0.0, 1.0) * 255.0) << 16u);

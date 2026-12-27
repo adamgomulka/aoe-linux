@@ -90,6 +90,7 @@ pub struct Setup {
     pub foes: usize,
     pub level: Difficulty,
     pub reveal: bool,
+    pub collapse: bool,
     pub seed: u64,
 }
 
@@ -118,7 +119,7 @@ impl Client {
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
         Client {
             g, r, ui, au, hush: Audio::new(true), io: Io { focus: true, ..Default::default() }, set, store, screen: Screen::Title, back: Screen::Title, game: None, demo: None, demo_rx: None,
-            setup: Setup { civ: Civ::Egypt, map: MapKind::Riverlands, size: 128, foes: 1, level: Difficulty::Steady, reveal: false, seed },
+            setup: Setup { civ: Civ::Egypt, map: MapKind::Riverlands, size: 128, foes: 1, level: Difficulty::Steady, reveal: false, collapse: true, seed },
             wants: Vec::new(), time: 0.0, timings: false, spots: Vec::new(), frame_ms: [0.0; 120], frame_i: 0, cpu_ms: 0.0, shown_map: 0, maps: 0, notice: None,
         }
     }
@@ -158,10 +159,12 @@ impl Client {
         let s = &self.setup;
         let mut rng = Rng(s.seed);
         let mut seats = vec![Seat { civ: s.civ, ai: None }];
+        // Every rival is a different people.
+        let mut rest: Vec<Civ> = Civ::ALL.into_iter().filter(|c| *c != s.civ).collect();
         for _ in 0..s.foes {
-            seats.push(Seat { civ: Civ::ALL[rng.below(4) as usize], ai: Some(s.level) });
+            seats.push(Seat { civ: rest.swap_remove(rng.below(rest.len() as i32) as usize), ai: Some(s.level) });
         }
-        let w = World::new(Config { seed: s.seed, map: s.map, size: s.size, seats, reveal: s.reveal });
+        let w = World::new(Config { seed: s.seed, map: s.map, size: s.size, seats, reveal: s.reveal, collapse: s.collapse });
         self.setup.seed = rng.next();
         self.start(w);
     }
@@ -178,8 +181,8 @@ impl Client {
             let (tx, rx) = std::sync::mpsc::channel();
             let seed = self.setup.seed;
             std::thread::spawn(move || {
-                let seats = (0..2).map(|i| Seat { civ: Civ::ALL[(seed as usize / 7 + i) % 4], ai: Some(Difficulty::Fierce) }).collect();
-                let mut w = World::new(Config { seed, map: MapKind::ALL[(seed / 3 % 4) as usize], size: 96, seats, reveal: true });
+                let seats = (0..2).map(|i| Seat { civ: Civ::ALL[(seed as usize / 7 + i) % 8], ai: Some(Difficulty::Fierce) }).collect();
+                let mut w = World::new(Config { seed, map: MapKind::ALL[(seed / 3) as usize % MapKind::ALL.len()], size: 96, seats, reveal: true, collapse: false });
                 for _ in 0..TPS * 60 * 14 {
                     w.step(&[]);
                 }
@@ -344,7 +347,7 @@ impl Client {
                 }
                 self.r.grid = playing && game.placing();
                 game.present(&self.g, &mut self.r, &mut self.ui, self.time, dt, fresh, live);
-                let f = Frame { cam: game.cam, time: self.time, moving: &game.scene.moving, decals: &game.scene.decals, fog: live && !game.w.cfg.reveal && !game.watching };
+                let f = Frame { cam: game.view(), dry: game.w.dryness(), time: self.time, moving: &game.scene.moving, decals: &game.scene.decals, fog: live && !game.w.cfg.reveal && !game.watching };
                 self.r.render(&self.g, &mut enc, out, w, h, &f);
             }
             None => {

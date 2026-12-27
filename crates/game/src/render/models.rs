@@ -15,6 +15,7 @@ const GOLD: Paint = Paint(0xe2b04a, METAL);
 const PALE: Paint = Paint(0xd8c083, METAL);
 const CEDAR: Paint = p(0x8c5a38);
 const PITCH: Paint = p(0x2e2620);
+const OCHRE_WOOD: Paint = p(0xb08a4a);
 const TUSK: Paint = p(0xe8dfc4);
 const WOOD: Paint = p(0x7a5b3e);
 const DARKWOOD: Paint = p(0x543a24);
@@ -421,6 +422,60 @@ fn unit(k: UnitKind) -> Model {
                 m.rod(h + vec3(0.0, 0.0, -0.42), h + vec3(0.0, 0.0, 0.60), 0.014, WOOD);
                 m.spike(h + vec3(0.0, 0.0, 0.58), h + vec3(0.0, 0.0, 0.76), 0.034, 0.002, BRONZE);
             });
+        }
+        SeaRaider => {
+            // After the reliefs at Medinet Habu: a crown of stiff feathers, a round shield,
+            // a kilt with a pointed hem and a long blade made for slashing.
+            let l = Look { tunic: p(0x7d4a35), trim: TEAMC, legs: SKIN, skin: SKIN };
+            body(m0, &l, 0.0, false);
+            m0.part(part::BODY);
+            for i in 0..5 {
+                m0.rod(vec3(-0.13, 0.47 + 0.036 * i as f32, 0.088), vec3(0.13, 0.47 + 0.036 * i as f32, 0.088), 0.013, if i % 2 == 0 { LINEN } else { BRONZE });
+            }
+            m0.taper(vec3(0.0, 0.17, 0.0), (0.155, 0.118), (0.118, 0.090), 0.22, p(0xa9773f));
+            for s in [-1.0f32, 1.0] {
+                m0.taper(vec3(s * 0.08, 0.10, 0.10), (0.004, 0.006), (0.055, 0.012), 0.10, TEAMC);
+            }
+            head(m0, SKIN, 0.0, None);
+            m0.part(part::HEAD).cube(vec3(0.0, 0.825, 0.0), 0.215, 0.055, 0.215, BRONZE);
+            for i in 0..12 {
+                let (s, c) = (i as f32 / 12.0 * std::f32::consts::TAU).sin_cos();
+                m0.spike(vec3(s * 0.095, 0.875, c * 0.095), vec3(s * 0.140, 1.045, c * 0.140), 0.032, 0.022, if i % 2 == 0 { p(0xd9cba4) } else { p(0x8d3f2b) });
+            }
+            arm(m0, false, &l, 0.0, |m, h| round_shield(m, h + vec3(-0.05, 0.05, 0.02), 0.19, p(0x4a3326), BRONZE));
+            arm(m0, true, &l, 0.0, |m, h| blade(m, h, 0.56, 0.026, BRONZE));
+        }
+        RaiderShip => {
+            // The same bird's head looks out from both ends; no oars are shown in the relief.
+            m0.kind |= 8;
+            hull(m0, 0.96, 0.29, 0.22, 0.14, PITCH, WOOD);
+            m0.part(part::BODY);
+            for z in [-1.0f32, 1.0] {
+                m0.spike(vec3(0.0, 0.10, z * 0.92), vec3(0.0, 0.78, z * 0.99), 0.060, 0.040, DARKWOOD);
+                m0.ball(vec3(0.0, 0.83, z * 1.02), vec3(0.055, 0.062, 0.095), 8, p(0x6b4630));
+                m0.spike(vec3(0.0, 0.83, z * 1.08), vec3(0.0, 0.79, z * 1.27), 0.034, 0.006, OCHRE_WOOD);
+                m0.cube(vec3(0.0, 0.20, z * 0.70), 0.30, 0.16, 0.24, WOOD);
+            }
+            for s in [-1.0f32, 1.0] {
+                for i in 0..5 {
+                    let z = -0.44 + 0.22 * i as f32;
+                    let x = s * 0.29 * (1.0 - (z.abs() / 0.96).powf(2.6));
+                    m0.with(Mat4::from_translation(vec3(x + s * 0.015, 0.25, z)) * Mat4::from_rotation_z(-s * FRAC_PI_2), |m| { m.lathe(O, &[(0.095, 0.0), (0.090, 0.02), (0.03, 0.035)], 10, if i % 2 == 0 { TEAMC } else { p(0x6d4b32) }); });
+                }
+            }
+            let l = Look { tunic: p(0x7d4a35), trim: TEAMC, legs: SKIN, skin: SKIN };
+            for (x, z, yaw) in [(0.0, 0.70f32, 0.0), (-0.10, 0.28, -0.5), (0.11, -0.20, 0.6), (0.0, -0.70, 0.2)] {
+                crew(m0, vec3(x, if z.abs() > 0.6 { 0.36 } else { 0.12 }, z), yaw, &l, [Some(vec3(-0.18, 0.44, 0.14)), Some(vec3(0.20, 0.50, 0.12))], |m| {
+                    m.cube(vec3(0.0, 0.825, 0.0), 0.215, 0.05, 0.215, BRONZE);
+                    for i in 0..8 {
+                        let (s, c) = (i as f32 / 8.0 * std::f32::consts::TAU).sin_cos();
+                        m.spike(vec3(s * 0.09, 0.87, c * 0.09), vec3(s * 0.13, 1.02, c * 0.13), 0.036, 0.026, if i % 2 == 0 { p(0xd9cba4) } else { p(0x8d3f2b) });
+                    }
+                    m.spike(vec3(0.20, 0.50, 0.12), vec3(0.24, 1.02, 0.22), 0.026, 0.004, BRONZE);
+                });
+            }
+            rig(m0, 1.32, 0.52, 0.56, true);
+            steer(m0, 0.27, -0.78);
         }
         Swordsman => {
             body(m0, &FOLK, 0.0, false);

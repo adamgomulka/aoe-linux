@@ -7,12 +7,17 @@ use super::Screen;
 use crate::render::models::{Id as M, Prop};
 use crate::render::{gpu::Gpu, ui::*, world::*};
 use crate::scene::{ground, team_rgb};
+use cc_sim::fall;
 use cc_sim::units::Order;
 use cc_sim::*;
 use glam::vec3;
 
 const MINI: f32 = 206.0;
 
+/// Colour of whoever owns something, raiders included.
+fn livery(w: &World, p: u8) -> Rgba {
+    if p == w.raiders() { rgb(0x3a2f42) } else { team(p) }
+}
 fn team(p: u8) -> Rgba {
     let c = team_rgb(p);
     [c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, 1.0]
@@ -136,6 +141,7 @@ impl Game {
             cx.panel(R::new(w / 2.0 - tw / 2.0, 68.0, tw, 38.0));
             cx.center(Font::Bold, 21.0, w / 2.0, 74.0, if p == self.me { GOOD } else { BAD }, &t);
         }
+        self.fall_panel(cx, if self.w.monument.is_some() { 112.0 } else { 68.0 });
 
         let q = R::new(w - 402.0, 10.0, 390.0, 50.0);
         cx.panel(q);
@@ -162,9 +168,40 @@ impl Game {
         }
     }
 
+    /// How far the collapse has gone, and how the player's own people bear it.
+    fn fall_panel(&mut self, cx: &mut Cx, y: f32) {
+        let Some(f) = self.w.fall.as_ref().filter(|_| self.w.winner.is_none()) else { return };
+        let (now, at) = (self.w.tick, f.at);
+        let q = R::new(cx.ui.size[0] / 2.0 - 230.0, y, 460.0, if now < at { 38.0 } else { 88.0 });
+        cx.panel(q);
+        cx.spot("Collapse", q);
+        if now < at {
+            cx.center(Font::Bold, 20.0, q.x + q.w / 2.0, q.y + 7.0, OCHRE, &format!("Omens. The troubles begin in {}", clock(at - now)));
+        } else {
+            let left = (at + fall::LENGTH).saturating_sub(now);
+            cx.text(Font::Bold, 20.0, q.x + 16.0, q.y + 7.0, BAD, "The collapse");
+            cx.right(Font::Bold, 20.0, q.x + q.w - 16.0, q.y + 7.0, BONE, &format!("ends in {}", clock(left)));
+            let sky = self.w.sky();
+            let list: Vec<&str> = [(sky.drought, "Drought"), (sky.famine, "Famine"), (sky.tin_cut, "No tin")].into_iter().filter(|x| x.0).map(|x| x.1).collect();
+            cx.text(Font::Body, 18.0, q.x + 16.0, q.y + 33.0, BONE, &list.join(", "));
+            if sky.famine {
+                let need = self.w.ration(self.me);
+                let c = if self.w.players[self.me as usize].stock[0] < need * 2 { BAD } else { DIM };
+                cx.right(Font::Body, 18.0, q.x + q.w - 16.0, q.y + 33.0, c, &format!("{} food a minute eaten", need * 4));
+            }
+            let u = self.w.players[self.me as usize].unrest as f32 / fall::UNREST_MAX as f32;
+            cx.text(Font::Body, 18.0, q.x + 16.0, q.y + 58.0, BONE, "Unrest");
+            cx.bar(R::new(q.x + 86.0, q.y + 65.0, q.w - 102.0, 9.0), u, if u < 0.3 { GOOD } else if u < 0.6 { OCHRE } else { BAD });
+        }
+        if cx.hot(q) {
+            let body = "When it ends, the strongest people still standing wins. Granaries make food last, Stone Footings halve earthquake damage, and fish are untouched by drought. Hunger and lost buildings raise unrest, and unrest becomes revolt.";
+            cx.tip = Some(Tip { title: "The collapse".into(), body: body.into(), cost: None, why: None });
+        }
+    }
+
     fn scores(&mut self, cx: &mut Cx) {
         let [w, _] = cx.ui.size;
-        let n = self.w.players.len();
+        let n = self.w.peoples() as usize;
         let q = R::new(w - 262.0, 70.0, 250.0, 14.0 + 26.0 * n as f32);
         cx.ui.frame(q, fade(PANEL_LO, 0.72), fade(LINE, 0.5), 5.0, 1.0);
         let mut order: Vec<(u32, u8)> = (0..n as u8).map(|p| (self.w.players[p as usize].stats.history.last().map(|h| h.3).unwrap_or_else(|| self.w.score(p)), p)).collect();
@@ -266,8 +303,9 @@ impl Game {
             cx.icon(M::Unit(u.kind), big.inset(2.0), WHITE);
             let nw = cx.text(Font::Title, 29.0, tx, y - 4.0, BONE, d.name);
             if u.owner != self.me && u.owner != GAIA {
-                cx.ui.frame(R::new(tx + nw + 16.0, y + 7.0, 14.0, 14.0), team(u.owner), INK, 3.0, 1.0);
-                cx.text(Font::Body, 19.0, tx + nw + 38.0, y + 3.0, DIM, &self.pname(u.owner));
+                cx.ui.frame(R::new(tx + nw + 16.0, y + 7.0, 14.0, 14.0), livery(&self.w, u.owner), INK, 3.0, 1.0);
+                let rebel = u.owner == self.w.raiders() && matches!(u.kind, UnitKind::Levy | UnitKind::Slinger);
+                cx.text(Font::Body, 19.0, tx + nw + 38.0, y + 3.0, DIM, &if rebel { "Rebel".into() } else { self.pname(u.owner) });
             }
             let f = u.hp as f32 / u.max_hp as f32;
             cx.bar(R::new(tx, y + 36.0, 220.0, 11.0), f, hp_color(f));
@@ -534,16 +572,18 @@ impl Game {
         let [w, h] = cx.ui.size;
         cx.ui.fill(R::new(0.0, 0.0, w, h), fade(INK, 0.5), 0.0);
         cx.over = true;
-        let n = self.w.players.len();
+        let n = self.w.peoples() as usize;
         let rows = n as f32 * 34.0;
         let q = R::new(w / 2.0 - 600.0, h / 2.0 - 345.0 - rows / 2.0, 1200.0, 690.0 + rows);
         cx.banded(q);
         let won = self.outcome == Some(true);
         cx.text(Font::Title, 56.0, q.x + 36.0, q.y + 28.0, if won { OCHRE } else { BONE }, if won { "Victory" } else { "Defeat" });
-        let why = match (won, self.w.winner, self.w.monument) {
-            (true, _, Some((p, _))) if p == self.me => "Your Great Temple stood the test. Your name outlives the age.".to_string(),
+        let why = match (won, self.w.winner, self.w.how) {
+            (true, _, Some(Triumph::Temple)) => "Your Great Temple stood the test. Your name outlives the age.".to_string(),
+            (true, _, Some(Triumph::Endured)) => "The old world has fallen, and your people still stand.".into(),
             (true, ..) => "No rival remains.".into(),
-            (false, Some(p), Some((m, _))) if m == p => format!("{} held a Great Temple to the end.", self.pname(p)),
+            (false, Some(p), Some(Triumph::Temple)) => format!("{} held a Great Temple to the end.", self.pname(p)),
+            (false, Some(p), Some(Triumph::Endured)) => format!("{} came through the collapse stronger than you.", self.pname(p)),
             (false, ..) => "Your people are scattered.".into(),
         };
         cx.text(Font::Body, 21.0, q.x + 38.0, q.y + 98.0, DIM, &format!("{why}  Match time {}.", clock(self.w.tick)));
@@ -556,7 +596,7 @@ impl Game {
             let yy = y + 30.0 + p as f32 * 34.0;
             let pl = &self.w.players[p as usize];
             let v = [
-                num(self.w.score(p) as i32), pl.era.name().trim_end_matches(" Era").to_string(), num(pl.stats.gathered.iter().sum::<u32>() as i32),
+                num(self.w.score(p) as i32), pl.era.name().trim_end_matches(" Bronze Age").trim_start_matches("Age of ").to_string(), num(pl.stats.gathered.iter().sum::<u32>() as i32),
                 pl.stats.trained.to_string(), pl.stats.kills.to_string(), pl.stats.losses.to_string(), pl.stats.razed.to_string(),
             ];
             cx.ui.fill(R::new(q.x + 28.0, yy - 4.0, q.w - 56.0, 32.0), fade(INK, if p % 2 == 0 { 0.35 } else { 0.15 }), 3.0);
@@ -579,7 +619,7 @@ impl Game {
 
     fn score_chart(&mut self, cx: &mut Cx, q: R) {
         cx.text(Font::Bold, 18.0, q.x, q.y, OCHRE, "Score over the match");
-        let hist: Vec<&Vec<(u32, u16, u16, u32)>> = self.w.players.iter().map(|p| &p.stats.history).collect();
+        let hist: Vec<&Vec<(u32, u16, u16, u32)>> = self.w.players.iter().take(self.w.peoples() as usize).map(|p| &p.stats.history).collect();
         let len = hist.iter().map(|h| h.len()).min().unwrap_or(0);
         if len < 2 {
             cx.text(Font::Body, 18.0, q.x, q.y + 30.0, DIM, "Too short a match to chart.");

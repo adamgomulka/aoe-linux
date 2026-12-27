@@ -126,6 +126,9 @@ pub struct Game {
     saved: u32,
     pub tick_ms: f32,
     stalled: f32,
+    /// When hunger was last reported, and how hard the ground is shaking.
+    hungry: f32,
+    shake: f32,
     tour: f32,
 }
 
@@ -149,7 +152,7 @@ impl Game {
             w, me, serial, scene: Scene::new(n), cam, goal: cam, sel: vec![], bsel: None, nsel: None, groups: Default::default(), mode: Mode::Normal, page: Page::Root,
             cmds: vec![], acc: 0.0, speed: 1.0, paused: false, menu: false, notes: vec![], marks: vec![], pings: vec![], drag: None, last_click: (-9.0, None),
             last_group: (0, -9.0), sell: Res::Food, watching: false, outcome: None, idle_i: 0, mini_drag: false, over: false, screen: [1920.0, 1080.0], hover: Hit::Ground,
-            ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, tour: 0.0,
+            ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, hungry: -99.0, shake: 0.0, tour: 0.0,
         }
     }
     pub fn placing(&self) -> bool {
@@ -162,6 +165,9 @@ impl Game {
         }
     }
     pub fn pname(&self, p: u8) -> String {
+        if p == self.w.raiders() {
+            return "Sea Peoples".into();
+        }
         let c = self.w.players[p as usize].civ.name();
         if p == self.me { format!("You ({c})") } else { format!("{} {c}", ["Red", "Blue", "Teal", "Gold", "Violet", "White"][p as usize % 6]) }
     }
@@ -354,7 +360,7 @@ impl Game {
     pub fn drift(&mut self, dt: f32) {
         self.tour += dt;
         self.goal.yaw += dt * 0.035;
-        let p = (self.tour / 24.0) as usize % self.w.players.len();
+        let p = (self.tour / 24.0) as usize % self.w.peoples() as usize;
         let s = self.w.players[p].start;
         self.goal.at = vec3(s.0 as f32, 0.0, s.1 as f32 + 1.0);
         self.goal.dist = 23.0;
@@ -399,6 +405,7 @@ impl Game {
                     self.note(format!("{who} raised a Great Temple. Eight minutes remain."), if owner == me { GOOD } else { BAD });
                     au.play(Sfx::Alarm);
                 }
+                Event::Woe { woe, owner, at } => self.woe(woe, owner, at),
                 Event::Explored { owner, .. } if owner == me => self.note("Exploring done: no new ground within reach", GOOD),
                 Event::Defeated { owner } if owner != me => self.note(format!("{} is defeated", self.pname(owner)), OCHRE),
                 Event::Fell { kind, owner, .. } if owner == me && kind != BuildingKind::Palisade => self.note(format!("{} lost", kind.def().name), BAD),
@@ -415,9 +422,52 @@ impl Game {
         }
     }
 
+    fn woe(&mut self, woe: Woe, owner: u8, at: V2) {
+        let mine = owner == self.me;
+        match woe {
+            Woe::Omens => match self.w.fall.as_ref().and_then(|f| f.first) {
+                Some(p) if p == self.me => self.note("You rule as a Great King. Omens gather: store grain, mend walls.", OCHRE),
+                Some(p) => self.note(format!("{} rules as a Great King. Omens gather: store grain, mend walls.", self.pname(p)), OCHRE),
+                None => self.note("Omens gather over every land. Store grain, mend walls.", OCHRE),
+            },
+            Woe::Drought => self.note("The rains fail. Fields yield less; the sea does not.", BAD),
+            Woe::Famine => self.note("Famine. Your people now eat from the stores.", BAD),
+            Woe::Raiders(1) => self.note("Raiders set out: Shardana, Shekelesh, Eqwesh, Lukka and Teresh", BAD),
+            Woe::Raiders(_) => self.note("More raiders: Peleset, Tjekker, Shekelesh, Danuna and Weshesh", BAD),
+            Woe::TinCut => self.note("The tin roads are cut. Bronze grows dear.", BAD),
+            Woe::Quake => {
+                if mine || self.w.visible(self.me, at) {
+                    self.shake = 1.0;
+                }
+                if mine {
+                    self.pings.push((at, self.now));
+                    self.note("The earth shakes under your town", BAD);
+                } else {
+                    self.note(format!("An earthquake strikes {}", self.pname(owner)), DIM);
+                }
+            }
+            Woe::Revolt if mine => {
+                self.pings.push((at, self.now));
+                self.note("Your own people rise against the Palace", BAD);
+            }
+            Woe::Hunger if mine && self.now - self.hungry > 40.0 => {
+                self.hungry = self.now;
+                self.note("There is not enough food. Your people weaken.", BAD);
+            }
+            _ => {}
+        }
+    }
+    /// The camera, unsteady for a moment after an earthquake.
+    pub fn view(&self) -> Camera {
+        let s = self.shake * self.shake * 0.16 * (self.cam.dist / 26.0).max(0.5);
+        let t = self.now * 41.0;
+        Camera { at: self.cam.at + vec3(t.sin() + (t * 1.7).sin() * 0.6, 0.0, (t * 1.3).cos() + (t * 2.1).sin() * 0.6) * s, ..self.cam }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn frame(&mut self, cx: &mut Cx, io: &Io, set: &Settings, r: &World3d, dt: f32, go: &mut Vec<Go>) {
         self.now = cx.time;
+        self.shake = (self.shake - dt * 0.5).max(0.0);
         let ended = self.outcome.is_some() && !self.watching;
         let modal = self.menu || ended;
         self.camera(cx, io, set, dt, modal);

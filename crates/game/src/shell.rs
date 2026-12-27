@@ -208,7 +208,7 @@ pub fn bench(opt: Options, w: u32, h: u32) -> Result<(), String> {
     let dir = std::env::temp_dir().join(format!("clay-and-crown-bench-{}", std::process::id()));
     let mut c = Client::new(g, Some(dir), true);
     let seats = (0..6).map(|i| Seat { civ: Civ::ALL[i % 8], ai: Some(Difficulty::Fierce) }).collect();
-    let mut world = World::new(Config { seed: 11, map: MapKind::DeepWood, size: 176, seats, reveal: true });
+    let mut world = World::new(Config { seed: 11, map: MapKind::DeepWood, size: 176, seats, reveal: true, collapse: false });
     let t = Instant::now();
     let ticks = TPS * 60 * 24;
     for _ in 0..ticks {

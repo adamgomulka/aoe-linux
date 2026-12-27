@@ -151,7 +151,7 @@ impl std::ops::Drop for Bot {
 }
 
 fn duel(seed: u64) -> Config {
-    Config { seed, map: MapKind::Riverlands, size: 96, reveal: false, seats: vec![Seat { civ: Civ::Egypt, ai: None }, Seat { civ: Civ::Mycenae, ai: Some(Difficulty::Gentle) }] }
+    Config { seed, map: MapKind::Riverlands, size: 96, reveal: false, collapse: false, seats: vec![Seat { civ: Civ::Egypt, ai: None }, Seat { civ: Civ::Mycenae, ai: Some(Difficulty::Gentle) }] }
 }
 fn home(b: &mut Bot) -> V2 {
     let g = b.game();
@@ -208,7 +208,11 @@ fn menus_lead_everywhere_and_back() {
     b.shot("setup");
     b.press("Begin");
     let g = b.game();
-    assert_eq!((g.w.cfg.map, g.w.cfg.size, g.w.players.len(), g.w.players[0].civ), (MapKind::DeepWood, 176, 4, Civ::Assyria));
+    let mut civs: Vec<Civ> = g.w.cfg.seats.iter().map(|s| s.civ).collect();
+    civs.sort_by_key(|c| *c as u8);
+    civs.dedup();
+    assert_eq!((civs.len(), g.w.cfg.collapse), (4, true), "every rival is a different people");
+    assert_eq!((g.w.cfg.map, g.w.cfg.size, g.w.peoples(), g.w.players[0].civ), (MapKind::DeepWood, 176, 4, Civ::Assyria));
     b.run(30);
     b.shot("first-look");
     b.key(KeyCode::Escape);
@@ -226,7 +230,7 @@ fn menus_lead_everywhere_and_back() {
     b.shot("load");
     b.press("Back");
     b.press("Continue");
-    assert_eq!(b.game().w.players.len(), 4);
+    assert_eq!(b.game().w.peoples(), 4);
     assert!(b.game().w.tick >= t);
 }
 
@@ -428,7 +432,7 @@ fn every_unit_and_building_can_be_seen() {
         b.run(45);
         b.shot(name);
     };
-    let mut w = World::new(Config { seed: 4, map: MapKind::OpenSteppe, size: 128, reveal: true, seats: seats() });
+    let mut w = World::new(Config { seed: 4, map: MapKind::OpenSteppe, size: 128, reveal: true, collapse: false, seats: seats() });
     // The widest clear ground.
     let clear = |w: &World, r: i32| {
         (0..60).flat_map(|k| cc_sim::cmd::ring(w.map.n / 2, w.map.n / 2, k)).find(|(x, y)| cc_sim::math::Rect::sized(*x - r, *y - r, 2 * r + 1).tiles().all(|(a, b)| w.map.inside(a, b) && w.map.buildable(a, b)))
@@ -453,7 +457,7 @@ fn every_unit_and_building_can_be_seen() {
         b.c.start(w);
         look(&mut b, mid, 19.0, &format!("parade-buildings-{n}"));
     }
-    let mut w = World::new(Config { seed: 4, map: MapKind::MiddleSea, size: 96, reveal: true, seats: seats() });
+    let mut w = World::new(Config { seed: 4, map: MapKind::MiddleSea, size: 96, reveal: true, collapse: false, seats: seats() });
     let (x, y) = haven(&w, 0);
     w.found(0, BuildingKind::Harbour, x, y, true);
     w.step(&[]);
@@ -597,6 +601,79 @@ fn the_sea_is_crossed_by_mouse_and_keyboard() {
     }
 }
 
+/// From the omens through raid and earthquake to the reckoning.
+#[test]
+fn the_collapse_is_shown_and_can_be_outlasted() {
+    let mut cfg = duel(6);
+    cfg.map = MapKind::MiddleSea;
+    cfg.collapse = true;
+    // Nobody but the raiders attacks.
+    cfg.seats[1].ai = None;
+    let mut b = Bot::play("fall", cfg);
+    let hall = home(&mut b);
+    b.game().w.players[0].sight.iter_mut().for_each(|t| *t = (*t).max(1));
+    b.game().w.players[0].era = Era::Late;
+    for k in [BuildingKind::Granary, BuildingKind::Dwelling, BuildingKind::Exchange, BuildingKind::Watchtower, BuildingKind::MusterYard, BuildingKind::Dwelling, BuildingKind::Watchtower] {
+        let (x, y) = b.free_spot(k, hall, 5);
+        b.game().w.found(0, k, x, y, true);
+    }
+    for i in 0..30 {
+        let g = b.game();
+        // The rival gets a guard as well, to be there at the end.
+        for p in 0..2 {
+            let s = g.w.players[p as usize].start;
+            let (x, y) = g.w.map.nearest_free(s.0 + i % 6 - 3, s.1 + 4 + i / 6, None, 20).unwrap();
+            g.w.spawn(p, UnitKind::RoyalGuard, V2::tile(x, y));
+        }
+    }
+    b.game().w.players[0].stock = [30_000; 4];
+    b.game().w.players[1].stock = [15_000; 4];
+    assert!(!b.has("Collapse"));
+    b.game().w.players[0].era = Era::Great;
+    b.pass(1);
+    assert!(b.has("Collapse"), "the omens are announced");
+    b.aim(hall);
+    b.shot("omens");
+    b.pass(cc_sim::fall::OMENS / TPS + 122);
+    assert!(b.game().w.sky().famine);
+    let find = |g: &Game| g.w.units.iter().find(|u| u.owner == g.w.raiders()).map(|u| u.pos);
+    for _ in 0..30 {
+        if find(b.game()).is_some() {
+            break;
+        }
+        b.pass(1);
+    }
+    b.pass(20);
+    let at = find(b.game()).expect("raiders are on their way");
+    b.game().w.cfg.reveal = true;
+    b.game().w.players[0].sight.iter_mut().for_each(|s| *s = 2);
+    b.aim(at);
+    b.game().goal.dist = 13.0;
+    b.run(40);
+    b.shot("raiders");
+    // An earthquake while watching the town.
+    b.game().goal.dist = 24.0;
+    b.aim(hall);
+    let whole: i32 = b.game().w.bldgs.iter().filter(|q| q.owner == 0).map(|q| q.hp).sum();
+    b.game().w.quake(0);
+    let g = b.game();
+    let e = g.w.events.clone();
+    assert!(e.iter().any(|e| matches!(e, Event::Woe { woe: Woe::Quake, owner: 0, .. })));
+    assert!(g.w.bldgs.iter().filter(|q| q.owner == 0).map(|q| q.hp).sum::<i32>() < whole);
+    b.pass(60);
+    b.shot("drought");
+    for _ in 0..90 {
+        if b.game().w.winner.is_some() {
+            break;
+        }
+        b.pass(10);
+    }
+    b.run(5);
+    let g = b.game();
+    assert_eq!((g.w.winner, g.w.how, g.outcome), (Some(0), Some(Triumph::Endured), Some(true)));
+    b.shot("endured");
+}
+
 #[test]
 fn quick_save_restores_the_moment_and_the_end_is_shown() {
     let mut b = Bot::play("save", duel(21));
@@ -629,7 +706,7 @@ fn every_land_and_shadow_mode_draws() {
     let mut b = Bot::new("lands", 1600, 900, true);
     for (i, map) in MapKind::ALL.into_iter().enumerate() {
         let seats = (0..2).map(|k| Seat { civ: Civ::ALL[(i + k) % 8], ai: Some(Difficulty::Fierce) }).collect();
-        let mut w = World::new(Config { seed: 30 + i as u64, map, size: 96, reveal: true, seats });
+        let mut w = World::new(Config { seed: 30 + i as u64, map, size: 96, reveal: true, collapse: false, seats });
         for _ in 0..TPS * 60 * 20 {
             w.step(&[]);
         }
@@ -670,7 +747,7 @@ fn odd_settings_and_damaged_saves_are_survived() {
     let dir = std::env::temp_dir().join(format!("cc-test-{}-odd", std::process::id()));
     std::fs::create_dir_all(dir.join("saves")).unwrap();
     std::fs::write(dir.join("settings"), "sound = NaN\nmusic = 900\nantialiasing = 77\nnonsense\ninterface_scale = -4\nshadows = traced\n").unwrap();
-    std::fs::write(dir.join("saves/bad.ccsave"), b"CCSAVE03 this is not a world").unwrap();
+    std::fs::write(dir.join("saves/bad.ccsave"), b"CCSAVE04 this is not a world").unwrap();
     std::fs::write(dir.join("saves/other.ccsave"), b"hello").unwrap();
     let mut s = Store::new(Some(dir.clone()));
     let v = s.settings(false);

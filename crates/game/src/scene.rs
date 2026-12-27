@@ -260,14 +260,14 @@ impl Scene {
                 Event::Died { kind, owner, at, face } if kind.sea() && (sees(*at) || *owner == me) => {
                     snd(Sfx::Splash, *at, 1.0);
                     let (x, z) = at.to_f32();
-                    self.sunk.push(Sunk { inst: Inst { pos: [x, WATER, z], yaw: yaw_of(*face), mesh: r.mesh(M::Unit(*kind)), flags: *owner as u32, ..Default::default() }, t: 0.0 });
+                    self.sunk.push(Sunk { inst: Inst { pos: [x, WATER, z], yaw: yaw_of(*face), mesh: r.mesh(M::Unit(*kind)), flags: tint_of(w, *owner), ..Default::default() }, t: 0.0 });
                     self.puff(at3(*at, 0.05), 18, FOAM, 0.16, 1.6, 1.3, 1.1, 2.0, now);
                 }
                 Event::Died { kind, owner, at, face } if sees(*at) || *owner == me => {
                     snd(Sfx::Fall, *at, 0.5);
                     let (x, z) = at.to_f32();
                     if *kind != UnitKind::Gazelle {
-                        self.corpses.push(Corpse { inst: Inst { pos: [x, footing(&w.map, x, z), z], yaw: yaw_of(*face), mesh: r.mesh(M::Unit(*kind)), flags: *owner as u32 | 7 << 8, scale: 0.9, ..Default::default() }, t: 0.0 });
+                        self.corpses.push(Corpse { inst: Inst { pos: [x, footing(&w.map, x, z), z], yaw: yaw_of(*face), mesh: r.mesh(M::Unit(*kind)), flags: tint_of(w, *owner) | 7 << 8, scale: 0.9, ..Default::default() }, t: 0.0 });
                     }
                     self.puff(at3(*at, 0.2), 4, DUST, 0.12, 0.7, 0.7, 0.4, 0.0, now);
                 }
@@ -291,6 +291,24 @@ impl Scene {
                 Event::Learned { owner, .. } if *owner == me => audio.play_at(Sfx::Learned, 0.5, 0.7),
                 Event::NewEra { owner, .. } if *owner == me => audio.play(Sfx::Era),
                 Event::Alarm { owner, .. } if *owner == me => audio.play_at(Sfx::Alarm, 0.5, 0.6),
+                Event::Woe { woe: Woe::Quake, owner, at } => {
+                    if *owner == me {
+                        audio.play(Sfx::Quake);
+                    } else if sees(*at) {
+                        snd(Sfx::Quake, *at, 0.8);
+                    }
+                    // Dust jumps out of every wall nearby.
+                    for b in w.bldgs.iter().filter(|b| b.owner == *owner && b.rect().dist(*at) < 11 * ONE && b.kind != BuildingKind::Field) {
+                        let c = b.rect().center();
+                        if sees(c) {
+                            let s = b.kind.def().size;
+                            self.puff(at3(c, 0.3), 8 * s as usize, DUST, 0.14 * s as f32 + 0.05, 1.3 * s as f32, 1.8, 1.0, 0.0, now);
+                        }
+                    }
+                }
+                Event::Woe { woe: Woe::Omens | Woe::Drought, .. } => audio.play(Sfx::Omen),
+                Event::Woe { woe: Woe::Raiders(_), .. } => audio.play(Sfx::Alarm),
+                Event::Woe { woe: Woe::Revolt, owner, .. } if *owner == me => audio.play(Sfx::Alarm),
                 Event::NodeGone { node } => {
                     let n = &w.map.nodes[*node as usize];
                     if n.kind == NodeKind::Tree && sees(n.pos()) {
@@ -338,7 +356,7 @@ impl Scene {
         // Hulls ride a slow swell, each in its own time.
         let swell = if sea { (self.clock * 1.3 + (u.id.0 % 31) as f32).sin() * 0.018 } else { 0.0 };
         let y = level(&w.map, u.kind, x, z) + swell;
-        let owner = if u.owner == GAIA { 6 } else { u.owner as u32 };
+        let owner = tint_of(w, u.owner);
         let big = match def.class { Class::Siege => 1.05, Class::Ship => 1.0, _ => 0.9 };
         let inst = Inst { pos: [x, y, z], yaw: v.yaw, mesh: r.mesh(M::Unit(u.kind)), flags: owner | anim << 8, phase, scale: big, pitch: swell * 1.6, ..Default::default() };
         self.moving.push(inst);
@@ -516,7 +534,7 @@ impl Scene {
             }
         }
         for u in w.units.iter().filter(|u| u.owner != GAIA && (u.owner == me || w.visible(me, u.pos))) {
-            let c = team_rgb(u.owner).map(|v| v.saturating_add(40));
+            let c = if u.owner == w.raiders() { [12, 8, 16] } else { team_rgb(u.owner).map(|v| v.saturating_add(40)) };
             for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                 dot(u.pos.tx() + dx, u.pos.ty() + dy, c);
             }
@@ -525,6 +543,10 @@ impl Scene {
     }
 }
 
+/// Row of the palette in common.wgsl: the wild come sixth and the raiders last.
+pub fn tint_of(w: &World, owner: u8) -> u32 {
+    if owner == GAIA { 6 } else if owner == w.raiders() { 7 } else { owner as u32 }
+}
 pub fn team_rgb(p: u8) -> [u8; 3] {
     [[222, 92, 58], [70, 140, 214], [72, 184, 152], [236, 188, 62], [172, 100, 190], [220, 222, 216]][p as usize % 6]
 }

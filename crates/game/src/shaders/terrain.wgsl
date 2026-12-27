@@ -28,6 +28,9 @@ fn nz(p: vec2f) -> vec4f { return textureSample(t_noise, s_rep, p); }
     let sand = mix(vec3f(0.420, 0.320, 0.185), vec3f(0.530, 0.425, 0.270), mid.b) * (0.84 + 0.32 * tiny.r);
     let worn = mix(vec3f(0.250, 0.170, 0.100), vec3f(0.340, 0.245, 0.150), fine.b) * (0.80 + 0.40 * tiny.b);
     var c = mix(grass, lush, s.r);
+    // Drought: green goes first where it was thinnest.
+    let straw = mix(vec3f(0.245, 0.190, 0.092), vec3f(0.330, 0.262, 0.140), mid.b) * (0.55 + 0.9 * blade);
+    c = mix(c, straw, smoothstep(0.0, 1.0, g.fate.x * 1.5 - s.r * 0.35 - (big.g - 0.3) * 0.5) * 0.85);
     c = mix(c, dirt, s.g);
     c = mix(c, sand, s.b);
     c = mix(c, worn, s.a);

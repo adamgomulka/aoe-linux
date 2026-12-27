@@ -5,7 +5,7 @@ fn main() {
     let (m, minutes) = (arg(1, 9), arg(2, 30) as u32);
     let lv = |i: usize| if m % 3 == 0 { [Difficulty::Gentle, Difficulty::Fierce][i % 2] } else { Difficulty::Fierce };
     let mut w = World::new(Config {
-        seed: 100 + m as u64, map: MapKind::ALL[arg(3, m) % MapKind::ALL.len()], size: 112, reveal: false,
+        seed: 100 + m as u64, map: MapKind::ALL[arg(3, m) % MapKind::ALL.len()], size: 112, reveal: false, collapse: true,
         seats: (0..2).map(|i| Seat { civ: Civ::ALL[(m + i * (1 + m / 6 % 3)) % 8], ai: Some(lv(i)) }).collect(),
     });
     let mut worst = (0f64, 0);

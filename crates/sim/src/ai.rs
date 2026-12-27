@@ -141,7 +141,7 @@ impl Ai {
     /// No living rival can be reached on foot.
     fn overseas(&self, w: &World) -> bool {
         let home = Self::ground(w, self.me);
-        (0..w.players.len() as u8).all(|p| p == self.me || w.players[p as usize].defeated || Self::ground(w, p) != home)
+        (0..w.peoples()).all(|p| p == self.me || w.players[p as usize].defeated || Self::ground(w, p) != home)
     }
 
     /// Has anyone else been seen afloat?
@@ -198,6 +198,10 @@ impl Ai {
         let n = v.settlers.len() as i32;
         let goal = self.settler_goal(pl.era);
         let mut stock = pl.stock;
+        // Never eat the seed corn while the famine lasts.
+        if w.fall.is_some() {
+            stock[0] -= w.ration(me) * 3;
+        }
         let mut spend = |c: Cost, keep: Cost| {
             let ok = (0..4).all(|i| stock[i] - keep[i] >= c[i]);
             if ok {
@@ -348,6 +352,14 @@ impl Ai {
                 out.push(Cmd::Work { units: vec![h], building: b.id, queue: false });
             }
         }
+        // Mend what war and earthquakes have cracked, the worst first.
+        let worst = w.bldgs.iter().filter(|b| b.owner == me && b.done && b.hp * 4 < b.max_hp * 3 && w.tick > b.hurt_at + 120).min_by_key(|b| (b.hp as i64 * 1000 / b.max_hp as i64, b.id));
+        if let Some(b) = worst
+            && v.settlers.iter().filter(|s| w.units.get(**s).is_some_and(|u| u.order == Order::Build { b: b.id })).count() < 2
+            && let Some(h) = self.hand(w, v, b.rect().center())
+        {
+            out.push(Cmd::Work { units: vec![h], building: b.id, queue: false });
+        }
         if sites > n / 14 {
             return;
         }
@@ -405,7 +417,8 @@ impl Ai {
         }
         let berries = near(NodeKind::Berry, 12).is_some();
         let fields_goal = if berries && n < 18 { 0 } else { n * 42 / 100 };
-        if cnt(Field) < fields_goal && w.players[me as usize].stock[0] < 500 {
+        let (fields_goal, larder) = if w.fall.is_some() { (fields_goal * 4 / 3, 1500) } else { (fields_goal, 500) };
+        if cnt(Field) < fields_goal && w.players[me as usize].stock[0] < larder {
             let hub = w.bldgs.iter().filter(|b| b.owner == me && b.kind.def().drop & 1 != 0).map(|b| {
                 let c = b.rect().center();
                 let crowd = w.bldgs.iter().filter(|f| f.kind == Field && f.rect().dist(c) < 6 * ONE).count();

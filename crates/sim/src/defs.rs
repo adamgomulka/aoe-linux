@@ -142,6 +142,8 @@ pub enum UnitKind {
     Galley,
     BoardingShip,
     HeavyChariot,
+    SeaRaider,
+    RaiderShip,
 }
 
 pub struct UnitDef {
@@ -190,14 +192,19 @@ const SHIP: UnitDef = UnitDef {
 pub const RADIUS_MAX: i32 = 640;
 
 impl UnitKind {
-    pub const ALL: [UnitKind; 21] = [
+    pub const ALL: [UnitKind; 23] = [
         UnitKind::Settler, UnitKind::Levy, UnitKind::Spearman, UnitKind::Swordsman, UnitKind::RoyalGuard,
         UnitKind::Slinger, UnitKind::Archer, UnitKind::Outrunner, UnitKind::Chariot, UnitKind::Ram,
         UnitKind::SiegeTower, UnitKind::NubianBowman, UnitKind::PanoplyBearer, UnitKind::Sapper, UnitKind::Maryannu,
         UnitKind::Gazelle, UnitKind::FishingBoat, UnitKind::Merchantman, UnitKind::Galley, UnitKind::BoardingShip, UnitKind::HeavyChariot,
+        UnitKind::SeaRaider, UnitKind::RaiderShip,
     ];
     pub fn def(self) -> &'static UnitDef {
         &UNITS[self as usize]
+    }
+    /// Peoples train it. The rest are wild, or come uninvited.
+    pub fn trained(self) -> bool {
+        !matches!(self, UnitKind::Gazelle | UnitKind::SeaRaider | UnitKind::RaiderShip)
     }
     pub fn military(self) -> bool {
         !matches!(self, UnitKind::Settler | UnitKind::Gazelle | UnitKind::FishingBoat | UnitKind::Merchantman)
@@ -219,7 +226,7 @@ impl UnitKind {
     }
 }
 
-static UNITS: [UnitDef; 21] = [
+static UNITS: [UnitDef; 23] = [
     UnitDef { name: "Settler", desc: "Gathers, builds and repairs. The root of everything.", class: Class::Worker, hp: 32,
         speed: spd(115), sight: 6, atk: 3, reload: 32, bonus: &[(Class::Beast, 5)], radius: 260, cost: [50, 0, 0, 0],
         train: 380, from: BuildingKind::Palace, ..BASE },
@@ -276,6 +283,10 @@ static UNITS: [UnitDef; 21] = [
     UnitDef { name: "Three-man Chariot", desc: "Hittite driver, shieldbearer and spearman. Heavier, and slower to turn.", class: Class::Rider, hp: 155,
         atk: 14, armor: [2, 3], speed: spd(170), sight: 8, radius: 400, bonus: &[(Class::Archer, 4), (Class::Infantry, 3), (Class::Siege, 8)],
         cost: [95, 0, 0, 60], train: 600, era: Era::Late, from: BuildingKind::Stables, civ: Some(Civ::Hatti), ..BASE },
+    UnitDef { name: "Sea Raider", desc: "One of the peoples of the sea, with a long slashing sword. Nobody knows whence.", hp: 82, atk: 10, armor: [1, 3],
+        speed: spd(112), bonus: &[(Class::Spear, 3), (Class::Building, 7)], cost: [55, 0, 0, 30], era: Era::Great, ..BASE },
+    UnitDef { name: "Raiders' Ship", desc: "A bird's head at either end, and ten raiders aboard.", hp: 190, speed: spd(185), atk: 10, reload: 40,
+        range: ONE * 6 / 10, armor: [2, 6], hold: 10, bonus: &[(Class::Ship, 10), (Class::Building, 6)], cost: [0, 100, 0, 0], era: Era::Great, ..SHIP },
 ];
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -334,7 +345,7 @@ impl BuildingKind {
         self == BuildingKind::Field
     }
     pub fn trains(self) -> impl Iterator<Item = UnitKind> {
-        UnitKind::ALL.into_iter().filter(move |u| u.def().from == self && *u != UnitKind::Gazelle)
+        UnitKind::ALL.into_iter().filter(move |u| u.def().from == self && u.trained())
     }
     pub fn techs(self) -> impl Iterator<Item = Tech> {
         Tech::ALL.into_iter().filter(move |t| t.def().at == self)

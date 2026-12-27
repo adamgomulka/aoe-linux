@@ -7,6 +7,7 @@
 pub mod ai;
 pub mod cmd;
 pub mod defs;
+pub mod fall;
 pub mod map;
 pub mod math;
 pub mod path;
@@ -16,6 +17,7 @@ pub mod world;
 
 pub use cmd::Cmd;
 pub use defs::*;
+pub use fall::{Sky, Triumph, Woe};
 pub use map::{Map, MapKind, Node, NodeKind, Terrain};
 pub use math::{ONE, Rng, V2};
 pub use pool::{Id, Pool};

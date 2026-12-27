@@ -8,6 +8,7 @@ struct Globals {
     map: vec4f,        // size, water level, fog on, ray tracing on
     screen: vec4f,     // size, 1/size
     mood: vec4f,       // construction dust etc: unused, sun strength, ambient strength, grid overlay
+    fate: vec4f,       // how far the land has dried out; the rest unused
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var s_rep: sampler;
@@ -54,7 +55,7 @@ fn unpack_rgb(c: u32) -> vec3f { return lin(unpack4x8unorm(c).rgb); }
 fn team_color(t: u32) -> vec3f {
     var pal = array<vec3f, 8>(
         vec3f(0.80, 0.16, 0.07), vec3f(0.05, 0.27, 0.62), vec3f(0.07, 0.46, 0.33), vec3f(0.86, 0.55, 0.05),
-        vec3f(0.42, 0.13, 0.52), vec3f(0.72, 0.74, 0.70), vec3f(0.30, 0.22, 0.14), vec3f(0.30, 0.22, 0.14));
+        vec3f(0.42, 0.13, 0.52), vec3f(0.72, 0.74, 0.70), vec3f(0.30, 0.22, 0.14), vec3f(0.075, 0.055, 0.085));
     return pal[t & 7u];
 }
 

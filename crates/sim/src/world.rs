@@ -3,6 +3,7 @@
 use crate::ai::Ai;
 use crate::cmd::Cmd;
 use crate::defs::*;
+use crate::fall::{Fall, Triumph, Woe};
 use crate::map::{self, B_BUILDING, B_GATE, Map, MapKind, NodeKind, Terrain};
 use crate::math::*;
 use crate::pool::{Id, Pool};
@@ -47,6 +48,8 @@ pub struct Config {
     pub seats: Vec<Seat>,
     /// Whole map explored and visible to everyone.
     pub reveal: bool,
+    /// The troubles of the twelfth century come once someone reaches the last era.
+    pub collapse: bool,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,6 +61,8 @@ pub enum Work {
 #[derive(Copy, Clone, Debug, Serialize, Deserialize)]
 pub struct Job {
     pub what: Work,
+    /// What was paid, so that a change of heart returns exactly that.
+    pub cost: Cost,
     pub left: u32,
     pub total: u32,
 }
@@ -159,6 +164,10 @@ pub struct Player {
     pub start: (i32, i32),
     pub stats: Stats,
     pub alarm_at: u32,
+    /// Merchants bring tin: a Merchants' Quarter stands.
+    pub tin: bool,
+    /// How near the people are to rising against the palace.
+    pub unrest: u8,
 }
 impl Player {
     pub fn has(&self, t: Tech) -> bool {
@@ -189,6 +198,7 @@ pub enum Event {
     Explored { owner: u8, at: V2 },
     Boarded { owner: u8, at: V2 },
     Landed { owner: u8, at: V2 },
+    Woe { woe: Woe, owner: u8, at: V2 },
 }
 
 #[derive(Default, Debug, Clone)]
@@ -223,6 +233,8 @@ pub struct World {
     pub winner: Option<u8>,
     /// Tick at which a standing Monument wins, and whose it is.
     pub monument: Option<(u8, u32)>,
+    pub fall: Option<Fall>,
+    pub how: Option<Triumph>,
     #[serde(skip)]
     pub events: Vec<Event>,
     #[serde(skip)]
@@ -254,17 +266,21 @@ impl World {
         assert!((1..=MAX_PLAYERS).contains(&cfg.seats.len()), "1 to {MAX_PLAYERS} players");
         let map = map::generate(cfg.map, cfg.size, cfg.seats.len(), cfg.seed);
         let nn = (map.n * map.n) as usize;
-        let players = cfg.seats.iter().zip(&map.starts).map(|(s, st)| Player {
-            civ: s.civ, era: Era::Early, stock: [220, 220, 120, 0], techs: 0, pop: 0, pop_cap: 0, defeated: false, glut: [0; 4],
-            sight: vec![if cfg.reveal { 2 } else { 0 }; nn], start: *st, stats: Stats::default(), alarm_at: 0,
+        // The raiders have a seat of their own, after everyone else's.
+        let seats = cfg.seats.iter().map(|s| s.civ).zip(map.starts.iter().copied()).chain([(Civ::Babylon, (0, 0))]);
+        let players = seats.enumerate().map(|(i, (civ, start))| Player {
+            civ, era: Era::Early, stock: [220, 220, 120, 0], techs: 0, pop: 0, pop_cap: 0, defeated: false, glut: [0; 4],
+            sight: vec![if cfg.reveal || i == cfg.seats.len() { 2 } else { 0 }; nn], start, stats: Stats::default(), alarm_at: 0,
+            tin: false, unrest: 0,
         });
         let mut w = World {
             players: players.collect(),
+            fall: None, how: None,
             ais: cfg.seats.iter().enumerate().map(|(i, s)| s.ai.map(|d| Ai::new(i as u8, d))).collect(),
             rng: Rng(cfg.seed ^ 0x5EED), tick: 0, map, units: Pool::default(), bldgs: Pool::default(), shots: Vec::new(),
             ghosts: Vec::new(), winner: None, monument: None, events: Vec::new(), grid: Grid::default(), drops: Vec::new(), boarding: Vec::new(), cfg,
         };
-        for p in 0..w.players.len() as u8 {
+        for p in 0..w.peoples() {
             let (sx, sy) = w.players[p as usize].start;
             w.found(p, BuildingKind::Palace, sx - 2, sy - 2, true);
             for (dx, dy) in [(-3, 1), (-3, 3), (3, 0), (3, 2), (0, 4)] {
@@ -335,7 +351,11 @@ impl World {
             Civ::Mycenae => k.sea(),
             _ => false,
         };
-        k.def().cost.map(|v| if cheap { v * 85 / 100 } else { v })
+        self.in_bronze(p, k.def().cost.map(|v| if cheap { v * 85 / 100 } else { v }))
+    }
+    fn in_bronze(&self, p: u8, mut c: Cost) -> Cost {
+        c[Res::Metal as usize] = c[Res::Metal as usize] * self.bronze_price(p) / 100;
+        c
     }
     pub fn building_cost(&self, p: u8, k: BuildingKind) -> Cost {
         let half = self.players[p as usize].civ == Civ::Crete && k == BuildingKind::Harbour;
@@ -343,7 +363,7 @@ impl World {
     }
     pub fn tech_cost(&self, p: u8, t: Tech) -> Cost {
         let less = self.players[p as usize].civ == Civ::Cyprus && t.def().at == BuildingKind::Smithy;
-        t.def().cost.map(|v| if less { v * 3 / 4 } else { v })
+        self.in_bronze(p, t.def().cost.map(|v| if less { v * 3 / 4 } else { v }))
     }
     pub fn train_time(&self, p: u8, k: UnitKind) -> u32 {
         let t = k.def().train;
@@ -449,13 +469,15 @@ impl World {
             Res::Clay => pct += 25 * (pl.civ == Civ::Babylon) as i32 + 20 * pl.has(Tech::KilnWorks) as i32,
             Res::Metal => pct += 25 * (pl.civ == Civ::Cyprus) as i32 + 20 * pl.has(Tech::DeepShafts) as i32,
         }
-        base * pct / 100
+        // Fish do not mind a drought.
+        let dry = if r == Res::Food && from != Some(NodeKind::Fish) { self.harvest(p) } else { 100 };
+        base * pct * dry / 10_000
     }
     /// How much of `buy` 100 of `sell` fetches at an Exchange.
     pub fn trade_rate(&self, p: u8, sell: Res, buy: Res) -> i32 {
         let pl = &self.players[p as usize];
         let g = &pl.glut;
-        let par = if matches!(pl.civ, Civ::Cyprus | Civ::Canaan) { 84 } else { 72 };
+        let par = if matches!(pl.civ, Civ::Cyprus | Civ::Canaan) { 84 } else { 72 } - if self.sky().tin_cut { 12 + 3 * pl.civ.fragility() } else { 0 };
         ((par - g[sell as usize] + g[buy as usize]) * [100, 100, 95, 85][buy as usize] / 100).clamp(14, 110)
     }
     pub fn can_train(&self, p: u8, k: UnitKind) -> Result<(), No> {
@@ -684,6 +706,7 @@ impl World {
         }
         self.step_units();
         self.step_buildings();
+        self.step_fall();
         self.step_shots();
         self.bury();
         self.recount();
@@ -940,6 +963,9 @@ impl World {
             self.map.comp_ok = false;
             self.map.sea_ok &= kind != BuildingKind::Harbour;
             self.bldgs.remove(id);
+            if !matches!(kind, BuildingKind::Palisade | BuildingKind::Field) {
+                self.unrest(owner, 1);
+            }
             self.events.push(Event::Fell { kind, owner, at: r.center() });
         }
     }
@@ -948,6 +974,7 @@ impl World {
         for p in &mut self.players {
             p.pop = 0;
             p.pop_cap = 0;
+            p.tin = false;
         }
         for u in self.units.iter() {
             if let Some(p) = self.players.get_mut(u.owner as usize) {
@@ -955,7 +982,9 @@ impl World {
             }
         }
         for b in self.bldgs.iter().filter(|b| b.done) {
-            self.players[b.owner as usize].pop_cap += b.kind.def().pop;
+            let pl = &mut self.players[b.owner as usize];
+            pl.pop_cap += b.kind.def().pop;
+            pl.tin |= b.kind == BuildingKind::Exchange;
         }
         for p in &mut self.players {
             p.pop_cap = p.pop_cap.min(POP_LIMIT);
@@ -970,8 +999,8 @@ impl World {
             }
             return;
         }
-        let (units, bldgs, n) = (&self.units, &self.bldgs, self.map.n);
-        self.players.par_iter_mut().enumerate().for_each(|(p, pl)| {
+        let (units, bldgs, n, peoples) = (&self.units, &self.bldgs, self.map.n, self.peoples() as usize);
+        self.players[..peoples].par_iter_mut().enumerate().for_each(|(p, pl)| {
             for s in &mut pl.sight {
                 *s = (*s).min(1);
             }
@@ -1026,7 +1055,7 @@ impl World {
     }
 
     fn sample(&mut self) {
-        for p in 0..self.players.len() {
+        for p in 0..self.peoples() as usize {
             let (mut s, mut m) = (0, 0);
             for u in self.units.iter().filter(|u| u.owner as usize == p).flat_map(|u| u.cargo.iter().chain([u])) {
                 if u.kind.military() { m += 1 } else { s += 1 }
@@ -1049,14 +1078,14 @@ impl World {
                     .find(|b| b.kind == BuildingKind::Monument && b.done && b.hp > 0)
                     .map(|b| (b.owner, self.tick + MONUMENT_TICKS));
             } else if self.tick >= at {
-                self.win(p);
+                self.win(p, Triumph::Temple);
                 return;
             }
         }
-        if self.tick % 20 != 0 || self.players.len() < 2 {
+        if self.tick % 20 != 0 || self.peoples() < 2 {
             return;
         }
-        for p in 0..self.players.len() as u8 {
+        for p in 0..self.peoples() {
             if self.players[p as usize].defeated {
                 continue;
             }
@@ -1067,14 +1096,15 @@ impl World {
                 self.defeat(p);
             }
         }
-        let mut left = (0..self.players.len() as u8).filter(|p| !self.players[*p as usize].defeated);
+        let mut left = (0..self.peoples()).filter(|p| !self.players[*p as usize].defeated);
         if let (Some(p), None) = (left.next(), left.next()) {
-            self.win(p);
+            self.win(p, Triumph::Conquest);
         }
     }
 
-    fn win(&mut self, p: u8) {
+    pub(crate) fn win(&mut self, p: u8, how: Triumph) {
         self.winner = Some(p);
+        self.how = Some(how);
         self.sample();
         self.events.push(Event::Won { owner: p });
     }
@@ -1082,12 +1112,12 @@ impl World {
     // ---- persistence ---------------------------------------------------------------
 
     pub fn save(&self) -> Vec<u8> {
-        let mut v = b"CCSAVE03".to_vec();
+        let mut v = b"CCSAVE04".to_vec();
         v.extend(postcard::to_allocvec(self).expect("world serialises"));
         v
     }
     pub fn load(b: &[u8]) -> Result<World, String> {
-        let body = b.strip_prefix(b"CCSAVE03").ok_or("not a Clay & Crown save, or from another version")?;
+        let body = b.strip_prefix(b"CCSAVE04").ok_or("not a Clay & Crown save, or from another version")?;
         let mut w: World = postcard::from_bytes(body).map_err(|e| format!("damaged save: {e}"))?;
         w.map.refresh_comp();
         w.index_units();
