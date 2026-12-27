@@ -45,6 +45,18 @@ The eight are the societies Cline calls the "G8" of their time [C2, preface].
 
 Simplified: each strength stands for one thing a people was known for. None was alone in it.
 
+## Dress and buildings
+
+- **Panoply Bearer**: plates of bronze and a boar's-tusk helmet, after the armour from
+  Dendra. Attested.
+- **Chariot crews**: two for most peoples, three for the Hittites. Attested.
+- **Houses** are of mud brick with flat roofs, as across most of the region. Simplified: every
+  people builds alike, and the Mycenaeans had their own styles.
+- **Granaries** are rows of domed silos, as in Egyptian tomb models and paintings.
+- **The Great Temple** carries a winged sun disc, a sign used in Egypt, Hatti and Assyria.
+  Simplified: it is one building for all eight peoples, who worshipped in very different ones.
+- **Copper** is moved in ingots shaped like an ox hide, as in the Uluburun cargo. Attested.
+
 ## War on land
 
 - **Chariots** are the mounted arm. Cavalry that fought from horseback came later.
@@ -70,10 +82,15 @@ Simplified: each strength stands for one thing a people was known for. None was 
 
 Quantities of tin came only from the Badakhshan region of Afghanistan, overland to
 Mesopotamia and Syria and on by sea [C1, preface and ch. 3]. Cline cites the comparison of
-its importance then with that of oil now. Planned for the game: tin is had by trade, not
-mined, so that broken trade bites.
+its importance then with that of oil now.
+
+In the game copper is mined, and tin comes with trade. A Merchants' Quarter lowers the
+copper price of everything by 15%. Once the collapse cuts the roads, that ends and prices
+rise for everyone. Simplified: tin is not counted as a resource of its own.
 
 ## The collapse
+
+What the sources say:
 
 - **Several troubles at once.** Drought, famine, earthquakes, revolt, raiders and broken
   trade, each making the others worse. None would have been enough alone [C1, ch. 5; C2,
@@ -90,7 +107,23 @@ mined, so that broken trade bites.
 - **Embargo.** A Hittite treaty shut Mycenaean ships out of the way to Assyria [C1, ch. 3].
 - **Iron** spread after the collapse. It was a response, not a cause [C2, ch. 3].
 
-How each people fared [C2, ch. 6, table 5], used for its strength in the game's collapse:
+What the game makes of it:
+
+| In the game | Grade | Note |
+|---|---|---|
+| The troubles last thirteen minutes | Simplified | The real ones were spread over decades, and the drought over far longer |
+| They follow the first Great King | Simplified | A cue for the player. Nobody's greatness caused the collapse, though a tightly linked world was easier to break |
+| Drought first, famine next | Debated | Dry climate is well supported. Its dates, and how much it explains, are argued over |
+| Raiders come twice, the second time by land and sea | Attested | As Ramses III has it at Medinet Habu. How far to trust his account is debated |
+| Raiders strike every people | Simplified | They are recorded on some coasts, not in Assyria or Babylonia |
+| Feathered crowns, round shields, long swords | Attested | One of several kinds of dress in the pictures, used here for all |
+| Ships with a bird's head at each end | Attested | At Medinet Habu |
+| Each town shakes at its own time | Attested | A run of earthquakes, not one |
+| The hungry revolt | Debated | Suggested for some palaces, proved for few |
+| The strongest people left standing wins | Simplified | |
+
+How each people fared [C2, ch. 6, table 5] sets how hard drought, famine, raiders, quakes,
+revolt and lost trade strike it:
 
 | Level | Peoples |
 |---|---|
@@ -102,13 +135,11 @@ How each people fared [C2, ch. 6, table 5], used for its strength in the game's 
 
 Simplified: the game treats all Canaanites as level 1. Ugarit itself was destroyed.
 
-Planned for the game: once a people reaches the last era these troubles begin and build on
-one another, and outlasting them is a way to win.
-
 ## Still open
 
 - Numbers of chariots at Qadesh (1274 BC). Popular accounts differ widely.
 - What each raiding people wore. The pictures and the names do not match up neatly.
+- The six lands are types of country, not real places.
 - Dress and arms of Kassite Babylonia and Middle Assyria, which are thinly recorded.
 - Siege tunnels: a firm text for Assyria in this period.
 

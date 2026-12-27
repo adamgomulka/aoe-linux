@@ -215,9 +215,21 @@ pub fn unseen(m: &Map, sight: &[u8], eye: i32, x: i32, y: i32) -> i32 {
 /// ground. `Err(true)` when only danger bars the way, `Err(false)` when all is seen.
 pub fn explore(m: &Map, q: &Survey) -> Result<Vec<V2>, bool> {
     let nn = (m.n * m.n) as usize;
+    if !q.sight.contains(&0) {
+        return Err(false);
+    }
     let (sx, sy) = (q.from.tx().clamp(0, m.n - 1), q.from.ty().clamp(0, m.n - 1));
     // How deep inside the worst danger a place lies; 0 is safe.
     let depth = |p: V2| q.danger.iter().map(|(c, r)| (r - p.dist(*c)).max(0)).max().unwrap_or(0);
+    // The same for every tile, marked once rather than measured at each step of the search.
+    let mut deep = vec![0i32; nn];
+    for (c, r) in q.danger {
+        let k = r / ONE + 1;
+        for (x, y) in (Rect { x0: c.tx() - k, y0: c.ty() - k, x1: c.tx() + k, y1: c.ty() + k }).tiles().filter(|(x, y)| m.inside(*x, *y)) {
+            let d = &mut deep[m.at(x, y)];
+            *d = (*d).max(r - V2::tile(x, y).dist(*c));
+        }
+    }
     let mut prev = vec![u32::MAX; nn];
     let mut far = vec![0i32; nn];
     let start = m.at(sx, sy);
@@ -243,7 +255,7 @@ pub fn explore(m: &Map, q: &Survey) -> Result<Vec<V2>, bool> {
         if best.is_some_and(|b| far[c] * 2 - 50 > b.0) {
             break;
         }
-        let fear = depth(at);
+        let fear = deep[c];
         for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
             let (nx, ny) = (x + dx, y + dy);
             if !m.free(q.sea, nx, ny, q.who) {
@@ -258,7 +270,7 @@ pub fn explore(m: &Map, q: &Survey) -> Result<Vec<V2>, bool> {
                 continue;
             }
             // Leaving danger is allowed; walking into it, or deeper into it, is not.
-            if depth(V2::tile(nx, ny)) > (fear - 1).max(0) {
+            if deep[i] > (fear - 1).max(0) {
                 barred = true;
                 continue;
             }

@@ -20,6 +20,9 @@ pub(crate) const GRID: i32 = ONE * 2;
 pub(crate) const PATHS_PER_TICK: usize = 96;
 const MONUMENT_TICKS: u32 = 8 * 60 * crate::TPS;
 
+/// How a save of this version begins. Change it whenever `World` changes shape.
+pub const SAVE_TAG: &[u8; 8] = b"CCSAVE04";
+
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Difficulty {
     Gentle,
@@ -1112,12 +1115,12 @@ impl World {
     // ---- persistence ---------------------------------------------------------------
 
     pub fn save(&self) -> Vec<u8> {
-        let mut v = b"CCSAVE04".to_vec();
+        let mut v = SAVE_TAG.to_vec();
         v.extend(postcard::to_allocvec(self).expect("world serialises"));
         v
     }
     pub fn load(b: &[u8]) -> Result<World, String> {
-        let body = b.strip_prefix(b"CCSAVE04").ok_or("not a Clay & Crown save, or from another version")?;
+        let body = b.strip_prefix(&SAVE_TAG[..]).ok_or("not a Clay & Crown save, or from another version")?;
         let mut w: World = postcard::from_bytes(body).map_err(|e| format!("damaged save: {e}"))?;
         w.map.refresh_comp();
         w.index_units();

@@ -10,6 +10,7 @@ const fn p(c: u32) -> Paint {
 }
 const TEAMC: Paint = Paint(0xffffff, TEAM);
 const BRONZE: Paint = Paint(0xc98a3c, METAL);
+const COPPER: Paint = Paint(0xbf6238, METAL);
 const GOLD: Paint = Paint(0xe2b04a, METAL);
 /// Bronze rich in tin, paler and harder than the common sort.
 const PALE: Paint = Paint(0xd8c083, METAL);
@@ -374,9 +375,9 @@ fn steer(m: &mut Model, x: f32, z: f32) {
 }
 /// Copper cast in the shape of a stretched hide.
 fn ingot(m: &mut Model, at: Vec3, r: f32) {
-    m.taper(at, (r, r * 0.62), (r * 0.96, r * 0.58), 0.040, BRONZE);
+    m.taper(at, (r, r * 0.62), (r * 0.96, r * 0.58), 0.040, COPPER);
     for (x, z) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
-        m.cube(at + vec3(x * r * 1.02, 0.0, z * r * 0.66), r * 0.36, 0.040, r * 0.32, BRONZE);
+        m.cube(at + vec3(x * r * 1.02, 0.0, z * r * 0.66), r * 0.36, 0.040, r * 0.32, COPPER);
     }
 }
 
@@ -1627,9 +1628,15 @@ fn prop(q: Prop) -> Model {
         Prop::Timber => logs(b, vec3(0.0, 0.0, 0.0), 0.7, 0.62),
         Prop::Clay => jar(b, p(0xc96f3f)),
         Prop::Metal => {
-            for (x, y, z) in [(-0.15, 0.0, 0.0), (0.15, 0.0, 0.0), (0.0, 0.13, 0.0)] {
-                b.taper(vec3(x, y, z), (0.135, 0.24), (0.095, 0.19), 0.125, BRONZE);
-            }
+            // Tipped up, so that the four corners of the hide show.
+            b.with(Mat4::from_rotation_x(0.55), |m| {
+                for (y, c) in [(0.0, p(0x8f4526)), (0.085, p(0xb35a31))] {
+                    m.taper(vec3(0.0, y, 0.0), (0.33, 0.17), (0.32, 0.16), 0.075, c);
+                    for (sx, sz) in [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
+                        m.cube(vec3(sx * 0.33, y, sz * 0.21), 0.15, 0.075, 0.13, c);
+                    }
+                }
+            });
         }
         Prop::People => {
             body(b, &FOLK, 0.0, false);

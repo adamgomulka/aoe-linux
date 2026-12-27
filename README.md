@@ -1,14 +1,19 @@
 # Clay & Crown
 
-A historical real-time strategy game for Linux, written in Rust. Lead a people from a
-single hearth through four eras: gather, build, raise armies, and outlast your rivals.
+A real-time strategy game of the Late Bronze Age for Linux, written in Rust. Lead one of
+eight real peoples of the eastern Mediterranean from a single palace to the Age of Great
+Kings, by land and by sea. Then see whether they outlast the collapse that ended it.
 
-![A battle between two bronze-era armies](docs/battle.jpg)
+![A Cypriot harbour town, with fishing boats](docs/town.jpg)
 
-Clay & Crown is an original game in the tradition of the classic 1990s historical
-strategy games. Its peoples, eras, units, maps, models, interface, sounds and music were
-all made for it. It is not affiliated with any other game and contains nothing taken from
-one.
+The peoples, soldiers, ships and disasters rest on the history of about 3000 to 1150 BC,
+with Eric H. Cline's *1177 B.C.* and *After 1177 B.C.* as the main sources.
+[The history behind the game](docs/history.md) says what is attested, what is debated and
+what was simplified.
+
+It is an original game in the tradition of the classic 1990s historical strategy games.
+Its code, models, maps, interface, sounds and music were all made for it. It is not
+affiliated with any other game and contains nothing taken from one.
 
 ## Play
 
@@ -28,40 +33,83 @@ cargo run --release
 
 `./install.sh --remove` takes the game out again and leaves your saves alone.
 
-### The goal
+### Three ways to win
 
-Destroy every rival, or raise a Monument in the Crown Era and defend it for eight minutes.
+- **Conquest.** Destroy every rival.
+- **A Great Temple.** Raise one in the Age of Great Kings and hold it for eight minutes.
+- **Endurance.** Be the strongest people still standing when the collapse is over.
 
-1. Select settlers and right-click berries, trees, clay pits or metal veins.
-2. Build Dwellings before you run out of room, and keep the Hearthhall training settlers.
-3. Plant Fields before the berries and elk run out.
-4. Raise two different buildings of your era, then advance at the Hearthhall.
-5. Match your army to theirs: spears stop riders, riders run down archers, archers wear
-   down infantry, blades cut through spears, and rams and stone throwers break walls.
+### First steps
 
-| People | Strengths | Own unit |
-|---|---|---|
-| **Oshari**, People of the Reed Rivers | Food and fields | Reedbow, a rapid archer |
-| **Velmar**, Wardens of the Deep Wood | Timber and building | Thornguard, who shrugs off arrows |
-| **Kethrun**, Smiths of the High Veins | Clay, metal and armour | Hammerer, breaker of walls |
-| **Tamrek**, Riders of the Long Grass | Cheaper, faster riders | Windrider, a mounted archer |
+1. Select settlers and right-click berries, trees, clay pits or copper veins.
+2. Build Houses before you run out of room, and keep the Palace training settlers.
+3. Plant Fields before the berries and gazelles run out. On a shore, build a Harbour and fish.
+4. Raise two different buildings of your era, then advance at the Palace.
+5. Match your army to theirs: spears stop chariots, chariots run down archers, archers wear
+   down infantry, swords cut through spears, and rams and siege towers break walls.
 
-Matches have up to five computer rivals at three skill levels, on four kinds of land and
+### Peoples
+
+| People | Strengths | Own unit | In the collapse |
+|---|---|---|---|
+| **Egyptians** | Food and fields | Nubian Bowman, a rapid archer | Struggle |
+| **Hittites** | Cheaper chariots, trained faster | Three-man Chariot | Fall hardest |
+| **Mycenaeans** | Faster building, cheaper ships | Panoply Bearer, who shrugs off arrows | Fall hard |
+| **Minoans** | Fast ships, fishing, cheap Harbours | | Fall hard |
+| **Cypriots** | Copper, trade, metal crafts | | Flourish |
+| **Canaanites** | Timber and trade | Maryannu, an archer in a light chariot | Flourish |
+| **Assyrians** | Armour and plunder | Sapper, who undermines walls | Hold firm |
+| **Babylonians** | Fields, clay, faster learning | | Hold firm |
+
+Matches have up to five computer rivals at three skill levels, on six kinds of land and
 three map sizes. There is no multiplayer yet.
+
+### The sea
+
+![Raiders, a Merchantman, a Galley and fishing boats at a harbour](docs/ships.jpg)
+
+A Harbour launches four ships: the **Fishing Boat**, the **Merchantman**, which carries ten
+people, the **Galley**, full of archers, and the **Boarding Ship**, which grapples and boards.
+Right-click a Merchantman to go aboard, then right-click dry land to go ashore.
+
+Two lands are made for ships: the **Middle Sea**, with everyone around one shore, and the
+**Broken Isles**, where each people has an island.
+
+### The collapse
+
+![Raiders from the sea come ashore](docs/raiders.jpg)
+
+Two minutes after the first people becomes Great Kings, or by the 47th minute whatever
+happens, the troubles start. They strike everyone and last thirteen minutes:
+
+| Minute | Trouble | What helps |
+|---|---|---|
+| 0 | **Drought** shrinks every harvest but fish | Fishing Boats |
+| 1 | **Famine**: people eat from your stores, and the hungry grow restless | Full stores, Granaries |
+| 2 and 8 | **Sea Peoples** land, the second time by land as well where they can | Walls, towers, Galleys |
+| 3½ | **The tin roads are cut**: arms and barter cost more | Arming early |
+| 4 to 11 | Three **earthquakes** | Stone Footings, repairs |
+| 6 to 12 | **Revolts**, as strong as the unrest | Feeding your people |
+
+Until the roads are cut, a Merchants' Quarter brings tin and makes bronze arms 15% cheaper.
+How hard the troubles strike follows how each people really fared. *Collapse: Never* in the New Game
+menu turns it all off.
 
 ### Controls
 
 | Input | Action |
 |---|---|
 | Left click, drag | Select; double-click selects all of a kind |
-| Right click | Move, gather, attack, build, set the rally point |
+| Right click | Move, gather, attack, build, board, land, set the rally point |
 | Shift + order | Queue orders; train five at once |
 | Q W E R T, A S D F G, Z X C V | Command buttons, by position on the grid |
 | A, then click | Attack-move with soldiers |
+| D | Outrunners and Galleys explore by themselves |
+| F, then click | Set everyone aboard ashore |
 | Arrows or screen edge, wheel, middle drag | Move, zoom, pull the view |
 | \[ and \], Home | Turn the view; reset it |
 | Ctrl + 1 to 9, then 1 to 9 | Make a group; recall it |
-| `.`, H, Space | Next idle settler; your Hearthhall; the latest alarm |
+| `.`, H, Space | Next idle settler or fishing boat; your Palace; the latest alarm |
 | Delete | Destroy what is selected |
 | P, + and - | Pause; change game speed |
 | F5, F9 | Quick save, quick load |
@@ -78,8 +126,7 @@ clay-and-crown sound FILE.wav           write every effect and a minute of music
 
 Settings are kept in `~/.config/clay-and-crown/settings`, and saves in
 `~/.local/share/clay-and-crown/saves`. The game also saves by itself every three minutes.
-
-![A riverside town](docs/town.jpg)
+A save opens only in the version that wrote it. Later versions list it but leave it alone.
 
 ## Hardware
 
@@ -94,15 +141,17 @@ The game is tuned for a 12-core Haswell Xeon with a GeForce RTX 3070 on a 4K scr
   `.cargo/config.toml` for an older processor.
 
 Measured with `clay-and-crown bench` at 3840×2160 with ray tracing on, six computer
-players, 383 units and 252 buildings:
+players, 395 units and 269 buildings:
 
 | View | Median frame | 99th percentile |
 |---|---|---|
-| Close | 10.0 ms (100 frames/s) | 16.7 ms |
-| Normal | 10.1 ms (99 frames/s) | 13.9 ms |
-| Farthest | 10.2 ms (98 frames/s) | 14.0 ms |
+| Close | 10.9 ms (92 frames/s) | 16.5 ms |
+| Normal | 11.0 ms (91 frames/s) | 23.4 ms |
+| Farthest | 11.0 ms (91 frames/s) | 17.4 ms |
 
-One step of the rules takes 0.35 ms, against a budget of 50 ms.
+One step of the rules takes 0.5 ms on average, against a budget of 50 ms. The slowest frames
+are those where a building is finished during a busy step. The benchmark waits for the card
+after each frame, which the game itself does not, so play is a little smoother than this.
 
 Cards without ray tracing use a shadow map instead, chosen automatically. `--software`
 draws on the processor, which works but is far too slow to play.
@@ -112,6 +161,8 @@ draws on the processor, which works but is far too slow to play.
 | Path | Contents |
 |---|---|
 | `crates/sim` | The rules: deterministic, whole-number arithmetic, no graphics |
+| `crates/sim/src/fall.rs` | The collapse |
+| `docs/history.md` | What each part of the game rests on |
 | `crates/game/src/client` | Menus, heads-up display, orders, saves |
 | `crates/game/src/render` | Vulkan renderer (wgpu) and models built in code |
 | `crates/game/src/audio.rs` | Synthesised effects and music |
@@ -124,7 +175,10 @@ cargo clippy --release --workspace --all-targets
 
 The play-through tests drive the real game with mouse and keyboard events, and need a
 Vulkan device. `CC_SHOTS=folder` keeps the pictures they take. `CC_SOFT=1` runs them
-without a graphics card, which takes about nine minutes instead of eight seconds.
+without a graphics card, which takes many minutes instead of about fifteen seconds.
+
+`cargo run --release -p cc-sim --example arena` plays matches between computer players and
+prints who won, how, and what the collapse did to each. Use it to check the balance.
 
 The rules advance only through player commands and always give the same result for the same
 commands, so lockstep multiplayer could be added without changing them.

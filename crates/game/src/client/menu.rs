@@ -41,13 +41,14 @@ fn title(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
     cx.center(Font::Body, 27.0, c, y + 175.0, BONE, "Build a kingdom of the Bronze Age, and see it through the end");
     let bw = 340.0;
     let mut by = y + 252.0;
-    let newest = store.list().first().cloned();
+    let saves = store.list();
+    let newest = saves.iter().find(|s| !s.foreign);
     let mut item = |cx: &mut Cx, label: &str| {
         let hit = cx.button(R::new(c - bw / 2.0, by, bw, 54.0), label, false);
         by += 66.0;
         hit
     };
-    if let Some(s) = &newest
+    if let Some(s) = newest
         && item(cx, "Continue")
     {
         go.push(Go::Load(s.path.clone()));
@@ -55,7 +56,7 @@ fn title(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
     if item(cx, "New Game") {
         go.push(Go::To(Screen::Setup));
     }
-    if newest.is_some() && item(cx, "Load Game") {
+    if !saves.is_empty() && item(cx, "Load Game") {
         store.rescan();
         go.push(Go::To(Screen::Load));
     }
@@ -183,10 +184,10 @@ fn load(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
     for (i, s) in list.iter().take(9).enumerate() {
         let q = R::new(r.x + 36.0, r.y + 104.0 + i as f32 * 60.0, r.w - 72.0 - 112.0, 52.0);
         cx.spot(&s.name, q);
-        let hot = cx.hot(q);
+        let hot = cx.hot(q) && !s.foreign;
         cx.ui.frame(q, if hot { CELL_HI } else { CELL }, if hot { OCHRE } else { LINE }, 5.0, 1.5);
-        cx.text(Font::Bold, 21.0, q.x + 18.0, q.y + 13.0, BONE, &s.name);
-        cx.right(Font::Body, 18.0, q.x + q.w - 18.0, q.y + 15.0, DIM, &s.age);
+        cx.text(Font::Bold, 21.0, q.x + 18.0, q.y + 13.0, if s.foreign { DIM } else { BONE }, &s.name);
+        cx.right(Font::Body, 18.0, q.x + q.w - 18.0, q.y + 15.0, DIM, if s.foreign { "from another version" } else { &s.age });
         if hot && cx.click {
             cx.au.play(crate::audio::Sfx::Click);
             go.push(Go::Load(s.path.clone()));

@@ -2,6 +2,8 @@
 
 use crate::render::world::Shadows;
 use cc_sim::World;
+use cc_sim::world::SAVE_TAG;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -28,6 +30,8 @@ pub struct Saved {
     pub name: String,
     pub age: String,
     pub quick: bool,
+    /// Written by another version of the game, which alone can open it.
+    pub foreign: bool,
 }
 pub struct Store {
     config: PathBuf,
@@ -92,7 +96,15 @@ impl Store {
                 n
             }
         };
-        put(&self.saves.join(format!("{name}.ccsave")), &w.save())
+        let p = self.saves.join(format!("{name}.ccsave"));
+        if foreign(&p) {
+            // Someone may still want to finish that match in the version it came from.
+            let aside = (1..).map(|i| self.saves.join(if i == 1 { format!("{name}, earlier version.ccsave") } else { format!("{name}, earlier version ({i}).ccsave") }));
+            if let Some(to) = aside.into_iter().find(|t| !t.exists()) {
+                std::fs::rename(&p, to).map_err(|e| e.to_string())?;
+            }
+        }
+        put(&p, &w.save())
     }
     pub fn load(&self, p: &Path) -> Result<World, String> {
         World::load(&std::fs::read(p).map_err(|e| e.to_string())?)
@@ -120,7 +132,7 @@ impl Store {
                 _ => one(s / 86400, "day"),
             };
             let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-            std::rc::Rc::new(Saved { quick: name == "Quick save", path, name, age })
+            std::rc::Rc::new(Saved { quick: name == "Quick save", foreign: foreign(&path), path, name, age })
         }).collect();
         self.cache = Some(v.clone());
         v
@@ -128,6 +140,12 @@ impl Store {
     pub fn rescan(&mut self) {
         self.cache = None;
     }
+}
+
+/// A save this version cannot open.
+fn foreign(p: &Path) -> bool {
+    let mut b = [0; SAVE_TAG.len()];
+    std::fs::File::open(p).is_ok_and(|mut f| f.read_exact(&mut b).is_err() || b != *SAVE_TAG)
 }
 
 /// Write beside the target, then swap, so a crash never leaves half a file.

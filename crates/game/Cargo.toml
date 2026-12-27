@@ -2,7 +2,7 @@
 name = "clay-and-crown"
 version.workspace = true
 edition.workspace = true
-description = "Clay & Crown: an original real-time strategy game for Linux"
+description = "Clay & Crown: an original real-time strategy game of the Late Bronze Age for Linux"
 
 [[bin]]
 name = "clay-and-crown"

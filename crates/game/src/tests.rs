@@ -756,7 +756,18 @@ fn odd_settings_and_damaged_saves_are_survived() {
     assert_eq!(list.len(), 2);
     for f in list {
         assert!(s.load(&f.path).is_err());
+        assert_eq!(f.foreign, f.name == "other");
     }
+    // A match from an earlier version is put aside, never written over.
+    for old in [b"CCSAVE01 first", b"CCSAVE02 other"] {
+        std::fs::write(dir.join("saves/Autosave.ccsave"), old).unwrap();
+        s.save(&World::new(duel(3)), 0, Slot::Auto).unwrap();
+        assert!(s.load(&dir.join("saves/Autosave.ccsave")).is_ok());
+    }
+    s.save(&World::new(duel(3)), 0, Slot::Auto).unwrap();
+    assert_eq!(std::fs::read(dir.join("saves/Autosave, earlier version.ccsave")).unwrap(), b"CCSAVE01 first");
+    assert_eq!(std::fs::read(dir.join("saves/Autosave, earlier version (2).ccsave")).unwrap(), b"CCSAVE02 other");
+    assert_eq!(s.list().len(), 5);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
