@@ -84,6 +84,9 @@ fn play(k: u64) -> Result<(), String> {
         if t % 40 == 0 {
             sound(&w).map_err(|e| format!("{name} at {}s: {e}", t / TPS))?;
         }
+        if t % (15 * TPS) == 7 {
+            World::load(&w.save()).map_err(|e| format!("{name} at {}s: a good save is refused: {e}", t / TPS))?;
+        }
         if t % (90 * TPS) == 0 {
             // A world that was saved and opened again goes the same way.
             if twin.take().is_some_and(|b| b.save() != w.save()) {

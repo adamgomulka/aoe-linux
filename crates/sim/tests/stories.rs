@@ -108,6 +108,9 @@ fn every_story_can_be_won() {
             while w.winner.is_none() && w.tick < 40 * 60 * TPS {
                 let orders = if w.tick < late * 40 { vec![] } else { general::general(&w, *tale, &mut march) };
                 w.step(&orders);
+                if w.tick % (15 * TPS) == 3 {
+                    assert_eq!(World::load(&w.save()).map(|w| w.hash()), Ok(w.hash()), "{tale:?}: a good save is refused");
+                }
             }
             w.winner != Some(0)
         })
