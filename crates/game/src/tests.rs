@@ -417,7 +417,7 @@ fn armies_obey_and_battles_look_like_battles() {
     let (x, y) = b.at(V2 { x: field.x, y: field.y - 6 * ONE });
     b.button(Btn::Left, x, y);
     b.run(3);
-    assert!(b.game().w.units.iter().filter(|u| u.owner == 0 && matches!(u.order, Order::AttackMove { .. } | Order::Attack { .. })).count() > 30);
+    assert!(b.game().w.units.iter().filter(|u| u.owner == 0 && matches!(u.order, Order::March { .. } | Order::Attack { .. })).count() > 30);
     b.run(150);
     b.shot("battle");
     b.run(150);
@@ -1243,4 +1243,58 @@ fn kings_write_to_each_other() {
     b.press("Swear a treaty");
     b.run(4);
     assert!(b.game().w.friends(0, 2));
+}
+
+/// Patrol and hold ground by button, take cover by right click, and the alarm by key.
+#[test]
+fn standing_orders_and_the_alarm() {
+    let mut cfg = duel(12);
+    cfg.map = MapKind::OpenSteppe;
+    let mut b = Bot::play("orders", cfg);
+    let near = home(&mut b);
+    let hall = b.game().w.bldgs.iter().find(|q| q.owner == 0 && q.kind == BuildingKind::Palace).unwrap().id;
+    let (x, y) = b.free_spot(BuildingKind::Granary, near, 7);
+    let field = V2::tile(x + 1, y + 1);
+    let men: Vec<Id> = (0..8).map(|i| b.game().w.spawn(0, if i % 2 == 0 { UnitKind::Spearman } else { UnitKind::Archer }, field + V2::new((i % 4 - 2) * ONE, i / 4 * ONE))).collect();
+    b.run(3);
+    b.game().clear();
+    b.game().sel = men.clone();
+    b.run(2);
+    b.press("Hold ground");
+    b.run(3);
+    let all = |b: &mut Bot, f: fn(&Order) -> bool| men.iter().all(|i| b.game().w.units.get(*i).is_some_and(|u| f(&u.order)));
+    assert!(all(&mut b, |o| *o == Order::Hold));
+    b.press("Patrol");
+    assert_eq!(b.game().mode, Mode::Patrol);
+    b.shot("orders-army");
+    let (x, y) = b.aim(near);
+    b.button(Btn::Left, x, y);
+    b.run(3);
+    assert!(all(&mut b, |o| matches!(o, Order::Patrol { .. })), "off on their round");
+    assert_eq!(b.game().mode, Mode::Normal);
+    // Into the Palace.
+    let door = b.game().w.bldgs.get(hall).unwrap().rect().center();
+    let (x, y) = b.aim(door);
+    b.button(Btn::Right, x, y);
+    b.pass(25);
+    assert_eq!(b.game().w.inside(hall).count(), men.len());
+    // The alarm brings the settlers in as well; the same key sends them back.
+    let folk = b.units(UnitKind::Settler).len();
+    b.key(KeyCode::KeyB);
+    b.run(3);
+    assert!(b.game().alarmed());
+    b.pass(25);
+    assert_eq!(b.game().w.inside(hall).count(), men.len() + folk);
+    b.game().clear();
+    b.game().bsel = Some(hall);
+    b.run(3);
+    b.shot("orders-inside");
+    assert!(b.has("Let them out") && b.has("All clear"));
+    b.key(KeyCode::KeyB);
+    b.run(3);
+    assert_eq!(b.game().w.inside(hall).count(), 0);
+    assert_eq!(b.units(UnitKind::Settler).len(), folk);
+    assert!(b.has("Sound the alarm") && !b.has("Let them out"));
+    b.run(30);
+    b.shot("orders-out");
 }

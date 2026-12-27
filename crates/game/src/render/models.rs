@@ -76,6 +76,12 @@ pub enum Prop {
     Bin,
     Explore,
     Unload,
+    Patrol,
+    Hold,
+    /// The alarm.
+    Horn,
+    /// Way out of a building.
+    Doors,
     /// A letter between kings, pressed into clay.
     Tablet,
     Tech(Tech),
@@ -149,7 +155,7 @@ pub fn all() -> Vec<(Id, Model)> {
         v.push((Id::Way(i, false), way(i, false)));
         v.push((Id::Way(i, true), way(i, true)));
     }
-    let mut props = vec![Prop::Food, Prop::Timber, Prop::Clay, Prop::Metal, Prop::People, Prop::Hammer, Prop::Flag, Prop::Swords, Prop::Stop, Prop::Bin, Prop::Explore, Prop::Unload, Prop::Tablet];
+    let mut props = vec![Prop::Food, Prop::Timber, Prop::Clay, Prop::Metal, Prop::People, Prop::Hammer, Prop::Flag, Prop::Swords, Prop::Stop, Prop::Bin, Prop::Explore, Prop::Unload, Prop::Patrol, Prop::Hold, Prop::Horn, Prop::Doors, Prop::Tablet];
     props.extend(Tech::ALL.map(Prop::Tech));
     props.extend((0..4).map(Prop::Era));
     for q in props {
@@ -2245,6 +2251,46 @@ fn prop(q: Prop) -> Model {
                     let at = |t: f32| vec3(t * 0.50, 0.35 + 0.30 * (1.0 - t * t), 0.05);
                     m.rod(at(i as f32 / 4.0 - 1.0), at((i + 1) as f32 / 4.0 - 1.0), 0.040, DARK);
                 }
+            });
+        }
+        Prop::Patrol => {
+            // Two arrows, one there and one back.
+            b.with(Mat4::from_rotation_x(-0.45), |m| {
+                for (s, y, c) in [(1.0f32, 0.52, TEAMC), (-1.0, 0.18, PALEWOOD)] {
+                    m.rod(vec3(-0.44 * s, y, 0.0), vec3(0.18 * s, y, 0.0), 0.060, c);
+                    m.with(Mat4::from_translation(vec3(0.16 * s, y, 0.0)) * Mat4::from_rotation_z(-FRAC_PI_2 * s), |m| { m.lathe(O, &[(0.17, 0.0), (0.005, 0.30)], 10, c); });
+                }
+            });
+        }
+        Prop::Hold => {
+            // A tall shield planted in the ground, and a spear beside it.
+            b.rod(vec3(0.34, 0.0, -0.04), vec3(0.34, 0.92, -0.04), 0.028, WOOD).spike(vec3(0.34, 0.90, -0.04), vec3(0.34, 1.12, -0.04), 0.06, 0.004, BRONZE);
+            b.with(Mat4::from_translation(vec3(-0.08, 0.02, 0.05)) * Mat4::from_rotation_x(-0.18), |m| {
+                m.cube(vec3(0.0, 0.32, 0.0), 0.56, 0.64, 0.07, LEATHER);
+                m.with(Mat4::from_translation(vec3(0.0, 0.62, -0.035)) * Mat4::from_rotation_x(FRAC_PI_2), |m| { m.lathe(O, &[(0.28, 0.0), (0.28, 0.07)], 18, LEATHER); });
+                m.cube(vec3(0.0, 0.40, 0.045), 0.40, 0.12, 0.02, TEAMC);
+                m.ball(vec3(0.0, 0.60, 0.05), vec3(0.09, 0.09, 0.05), 10, BRONZE);
+            });
+        }
+        Prop::Horn => {
+            // A curved horn with a bronze mouth and rim.
+            b.with(Mat4::from_translation(vec3(-0.02, 0.02, 0.0)), |m| {
+                let at = |t: f32| vec3(-0.44 + 0.80 * t, 0.62 - 1.75 * t * (1.0 - t) + 0.12 * t, 0.0);
+                for i in 0..10 {
+                    let (a, z) = (i as f32 / 10.0, (i + 1) as f32 / 10.0);
+                    m.spike(at(a), at(z), 0.035 + 0.13 * a * a, 0.035 + 0.13 * z * z, if i % 4 == 3 { p(0xb89b6c) } else { p(0xe2cfa4) });
+                }
+                m.spike(at(0.96), at(1.05), 0.165, 0.215, BRONZE);
+                m.spike(at(-0.06), at(0.03), 0.050, 0.040, BRONZE);
+            });
+        }
+        Prop::Doors => {
+            // A doorway with an arrow leading out of it.
+            for x in [-0.30f32, 0.30] { b.cube(vec3(x, 0.40, -0.12), 0.14, 0.80, 0.16, BRICK); }
+            b.cube(vec3(0.0, 0.86, -0.12), 0.86, 0.14, 0.20, WOOD).cube(vec3(0.0, 0.40, -0.18), 0.48, 0.80, 0.03, DARK);
+            b.with(Mat4::from_translation(vec3(0.0, 0.46, 0.0)) * Mat4::from_rotation_x(std::f32::consts::PI - 0.35), |m| {
+                m.rod(vec3(0.0, -0.16, 0.0), vec3(0.0, 0.14, 0.0), 0.060, TEAMC);
+                m.lathe(vec3(0.0, 0.12, 0.0), &[(0.17, 0.0), (0.005, 0.28)], 10, TEAMC);
             });
         }
         Prop::Unload => {

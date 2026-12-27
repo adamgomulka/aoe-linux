@@ -297,7 +297,7 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
         (M::Prop(Prop::Era(1)), "Enter a new era", "Raise two different buildings of your current era, then advance at the Palace. New eras open soldiers, crafts and buildings."),
         (M::Unit(UnitKind::Merchantman), "Take to the sea", "Build a Harbour on a shore. Right-click a Merchantman to board it, then right-click dry land to go ashore."),
         (M::Unit(UnitKind::Caravan), "Trade abroad", "Caravans from the Merchants' Quarter and empty merchant ships follow roads out of the land and bring goods home. Robbers keep what they take."),
-        (M::Prop(Prop::Swords), "Fight with the right arms", "Spears stop chariots. Chariots run down archers. Archers wear down infantry. Swords cut through spears. Rams and siege towers break walls."),
+        (M::Prop(Prop::Swords), "Fight with the right arms", "Spears stop chariots. Chariots run down archers. Archers wear down infantry. Swords cut through spears. Rams and siege towers break walls. Right-click your Palace or a Watchtower to take cover inside."),
         (M::Unit(UnitKind::SeaRaider), "Outlast the collapse", "The first Great King brings on the end of the age. Fill your stores, build Granaries, fish, and mend walls after earthquakes. The hungry revolt."),
         (M::Building(BuildingKind::Monument, true), "Win", "Destroy every rival, hold a Great Temple for eight minutes, or be the strongest people when the collapse ends."),
     ];
@@ -314,6 +314,9 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
         ("Shift + order", "Queue orders; train five at once"),
         ("Q W E R T ...", "Command buttons, by position on the grid"),
         ("A, then click", "Attack-move with soldiers"),
+        ("Z, then click", "Patrol between here and there"),
+        ("X", "Hold ground: strike, but do not chase"),
+        ("B", "Alarm: settlers take cover; again for all clear"),
         ("Arrows, screen edge", "Move the view"),
         ("Wheel", "Zoom"),
         ("Middle drag", "Pull the view"),
@@ -333,7 +336,7 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
     ] {
         cx.text(Font::Bold, 19.0, b, y, OCHRE, k);
         cx.text(Font::Body, 19.0, b + 200.0, y, BONE, d);
-        y += 31.0;
+        y += 30.0;
     }
     if cx.button(R::new(r.x + r.w - 200.0, r.y + r.h - 74.0, 164.0, 50.0), "Back", false) {
         go.push(Go::Back);

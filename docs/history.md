@@ -163,6 +163,15 @@ Simplified: each strength stands for one thing a people was known for. None was 
   ruling house takes a town with them in seven days [B, ch. 22]. Attested. That a tower's
   archers can bring down a building is simplified, and so is giving towers to everyone: at
   Megiddo the Egyptians had to starve the town out for seven months [B, ch. 28].
+- **Taking cover, the alarm and patrols** follow the standing orders for a Hittite governor on the
+  border, whose title means lord of the lookout tower. Scouts held the towers by day and reported
+  any sign of an enemy at once. In the evening they brought the workers and animals outside the
+  walls into the city, barred the gates and slept behind them. In the morning they looked over the
+  ground, went back to their towers, and only then were people and herds let out again
+  [BE, pp. 269-271]. Attested. So is the advice a king of Ugarit got when the ships came: wall
+  your towns, bring your foot soldiers and chariots inside, and watch for the enemy [C1, ch. 5].
+  Simplified: in the game chariots stay outside. That the alarm is a horn, and that arrows fly
+  thicker from a full building, is invented.
 - **No stone throwers.** The catapult is traditionally dated to Syracuse in 399 BC, and
   machines that threw stones came later.
 

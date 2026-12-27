@@ -85,6 +85,15 @@ Egypt's Royal Guard are Sherden in horned helmets, sea raiders taken into the ki
 A Physician looks after wounded people and animals nearby without being told. Send him with an
 army by attack-move and he stops for whoever is hurt, or right-click someone to have them seen to.
 
+**Standing orders.** An army sent by attack-move marches as one body, the fast waiting for the
+slow. Soldiers can patrol between two places, or hold their ground and strike only what comes
+within reach.
+
+**Taking cover.** Right-click your own Palace or a Watchtower to send people inside. Nobody there
+can be hurt, wounds mend, and the building shoots more arrows. Press B to sound the alarm:
+settlers and caravans close by run for the nearest door. Press it again to send them back to
+what they were doing. A Palace holds twenty and a Watchtower six. Horses and machines stay out.
+
 In place of the War Chariot, Mycenaeans and Minoans have the Chariot Warrior, who rides to the
 fight and steps down to strike.
 
@@ -160,6 +169,9 @@ menu turns it all off.
 | Shift + order | Queue orders; train five at once |
 | Q W E R T, A S D F G, Z X C V | Command buttons, by position on the grid |
 | A, then click | Attack-move with soldiers |
+| Z, then click | Patrol between here and there |
+| X | Hold ground |
+| B | Sound the alarm; again for all clear |
 | D | Outrunners and Galleys explore by themselves |
 | F, then click | Set everyone aboard ashore |
 | Arrows or screen edge, wheel, middle drag | Move, zoom, pull the view |

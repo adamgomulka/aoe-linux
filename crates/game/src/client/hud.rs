@@ -123,6 +123,7 @@ impl Game {
                 _ => {}
             }
         }
+        let hidden = self.w.within.iter().filter(|x| x.1.owner == self.me).count();
         let town = self.tale().is_none_or(|d| d.town);
         if town {
             let q = R::new(12.0, 10.0, 690.0, 50.0);
@@ -143,7 +144,7 @@ impl Game {
             cx.icon(M::Prop(Prop::People), R::new(x, q.y + 4.0, 42.0, 42.0), WHITE);
             cx.text(Font::Bold, 24.0, x + 42.0, q.y + 9.0, if pop >= cap { BAD } else { BONE }, &format!("{pop}/{cap}"));
             if cx.hot(R::new(x, q.y, 130.0, q.h)) {
-                cx.tip = Some(Tip { title: "People".into(), body: format!("{pop} of {cap} housed. Houses and Palaces make room, up to {POP_LIMIT}."), cost: None, why: None });
+                cx.tip = Some(Tip { title: "People".into(), body: format!("{pop} of {cap} housed.{} Houses and Palaces make room, up to {POP_LIMIT}.", if hidden > 0 { format!(" {hidden} are behind walls.") } else { String::new() }), cost: None, why: None });
             }
         } else {
             // An army in the field has nothing to count but its men.
@@ -455,6 +456,18 @@ impl Game {
             cx.text(Font::Body, 19.0, tx, y + 84.0, if b.crew == 0 { BAD } else { BONE }, &c);
             return;
         }
+        if self.w.can_shelter(self.me, b.id) {
+            let n: i32 = self.w.inside(b.id).map(|u| u.kind.def().pop).sum();
+            if n > 0 {
+                let at = R::new(tx + nw + 18.0, y - 1.0, 230.0, 30.0);
+                cx.icon(M::Prop(Prop::People), R::new(at.x, at.y, 30.0, 30.0), WHITE);
+                let v = self.w.volley(b);
+                cx.text(Font::Bold, 19.0, at.x + 34.0, at.y + 4.0, BONE, &format!("{n} of {} inside", b.kind.shelter()));
+                if cx.hot(at) {
+                    cx.tip = Some(Tip { title: "Behind the walls".into(), body: format!("Nobody inside can be hurt, and wounds mend. This building now shoots {v} arrow{} at a time.", if v == 1 { "" } else { "s" }), cost: None, why: None });
+                }
+            }
+        }
         if b.queue.is_empty() {
             let t = match b.kind {
                 BuildingKind::Field => format!("{} food left in this sowing.", b.food.max(0)),
@@ -467,6 +480,19 @@ impl Game {
                 _ => d.desc.to_string(),
             };
             cx.para(19.0, tx, y + 60.0, q.w - 190.0, DIM, &t);
+            // Who is inside, by kind.
+            let mut kinds: Vec<(UnitKind, i32)> = Vec::new();
+            for u in self.w.inside(b.id) {
+                match kinds.iter_mut().find(|k| k.0 == u.kind) {
+                    Some(k) => k.1 += 1,
+                    None => kinds.push((u.kind, 1)),
+                }
+            }
+            for (i, (k, n)) in kinds.into_iter().take(7).enumerate() {
+                let x = tx + i as f32 * 76.0;
+                cx.icon(self.pic(k), R::new(x, y + 94.0, 40.0, 40.0), WHITE);
+                cx.text(Font::Bold, 19.0, x + 40.0, y + 104.0, BONE, &n.to_string());
+            }
             return;
         }
         let me = &self.w.players[self.me as usize];

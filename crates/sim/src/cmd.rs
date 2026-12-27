@@ -46,6 +46,17 @@ pub enum Cmd {
     Decline { from: u8 },
     /// Call a treaty off, with notice.
     Renounce { with: u8 },
+    /// Advance as one body, fighting whatever is met.
+    March { units: Vec<Id>, to: V2, queue: bool },
+    /// Guard the way between here and there.
+    Patrol { units: Vec<Id>, to: V2 },
+    Hold { units: Vec<Id> },
+    /// Take cover inside.
+    Shelter { units: Vec<Id>, building: Id, queue: bool },
+    /// Every settler close by runs for the nearest door.
+    Alarm,
+    /// Everyone out of a building, or of all of them.
+    AllClear { building: Option<Id> },
 }
 
 /// Tiles of a straight wall between two points, connected orthogonally.
@@ -258,6 +269,27 @@ impl World {
                 }
             }
             Cmd::Resign => self.defeat(p),
+            Cmd::March { units, to, queue } => {
+                let ids = self.own_units(p, &units);
+                for (id, to, pace) in self.pace(self.formation(&ids, to)) {
+                    self.give(id, Order::March { to, pace }, queue);
+                }
+            }
+            Cmd::Patrol { units, to } => {
+                let ids: Vec<Id> = self.own_units(p, &units).into_iter().filter(|i| self.soldier(*i)).collect();
+                for (id, to) in self.formation(&ids, to) {
+                    let from = self.units.get(id).unwrap().pos;
+                    self.give(id, Order::Patrol { to, from }, false);
+                }
+            }
+            Cmd::Hold { units } => {
+                for id in self.own_units(p, &units).into_iter().filter(|i| self.soldier(*i)).collect::<Vec<_>>() {
+                    self.give(id, Order::Hold, false);
+                }
+            }
+            Cmd::Shelter { units, building, queue } => self.take_cover(p, &units, building, queue),
+            Cmd::Alarm => self.sound_alarm(p),
+            Cmd::AllClear { building } => self.come_out(p, building),
             Cmd::Gift { to, res, n } => self.send_gift(p, to, res, n),
             Cmd::Treaty { with } => self.swear(p, with),
             Cmd::Decline { from } => self.decline(p, from),
@@ -441,6 +473,21 @@ impl World {
         out
     }
 
+    fn soldier(&self, id: Id) -> bool {
+        self.units.get(id).is_some_and(|u| u.kind.military() || u.kind.heals())
+    }
+    /// How fast each may go for all to get there together: the slowest at his best, those with
+    /// further to walk as much quicker as they can.
+    fn pace(&self, slots: Vec<(Id, V2)>) -> Vec<(Id, V2, u16)> {
+        let of = |id: Id, to: V2| self.units.get(id).map(|u| (u.pos.dist(to) as i64, self.unit_speed(u.owner, u.kind).max(1) as i64)).unwrap_or((0, 1));
+        let slow = slots.iter().map(|(i, t)| of(*i, *t).1).min().unwrap_or(1);
+        let time = slots.iter().map(|(i, t)| of(*i, *t)).map(|(d, v)| d * 64 / v).max().unwrap_or(0).max(1);
+        slots.into_iter().map(|(i, t)| {
+            let (d, v) = of(i, t);
+            (i, t, (d * 64 / time).clamp(slow, v) as u16)
+        }).collect()
+    }
+
     /// First order for a freshly trained unit.
     pub fn rally(&mut self, id: Id, rally: Option<(V2, u32)>) {
         let Some(kind) = self.units.get(id).map(|u| u.kind) else { return };
@@ -510,7 +557,7 @@ pub fn ring(cx: i32, cy: i32, r: i32) -> impl Iterator<Item = (i32, i32)> {
 
 pub(crate) fn goal_of(o: &Order) -> Option<Goal> {
     match o {
-        Order::Move { to } | Order::AttackMove { to } => Some(Goal::Point(*to)),
+        Order::Move { to } | Order::AttackMove { to } | Order::March { to, .. } | Order::Patrol { to, .. } => Some(Goal::Point(*to)),
         Order::Land { at, .. } => Some(Goal::Point(*at)),
         _ => None,
     }

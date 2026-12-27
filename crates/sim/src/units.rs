@@ -37,6 +37,14 @@ pub enum Order {
     Tend { who: Id, home: Option<V2> },
     /// Trade abroad by a road, back and forth.
     Venture { road: u8 },
+    /// Like `AttackMove`, no faster than `pace`, so that an army arrives together.
+    March { to: V2, pace: u16 },
+    /// Walk to and fro between two places and fight whoever turns up.
+    Patrol { to: V2, from: V2 },
+    /// Stand still, striking only what comes within reach.
+    Hold,
+    /// Take cover in a building.
+    Shelter { b: Id },
 }
 
 /// What a unit is visibly doing, for the renderer.
@@ -136,6 +144,10 @@ impl Unit {
         let next = self.pending.pop_front().unwrap_or(Order::Idle);
         self.begin(next);
     }
+    /// On the march nobody runs ahead.
+    fn no_faster(&self, speed: i32) -> i32 {
+        if let Order::March { pace, .. } = self.order { speed.min(pace as i32) } else { speed }
+    }
     pub fn idle(&self) -> bool {
         self.order == Order::Idle
     }
@@ -162,6 +174,7 @@ impl World {
             self.units.put(i, u);
         }
         self.embark();
+        self.step_shelter();
         self.step_trade();
         self.solve_paths();
         self.move_all();
@@ -208,6 +221,30 @@ impl World {
                     u.done();
                 }
             }
+            // Broken off for a fight, these wait at the head of the queue.
+            Order::March { .. } | Order::Patrol { .. } => {
+                // Guards go back to their round, however tempting the chase.
+                let home = matches!(u.order, Order::Patrol { .. }).then_some(u.pos);
+                let met = if !(self.tick as usize + i).is_multiple_of(8) {
+                    None
+                } else if u.kind.heals() {
+                    self.patient(u, 5 * ONE).map(|who| Order::Tend { who, home })
+                } else {
+                    self.acquire(u, u.kind.def().sight * ONE).map(|target| Order::Attack { target, home })
+                };
+                if let Some(o) = met {
+                    u.pending.push_front(u.order);
+                    u.order = o;
+                    u.halt();
+                } else if u.nav == Nav::There {
+                    match u.order {
+                        Order::Patrol { to, from } => u.begin(Order::Patrol { to: from, from: to }),
+                        _ => u.done(),
+                    }
+                }
+            }
+            Order::Hold => self.hold(u, i),
+            Order::Shelter { b } => self.shelter(u, b),
             Order::Attack { target, home } => self.fight(u, i, target, home),
             Order::Gather { node, kind, near } => self.gather(u, i, node, kind, near),
             Order::Farm { b } => self.farm(u, b),
@@ -325,21 +362,7 @@ impl World {
         }
         if range <= reach {
             u.halt();
-            u.face = at - u.pos;
-            u.pose = Pose::Fight;
-            if u.cooldown == 0 {
-                u.cooldown = d.reload;
-                u.swing = 0;
-                let shot = if game && u.kind == UnitKind::Settler { Some(ShotKind::Javelin) } else { d.shot };
-                let blow = Blow { atk: self.unit_attack(u.owner, u.kind), dmg: d.dmg, bonus: Bonus::Of(u.kind), owner: u.owner, from: Some(u.id) };
-                match shot {
-                    Some(k) => self.shoot(k, u.pos, target, at, blow),
-                    None => {
-                        self.events.push(Event::Hit { at, blade: d.dmg == Dmg::Blade });
-                        self.strike(target, blow);
-                    }
-                }
-            }
+            self.blow(u, target, at, if game && u.kind == UnitKind::Settler { Some(ShotKind::Javelin) } else { d.shot });
             return;
         }
         // Chase, re-aiming now and then as the target moves.
@@ -362,6 +385,64 @@ impl World {
         if home.is_some() && (self.tick as usize + i) % 24 == 0 && let Some(t) = self.acquire(u, range.max(ONE)) && t != target {
             u.order = Order::Attack { target: t, home };
             u.halt();
+        }
+    }
+
+    /// Strike or shoot at something within reach, once the last blow is over.
+    fn blow(&mut self, u: &mut Unit, target: Target, at: V2, shot: Option<ShotKind>) {
+        let d = u.kind.def();
+        u.face = at - u.pos;
+        u.pose = Pose::Fight;
+        if u.cooldown > 0 {
+            return;
+        }
+        u.cooldown = d.reload;
+        u.swing = 0;
+        let blow = Blow { atk: self.unit_attack(u.owner, u.kind), dmg: d.dmg, bonus: Bonus::Of(u.kind), owner: u.owner, from: Some(u.id) };
+        match shot {
+            Some(k) => self.shoot(k, u.pos, target, at, blow),
+            None => {
+                self.events.push(Event::Hit { at, blade: d.dmg == Dmg::Blade });
+                self.strike(target, blow);
+            }
+        }
+    }
+
+    /// Stand fast. Physicians mend whoever lies next to them.
+    fn hold(&mut self, u: &mut Unit, i: usize) {
+        if u.nav != Nav::Rest {
+            u.halt();
+        }
+        let d = u.kind.def();
+        if u.cooldown > 0 {
+            if u.swing < d.reload && d.atk > 0 {
+                u.pose = Pose::Fight;
+            }
+            return;
+        }
+        if !(self.tick as usize + i).is_multiple_of(3) {
+            return;
+        }
+        if u.kind.heals() {
+            let near = d.radius + RADIUS_MAX + ONE * 6 / 10;
+            if let Some(who) = self.patient(u, near) {
+                self.tend(u, i, who, None);
+                u.order = Order::Hold;
+                u.halt();
+            }
+            return;
+        }
+        let mut reach = self.unit_range(u.owner, u.kind) + d.radius;
+        if d.shot.is_none() {
+            reach = reach.max(REACH);
+        }
+        let Some(t) = self.acquire(u, reach + RADIUS_MAX) else { return };
+        let (gap, at) = match t {
+            Target::Unit(id) => self.units.get(id).map(|t| (t.pos.dist(u.pos) - t.kind.def().radius, t.pos)).unwrap(),
+            Target::Building(id) => self.bldgs.get(id).map(|b| (b.rect().dist(u.pos), b.rect().center())).unwrap(),
+        };
+        if gap <= reach {
+            self.blow(u, t, at, d.shot);
         }
     }
 
@@ -935,7 +1016,7 @@ impl World {
                 let last = u.path.last().copied().unwrap_or(to);
                 if to.dist(last) < ONE / 8 || at as usize >= u.path.len() {
                     u.nav = Nav::There;
-                } else if went.len() < speed / 3 || blocked {
+                } else if went.len() < u.no_faster(speed) / 3 || blocked {
                     u.stuck += 1;
                     let near = to.dist(last) < ONE * 2;
                     if near && u.stuck > 14 && matches!(u.goal, Goal::Point(_)) {
@@ -961,7 +1042,7 @@ impl World {
         if u.hp <= 0 {
             return (u.pos, false, u.step);
         }
-        let mut speed = self.unit_speed(u.owner, u.kind);
+        let mut speed = u.no_faster(self.unit_speed(u.owner, u.kind));
         let sea = u.kind.sea();
         if !sea && self.map.inside(u.pos.tx(), u.pos.ty()) && self.map.terrain[self.map.at(u.pos.tx(), u.pos.ty())] == crate::Terrain::Shallow {
             speed = speed * 7 / 10;

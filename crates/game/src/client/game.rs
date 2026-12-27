@@ -19,6 +19,8 @@ pub enum Mode {
     Attack,
     /// Choosing where a ship sets its passengers down.
     Unload,
+    /// Choosing the far end of a round.
+    Patrol,
     Place(BuildingKind),
     /// Corner already chosen, if any.
     Wall(Option<(i32, i32)>),
@@ -43,6 +45,12 @@ pub enum Act {
     Page(Page),
     Place(BuildingKind),
     Attack,
+    Patrol,
+    Hold,
+    /// Everyone indoors, or everyone back to work.
+    Alarm,
+    /// Out of the chosen building.
+    Doors,
     Explore,
     Unload,
     Venture(u8),
@@ -647,6 +655,9 @@ impl Game {
         if cx.key(KeyCode::Period) {
             self.next_idle(cx);
         }
+        if cx.key(KeyCode::KeyB) && live && self.w.story.is_none() {
+            self.alarm(cx);
+        }
         if cx.key(KeyCode::KeyH) {
             let halls: Vec<(Id, V2)> = self.w.bldgs.iter().filter(|b| b.owner == self.me && matches!(b.kind, BuildingKind::Palace | BuildingKind::Tent)).map(|b| (b.id, b.rect().center())).collect();
             if let Some((id, at)) = halls.iter().position(|h| Some(h.0) == self.bsel).map(|i| halls[(i + 1) % halls.len()]).or(halls.first().copied()) {
@@ -721,6 +732,17 @@ impl Game {
                     if !cx.shift {
                         self.mode = Mode::Normal;
                     }
+                }
+                if cx.rclick {
+                    self.mode = Mode::Normal;
+                }
+            }
+            Mode::Patrol => {
+                if cx.click && !cx.over {
+                    self.cmds.push(Cmd::Patrol { units: self.mine(), to: at });
+                    self.mark(at, BAD);
+                    cx.au.play(Sfx::OrderArms);
+                    self.mode = Mode::Normal;
                 }
                 if cx.rclick {
                     self.mode = Mode::Normal;
@@ -927,6 +949,22 @@ impl Game {
                 cx.au.play(Sfx::Order);
                 return;
             }
+            // Soldiers sent to a Palace or a Watchtower man its walls.
+            Hit::Building(b) if self.w.can_shelter(self.me, b) => {
+                let b = self.w.bldgs.get(b).unwrap();
+                let (to, building, whole) = (b.rect().center(), b.id, b.hp >= b.max_hp);
+                // Settlers come for shelter only when there is nothing to mend or to hand in.
+                let (work, hide): (Vec<Id>, Vec<Id>) = units.into_iter().partition(|i| self.w.units.get(*i).is_some_and(|u| u.kind == UnitKind::Settler && (u.carry > 0 && b.kind.def().drop & (1 << u.carry_res as u8) != 0 || !whole)));
+                if !work.is_empty() {
+                    self.cmds.push(Cmd::Work { units: work, building, queue });
+                }
+                if !hide.is_empty() {
+                    self.cmds.push(Cmd::Shelter { units: hide, building, queue });
+                }
+                self.mark(to, GOOD);
+                cx.au.play(if arms { Sfx::OrderArms } else { Sfx::Order });
+                return;
+            }
             // A laden ship sent onto dry land puts its people ashore there.
             Hit::Ground if !self.w.map.wet(at.tx(), at.ty()) && !self.laden().is_empty() => {
                 let laden = self.laden();
@@ -955,6 +993,24 @@ impl Game {
         self.cmds.push(cmd);
         self.mark(to, color);
         cx.au.play(if arms { Sfx::OrderArms } else { Sfx::Order });
+    }
+    /// Are settlers hiding, or running to?
+    pub fn alarmed(&self) -> bool {
+        let folk = |u: &Unit| u.owner == self.me && !u.kind.military();
+        self.w.within.iter().any(|w| folk(&w.1)) || self.w.units.iter().any(|u| folk(u) && matches!(u.order, Order::Shelter { .. }))
+    }
+    fn alarm(&mut self, cx: &mut Cx) {
+        if self.alarmed() {
+            self.cmds.push(Cmd::AllClear { building: None });
+            self.note("All clear: back to work", GOOD);
+            cx.au.play(Sfx::Order);
+        } else if self.w.bldgs.iter().any(|b| self.w.can_shelter(self.me, b.id)) {
+            self.cmds.push(Cmd::Alarm);
+            self.note("The alarm sounds: settlers run for cover", BAD);
+            cx.au.play(Sfx::Alarm);
+        } else {
+            self.deny(cx, "There is no Palace or Watchtower to run to");
+        }
     }
     /// A road and the way it leads, for there can be two of a kind.
     pub fn road_name(&self, i: u8) -> String {
@@ -997,7 +1053,7 @@ impl Game {
         };
         self.cmds.push(match foe {
             Some(target) => Cmd::Attack { units, target, queue: cx.shift },
-            None => Cmd::Move { units, to: at, attack: true, queue: cx.shift },
+            None => Cmd::March { units, to: at, queue: cx.shift },
         });
         self.mark(at, BAD);
         cx.au.play(Sfx::OrderArms);
@@ -1032,8 +1088,15 @@ impl Game {
                         v.push(cell(1, M::Building(BuildingKind::Watchtower, late), "War buildings", "Training grounds and defences.", Act::Page(Page::War)));
                     }
                     if arms {
-                        let mut c = cell(5, M::Prop(Prop::Swords), "Attack-move", "Advance and fight anything met on the way. Then click a place or a target.", Act::Attack);
+                        let mut c = cell(5, M::Prop(Prop::Swords), "Attack-move", "Advance as one body and fight anything met on the way. Then click a place or a target.", Act::Attack);
                         c.on = self.mode == Mode::Attack;
+                        v.push(c);
+                        let all = |f: fn(&Order) -> bool| mine.iter().filter_map(|i| self.w.units.get(*i)).filter(|u| u.kind.military()).all(|u| f(&u.order));
+                        let mut c = cell(10, M::Prop(Prop::Patrol), "Patrol", "Walk to and fro between here and there, and fight whoever turns up. Then click the far end.", Act::Patrol);
+                        c.on = self.mode == Mode::Patrol || all(|o| matches!(o, Order::Patrol { .. }));
+                        v.push(c);
+                        let mut c = cell(11, M::Prop(Prop::Hold), "Hold ground", "Stand here and strike only what comes within reach, without giving chase.", Act::Hold);
+                        c.on = all(|o| *o == Order::Hold);
                         v.push(c);
                     }
                     if self.explorers().next().is_some() {
@@ -1111,6 +1174,21 @@ impl Game {
                 c.block = self.w.can_research(me, t).err().map(no_text);
                 v.push(c);
             }
+            if self.w.can_shelter(me, b.id) {
+                let mut c = if self.alarmed() {
+                    cell(12, M::Prop(Prop::Horn), "All clear", "Everyone out of every building and back to work. The key B does the same from anywhere.", Act::Alarm)
+                } else {
+                    cell(12, M::Prop(Prop::Horn), "Sound the alarm", "Settlers and caravans close by run for the nearest Palace or Watchtower with room. The key B does the same from anywhere.", Act::Alarm)
+                };
+                c.on = self.alarmed();
+                v.push(c);
+                let n = self.w.inside(b.id).count();
+                if n > 0 {
+                    let mut c = cell(13, M::Prop(Prop::Doors), "Let them out", "Everyone out of this building.", Act::Doors);
+                    c.badge = n.to_string();
+                    v.push(c);
+                }
+            }
             if b.kind == BuildingKind::Palace
                 && let Some(e) = self.w.players[me as usize].era.next()
             {
@@ -1172,6 +1250,10 @@ impl Game {
             Act::Place(BuildingKind::Palisade) => self.mode = Mode::Wall(None),
             Act::Place(k) => self.mode = Mode::Place(k),
             Act::Attack => self.mode = Mode::Attack,
+            Act::Patrol => self.mode = Mode::Patrol,
+            Act::Hold => self.cmds.push(Cmd::Hold { units: self.mine() }),
+            Act::Alarm => self.alarm(cx),
+            Act::Doors => self.cmds.push(Cmd::AllClear { building: Some(building) }),
             Act::Explore => {
                 let units = self.explorers().map(|u| u.id).collect();
                 self.cmds.push(Cmd::Explore { units });
@@ -1321,6 +1403,10 @@ impl Game {
             Order::Idle => "Idle".into(),
             Order::Move { .. } => "Moving".into(),
             Order::AttackMove { .. } => "Advancing".into(),
+            Order::March { .. } => "On the march".into(),
+            Order::Patrol { .. } => "On patrol".into(),
+            Order::Hold => "Holding ground".into(),
+            Order::Shelter { .. } => "Taking cover".into(),
             Order::Attack { .. } => "Fighting".into(),
             Order::Gather { kind, .. } => if u.returning { format!("Carrying {} home", u.carry_res.name().to_lowercase()) } else if kind == NodeKind::Fish { "Fishing".into() } else { format!("Gathering {}", kind.res().name().to_lowercase()) },
             Order::Farm { .. } => if u.returning { "Carrying food home".into() } else { "Working a field".into() },

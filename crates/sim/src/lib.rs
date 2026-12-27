@@ -13,6 +13,7 @@ pub mod map;
 pub mod math;
 pub mod path;
 pub mod pool;
+pub mod shelter;
 pub mod story;
 pub mod trade;
 pub mod units;

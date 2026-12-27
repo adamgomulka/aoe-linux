@@ -136,19 +136,20 @@ impl Ai {
         let me = self.me;
         let mine = w.score(me);
         let third: Vec<u8> = (0..w.peoples()).filter(|o| *o != me && *o != p && !w.players[*o as usize].defeated).collect();
-        let shared = third.iter().any(|o| w.regard(me, *o) <= -15 && w.regard(p, *o) <= -15);
-        let feared = third.iter().any(|o| w.score(*o) > mine * 7 / 5);
+        let shared = third.iter().any(|o| w.regard(me, *o) <= -8 && w.regard(p, *o) <= -8);
+        let top = third.iter().map(|o| w.score(*o)).max().unwrap_or(0);
+        let fear = if top > mine * 7 / 5 { 20 } else if top > mine * 6 / 5 { 12 } else { 0 };
         let first = third.iter().chain([&p]).all(|o| mine > w.score(*o) * 7 / 5);
-        w.regard(me, p) + if shared { 20 } else { 0 } + if feared { 20 } else { 0 } - if first { 30 } else { 0 }
+        w.regard(me, p) + if shared { 20 } else { 0 } + fear - if first { 30 } else { 0 }
     }
     fn court(&self, w: &World, beat: bool, out: &mut Vec<Cmd>) {
         let me = self.me;
-        let enough = [10, 25, 35][self.level as usize];
+        let enough = [10, 20, 30][self.level as usize];
         for o in w.court.offers.iter().filter(|o| o.to == me && o.until < w.tick + court::OFFER - 5 * crate::TPS) {
             out.push(if self.leaning(w, o.from) >= enough { Cmd::Treaty { with: o.from } } else { Cmd::Decline { from: o.from } });
         }
         let pl = &w.players[me as usize];
-        if !beat || pl.era < Era::Late {
+        if !beat || pl.era < Era::Middle {
             return;
         }
         if let Some(b) = w.brother(me) {
@@ -730,6 +731,9 @@ impl Ai {
                 threat = Some((near, u.pos, u.kind.sea()));
             }
         }
+        if self.level != Difficulty::Gentle {
+            self.take_shelter(w, v, home, out);
+        }
         let guard: Vec<Id> = v.army.iter().copied().filter(|i| !self.wave.contains(i) && !waiting.contains(i)).collect();
         if let Some((_, at, afloat)) = threat {
             let free: Vec<Id> = guard.iter().copied().filter(|i| w.units.get(*i).is_some_and(|u| matches!(u.order, Order::Idle | Order::Move { .. }) && (!afloat || u.kind.def().shot.is_some()))).collect();
@@ -784,10 +788,25 @@ impl Ai {
                 self.aim = self.pick_aim(w, self.center(w).unwrap_or(home), None);
             }
             match self.aim {
-                Some(at) if !idle.is_empty() => out.push(Cmd::Move { units: idle, to: at, attack: true, queue: false }),
+                Some(at) if !idle.is_empty() => out.push(Cmd::March { units: idle, to: at, queue: false }),
                 None => self.wave.clear(),
                 _ => {}
             }
+        }
+    }
+
+    /// Bring the settlers in when more foes are at the gates than there are men to meet them.
+    fn take_shelter(&self, w: &World, v: &View, home: V2, out: &mut Vec<Cmd>) {
+        let near = |u: &&Unit| u.pos.dist(home) < 16 * ONE && u.kind.military() && !u.kind.sea();
+        let foes = w.units.iter().filter(|u| w.foes(self.me, u.owner) && w.visible(self.me, u.pos)).filter(near).count();
+        let men = v.army.iter().filter_map(|i| w.units.get(*i)).filter(near).count();
+        let hiding = w.within.iter().any(|x| x.1.owner == self.me);
+        if foes >= 4 && foes * 2 > men * 3 {
+            if !hiding {
+                out.push(Cmd::Alarm);
+            }
+        } else if hiding && foes <= men {
+            out.push(Cmd::AllClear { building: None });
         }
     }
 
@@ -801,7 +820,7 @@ impl Ai {
             let c = w.region_of(u);
             let (here, other): (Vec<Id>, Vec<Id>) = idle.iter().partition(|i| w.units.get(**i).is_some_and(|o| w.region_of(o) == c));
             match self.pick_aim(w, u.pos, Some(c)) {
-                Some(at) => out.push(Cmd::Move { units: here, to: at, attack: true, queue: false }),
+                Some(at) => out.push(Cmd::March { units: here, to: at, queue: false }),
                 None => stuck = here,
             }
             self.wave.retain(|i| !other.contains(i));
