@@ -16,6 +16,14 @@ The lead sources are two books by Eric H. Cline, cited here by chapter:
   of 2021 has not been consulted.
 - *After 1177 B.C.: The Survival of Civilizations* (Princeton, 2024): **[C2]**.
 
+Two more are used to check and correct them:
+
+- A. B. Knapp and S. W. Manning, "Crisis in Context: The End of the Late Bronze Age in the
+  Eastern Mediterranean", *American Journal of Archaeology* 120 (2016): **[KM]**.
+- Susan Wise Bauer, *The History of the Ancient World* (Norton, 2007): **[B]**. A survey of
+  all antiquity, written before much of the climate evidence. Its account of a Dorian
+  invasion is not followed: Cline finds no evidence for one [C2, prologue].
+
 ## Eras
 
 | Era | Roughly | Basis |
@@ -35,12 +43,12 @@ The eight are the societies Cline calls the "G8" of their time [C2, preface].
 | People | Strengths in the game | Basis |
 |---|---|---|
 | Egyptians | Food and fields; Nubian Bowman | The Nile; Nubian archers in Egyptian service |
-| Hittites | Chariots; Three-man Chariot | Crews of three, against two in Egypt |
+| Hittites | Chariots; Three-man Chariot | Crews of three, against two in Egypt [B, ch. 34] |
 | Mycenaeans | Building and ships; Panoply Bearer | Large palace building works [C2, ch. 6]; rower tablets from Pylos; bronze armour from Dendra. How common such armour was is debated |
 | Minoans | Ships and fishing | "Keftiu-ships" in Egyptian records. Their rule of the seas is a later Greek claim, now questioned [C1, ch. 1]. Debated |
 | Cypriots | Copper, trade, metalwork | Some thirty thousand pounds of copper in one shipment to Egypt [C1, ch. 2]; early lead in ironworking [C2, ch. 3] |
 | Canaanites | Timber, trade; Maryannu | Cedar fetched from Lebanon [C1, ch. 1]; the merchants of Ugarit [C1, ch. 3 and 4] |
-| Assyrians | Armour, plunder; Sapper | Took what they needed by conquest and tribute [C2, ch. 6]. Tunnels at sieges are known from the Mari age; Assyrian use in this period is an inference |
+| Assyrians | Armour, plunder; Sapper | Took what they needed by conquest and tribute [C2, ch. 6]. Tunnels at sieges are known from the Mari age, and Tiglath-Pileser I (about 1100 BC) had a mountain road cut with bronze picks [B, ch. 41]. Assyrian digging under walls in this period is an inference |
 | Babylonians | Fields, learning, clay | River farming and scribes. Ruled by the Kassites in this period [C1, ch. 1] |
 
 Simplified: each strength stands for one thing a people was known for. None was alone in it.
@@ -49,7 +57,9 @@ Simplified: each strength stands for one thing a people was known for. None was 
 
 - **Panoply Bearer**: plates of bronze and a boar's-tusk helmet, after the armour from
   Dendra. Attested.
-- **Chariot crews**: two for most peoples, three for the Hittites. Attested.
+- **Chariot crews**: two for most peoples, three for the Hittites. Attested. What the third
+  Hittite did is debated: Bauer has a driver, an archer and a shieldman [B, ch. 34], others a
+  warrior with a short spear. The game has the spear.
 - **Houses** are of mud brick with flat roofs, as across most of the region. Simplified: every
   people builds alike, and the Mycenaeans had their own styles.
 - **Granaries** are rows of domed silos, as in Egyptian tomb models and paintings.
@@ -63,8 +73,10 @@ Simplified: each strength stands for one thing a people was known for. None was 
 - **Outrunners** ride. At least sixteen New Kingdom pictures show people on horseback, most
   often read as grooms, messengers or low-ranking soldiers. Their use as scouts is an
   inference.
-- **Rams and siege towers** both appear in the Mari letters. Attested. That a tower's archers
-  can bring down a building is simplified.
+- **Rams and siege towers** both appear in the Mari letters. In one, a prince of Assyria's
+  ruling house takes a town with them in seven days [B, ch. 22]. Attested. That a tower's
+  archers can bring down a building is simplified, and so is giving towers to everyone: at
+  Megiddo the Egyptians had to starve the town out for seven months [B, ch. 28].
 - **No stone throwers.** The catapult is traditionally dated to Syracuse in 399 BC, and
   machines that threw stones came later.
 
@@ -74,15 +86,18 @@ Simplified: each strength stands for one thing a people was known for. None was 
   others put the invention centuries later. Debated, but not Bronze Age on most readings.
 - **Boarding and archery** decide sea fights, as in the relief at Medinet Habu, which shows
   bows, long spears and grappling hooks.
+- **Hittites at sea.** Their last king fought ships from Cyprus three times and burned them on
+  the water [C1, ch. 3; B, ch. 41]. Attested.
 - **Loose-footed sails** are shown on both sides' ships in the same relief. Attested.
 - **Merchantmen** follow the Uluburun wreck of about 1300 BC: ten tons of Cypriot copper, one
   of tin, and goods from at least seven lands [C1, ch. 3].
 
 ## Tin
 
-Quantities of tin came only from the Badakhshan region of Afghanistan, overland to
-Mesopotamia and Syria and on by sea [C1, preface and ch. 3]. Cline cites the comparison of
-its importance then with that of oil now.
+Tin was scarce and came from far away. Cline cites the comparison of its importance then with
+that of oil now [C1, preface]. In 2014 he gave Afghanistan as the one large source. A study of
+the Uluburun ingots has since traced about a third of them to Uzbekistan and Tajikistan and
+the rest to Anatolia [C2, ch. 3, note 19]. Debated: its authors call the comparison data early.
 
 In the game copper is mined, and tin comes with trade. A Merchants' Quarter lowers the
 copper price of everything by 15%. Once the collapse cuts the roads, that ends and prices
@@ -100,10 +115,14 @@ What the sources say:
   families. Egyptian pictures show feathered headdresses, skullcaps and horned helmets. Where
   they came from is unknown [C1, prologue].
 - **Famine.** A Hittite king pressed Ugarit for grain as a matter of life or death, and
-  Egypt shipped grain to Hatti and Ugarit [C1, ch. 5].
+  Egypt shipped grain to Hatti and Ugarit [C1, ch. 5]. One shipment was of 450 tons [B, ch.
+  38]. Hunger reached Assyria and Babylonia too, but mostly later, around 1080 BC [B, ch. 41].
 - **Ugarit fell** about 1190 to 1185 BC. Its letter about enemy ships may belong to the
   earlier wave, and was not found in a kiln as was long said [C1, ch. 4].
-- **Earthquakes** struck over a span of years, not in one blow [C1, ch. 3 to 5].
+- **Earthquakes** may have struck over a span of years, not in one blow [C1, ch. 3 to 5].
+  Others reject such a run of them for want of firm evidence at the sites [KM].
+- **Climate** grew drier between the 13th and 10th centuries, but Knapp and Manning see it as
+  a catalyst, not the one cause, and the dating as too loose to order the events [KM].
 - **Embargo.** A Hittite treaty shut Mycenaean ships out of the way to Assyria [C1, ch. 3].
 - **Iron** spread after the collapse. It was a response, not a cause [C2, ch. 3].
 
@@ -113,12 +132,12 @@ What the game makes of it:
 |---|---|---|
 | The troubles last thirteen minutes | Simplified | The real ones were spread over decades, and the drought over far longer |
 | They follow the first Great King | Simplified | A cue for the player. Nobody's greatness caused the collapse, though a tightly linked world was easier to break |
-| Drought first, famine next | Debated | Dry climate is well supported. Its dates, and how much it explains, are argued over |
-| Raiders come twice, the second time by land and sea | Attested | As Ramses III has it at Medinet Habu. How far to trust his account is debated |
-| Raiders strike every people | Simplified | They are recorded on some coasts, not in Assyria or Babylonia |
+| Drought first, famine next | Debated | Dry climate is well supported. Its dates, and how much it explains, are argued over [KM] |
+| Raiders come twice, the second time by land and sea | Debated | As Ramses III has it at Medinet Habu. Some doubt that an invasion of that kind took place [KM] |
+| Raiders strike every people | Simplified | They are recorded on some coasts, not in Assyria or Babylonia, whose raiders were Aramaeans from the west and, for Assyria, Phrygians [B, ch. 41] |
 | Feathered crowns, round shields, long swords | Attested | One of several kinds of dress in the pictures, used here for all |
 | Ships with a bird's head at each end | Attested | At Medinet Habu |
-| Each town shakes at its own time | Attested | A run of earthquakes, not one |
+| Each town shakes at its own time | Debated | A run of earthquakes, not one, if they came at all |
 | The hungry revolt | Debated | Suggested for some palaces, proved for few |
 | The strongest people left standing wins | Simplified | |
 
@@ -137,7 +156,8 @@ Simplified: the game treats all Canaanites as level 1. Ugarit itself was destroy
 
 ## Still open
 
-- Numbers of chariots at Qadesh (1274 BC). Popular accounts differ widely.
+- Numbers at Qadesh (about 1274 BC). Bauer gives 20,000 Egyptians, by the pharaoh's own
+  count, against 48,000 Hittites with nearly 3,000 chariots [B, ch. 34]. Other accounts differ.
 - What each raiding people wore. The pictures and the names do not match up neatly.
 - The six lands are types of country, not real places.
 - Dress and arms of Kassite Babylonia and Middle Assyria, which are thinly recorded.
@@ -145,6 +165,9 @@ Simplified: the game treats all Canaanites as level 1. Ugarit itself was destroy
 
 ## Other sources
 
+- [Crisis in Context](https://ajaonline.org/wp-content/uploads/2015/12/1201_Knapp.pdf) (Knapp and Manning, 2016)
+- [Tin from the Uluburun shipwreck](https://pmc.ncbi.nlm.nih.gov/articles/PMC9710885) (W. Powell and others, 2022; abstract and Cline's summary only)
+- [Hittite military history](https://ebsco.com/research-starters/military-history-and-science/hittite-military-history) (EBSCO; summary only)
 - [The naval ram's development](https://asor.org/anetoday/2023/05/naval-ram-development) (ASOR)
 - [Medinet Habu sea battle](https://ancmed.ulb.be/details.php?row=319) (Université libre de Bruxelles)
 - [Siege warfare in the Middle Bronze Age Levant](https://isac.uchicago.edu/sites/default/files/uploads/shared/docs/burkeaa.pdf) (A. Burke)
