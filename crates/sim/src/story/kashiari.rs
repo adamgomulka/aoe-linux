@@ -229,7 +229,7 @@ fn raid(w: &mut World) {
     let n = (w.story.as_ref().unwrap().memo[RAID] - 470) / 170;
     let Some(k) = (0..5u8).rev().find(|k| w.lives(FIRST + k)) else { return };
     let (x, y) = TOWNS[k as usize];
-    let men = [(UnitKind::LandRaider, w.grade(8 + 3 * n)), (UnitKind::Archer, w.grade(3 + n)), (UnitKind::Chariot, w.grade(1 + n / 2))];
+    let men = [(UnitKind::LandRaider, w.grade(7 + 2 * n)), (UnitKind::Archer, w.grade(2 + n)), (UnitKind::Chariot, w.grade(1 + n / 2))];
     let band = w.muster(MUSHKI, &men, (x, y + 7), CAMP);
     w.send(MUSHKI, band, V2::tile(CAMP.0, CAMP.1), true);
     if w.story.as_ref().unwrap().memo[RAID] < 600 {

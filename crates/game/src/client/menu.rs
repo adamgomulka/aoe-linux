@@ -10,7 +10,7 @@ use cc_sim::*;
 use winit::keyboard::KeyCode;
 
 #[allow(clippy::too_many_arguments)]
-pub fn draw(cx: &mut Cx, s: Screen, setup: &mut Setup, set: &mut Settings, store: &mut Store, party: &mut Party, rt: bool, go: &mut Vec<Go>) {
+pub fn draw(cx: &mut Cx, s: Screen, setup: &mut Setup, set: &mut Settings, store: &mut Store, party: &mut Party, rt: bool, busy: bool, go: &mut Vec<Go>) {
     let [w, h] = cx.ui.size;
     cx.over = true;
     // A soft edge keeps text readable over the battle behind.
@@ -24,7 +24,7 @@ pub fn draw(cx: &mut Cx, s: Screen, setup: &mut Setup, set: &mut Settings, store
         Screen::Stories => super::tales::page(cx, setup, store, go),
         Screen::Load => load(cx, store, go),
         Screen::Settings => settings(cx, set, rt, go),
-        Screen::Help => help(cx, go),
+        Screen::Help => help(cx, !busy, go),
         Screen::Together => {
             let seed = setup.seed;
             party.page(cx, &mut setup.civ, seed, go);
@@ -58,6 +58,10 @@ fn title(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
         && item(cx, "Continue")
     {
         go.push(Go::Load(s.path.clone()));
+    }
+    // Someone new to this.
+    if saves.is_empty() && !Tale::ALL.into_iter().any(|t| store.told(t).is_some()) && item(cx, "Learn to Play") {
+        go.push(Go::Tell(Tale::LESSON, Difficulty::Gentle));
     }
     if item(cx, "New Game") {
         go.push(Go::To(Screen::Setup));
@@ -292,7 +296,8 @@ fn settings(cx: &mut Cx, s: &mut Settings, rt: bool, go: &mut Vec<Go>) {
     }
 }
 
-fn help(cx: &mut Cx, go: &mut Vec<Go>) {
+/// `fresh`: nothing is lost by starting the lesson from here.
+fn help(cx: &mut Cx, fresh: bool, go: &mut Vec<Go>) {
     let [w, h] = cx.ui.size;
     let r = R::new(w / 2.0 - 700.0, h / 2.0 - 480.0, 1400.0, 960.0);
     head(cx, r, "How to Play");
@@ -346,7 +351,11 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
         cx.text(Font::Body, 19.0, b + 200.0, y, BONE, d);
         y += 30.0;
     }
-    if cx.button(R::new(r.x + r.w - 200.0, r.y + r.h - 74.0, 164.0, 50.0), "Back", false) {
+    let by = r.y + r.h - 74.0;
+    if fresh && cx.button(R::new(r.x + r.w - 480.0, by, 268.0, 50.0), "Play the First Lesson", true) {
+        go.push(Go::Tell(Tale::LESSON, Difficulty::Gentle));
+    }
+    if cx.button(R::new(r.x + r.w - 200.0, by, 164.0, 50.0), "Back", false) {
         go.push(Go::Back);
     }
 }

@@ -160,6 +160,8 @@ pub struct Game {
     pub heard: usize,
     pub voice: Option<(u8, f32)>,
     noted: bool,
+    /// In the lesson: what to do next, and what to point at.
+    pub advice: Option<super::coach::Hint>,
     /// The others at the table, if this is not a match against computers alone.
     pub net: Option<Session>,
     /// Since when the next turn has been missing.
@@ -187,7 +189,7 @@ impl Game {
             w, me, serial, scene: Scene::new(n), cam, goal: cam, sel: vec![], bsel: None, nsel: None, groups: Default::default(), mode: Mode::Normal, page: Page::Root,
             cmds: vec![], acc: 0.0, speed: 1.0, paused: false, menu: false, notes: vec![], marks: vec![], pings: vec![], floats: vec![], envoy: None, letters: vec![], letter_at: None, greeted: 0, drag: None, last_click: (-9.0, None),
             last_group: (0, -9.0), sell: Res::Food, watching: false, outcome: None, idle_i: 0, mini_drag: false, over: false, screen: [1920.0, 1080.0], hover: Hit::Ground,
-            ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, hungry: -99.0, shake: 0.0, tour: 0.0, heard, voice: None, noted: false, net: None, held: None,
+            ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, hungry: -99.0, shake: 0.0, tour: 0.0, heard, voice: None, noted: false, advice: None, net: None, held: None,
         }
     }
     pub fn placing(&self) -> bool {
@@ -216,7 +218,7 @@ impl Game {
     pub fn mine(&self) -> Vec<Id> {
         self.sel.iter().copied().filter(|i| self.w.units.get(*i).is_some_and(|u| u.owner == self.me)).collect()
     }
-    fn settlers(&self) -> Vec<Id> {
+    pub fn settlers(&self) -> Vec<Id> {
         self.mine().into_iter().filter(|i| self.w.units.get(*i).unwrap().kind == UnitKind::Settler).collect()
     }
     pub fn building(&self) -> Option<&Building> {
@@ -606,7 +608,7 @@ impl Game {
         self.overlays(cx, r);
         self.labels(cx);
         cx.mute = modal;
-        self.hud(cx, go);
+        self.hud(cx, r, go);
         cx.mute = false;
         if self.outcome == Some(true) && !self.noted {
             self.noted = true;
@@ -721,7 +723,7 @@ impl Game {
         if cx.key(KeyCode::Period) {
             self.next_idle(cx);
         }
-        if cx.key(KeyCode::KeyB) && live && self.w.story.is_none() {
+        if cx.key(KeyCode::KeyB) && live && self.w.doors_open() {
             self.alarm(cx);
         }
         if cx.key(KeyCode::KeyH) {

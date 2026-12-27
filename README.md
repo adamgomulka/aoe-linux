@@ -33,6 +33,15 @@ cargo run --release
 
 `./install.sh --remove` takes the game out again and leaves your saves alone.
 
+### Learn to play
+
+![The first lesson: the king asks for firewood, and an arrow points to the trees](docs/lesson.jpg)
+
+**The King's Letters** teaches the game in about ten minutes. You are Himuili, the new governor of
+a small town on the Hittite frontier. The king writes with one task at a time, a line at the foot
+of the screen says how to do it, and an arrow shows where. Nothing attacks until you are ready.
+The title page offers it to anyone who has not played before, and it stays on the Stories page.
+
 ### Three ways to win
 
 - **Conquest.** Destroy every rival.
@@ -50,13 +59,13 @@ goals, people who speak, and events that come when they came:
 |---|---|---|---|
 | **The Road through Aruna** | 1479 BC | Thutmose III | Slip through the hills to Megiddo, win the battle, take the city |
 | **The Battle of Qadesh** | 1274 BC | Ramses II | Hold the camp against the chariots until help comes |
-| **The Last Days of Ugarit** | About 1190 BC | King Ammurapi | Bring your people away by sea before the city falls |
+| **The Last Days of Ugarit** | About 1190 BC | King Ammurapi | Bring your people away by sea before the city falls, and the king after them |
 | **The Eighth Year** | 1177 BC | Ramses III | Stop the Sea Peoples by land and at the river mouths |
 | **Over Mount Kashiari** | About 1114 BC | Tiglath-Pileser I | Beat five kings and live off the plunder |
 
 Each can be played at three levels, and ends with what is known of how it really went. Your king
-fights well and must not fall. Dragging a box round your army leaves him out of it, so that he does
-not charge with the rest. Hold Ctrl as you drag to take him along.
+fights well and must not fall, so keep him behind his men. Dragging a box round your army leaves
+him out of it, so that he does not charge with the rest. Hold Ctrl as you drag to take him along.
 
 ### First steps
 
@@ -250,8 +259,9 @@ draws on the processor, which works but is far too slow to play.
 |---|---|
 | `crates/sim` | The rules: deterministic, whole-number arithmetic, no graphics |
 | `crates/sim/src/fall.rs` | The collapse |
+| `crates/sim/src/story/` | The stories and the first lesson |
 | `docs/history.md` | What each part of the game rests on |
-| `crates/game/src/client` | Menus, heads-up display, orders, saves |
+| `crates/game/src/client` | Menus, heads-up display, orders, saves, the lesson's hints |
 | `crates/game/src/render` | Vulkan renderer (wgpu) and models built in code |
 | `crates/game/src/net.rs` | Matches over a network |
 | `crates/game/src/audio.rs` | Synthesised effects and music |

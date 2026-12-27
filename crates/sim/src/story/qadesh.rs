@@ -208,7 +208,7 @@ fn turn(w: &mut World) {
                 w.say(8);
             }
             if here == sec(70) || here == sec(120) {
-                let band = charge(w, 5, 2, 2);
+                let band = charge(w, 7, 3, 2);
                 w.send(HATTI, band, V2::tile(CAMP.0, CAMP.1), true);
             }
             if here == sec(HELP) {
@@ -235,12 +235,12 @@ fn turn(w: &mut World) {
                 }
             }
             if here == sec(35) {
-                let band = charge(w, 13, 4, 6);
+                let band = charge(w, 16, 6, 6);
                 w.send(HATTI, band, V2::tile(CAMP.0, CAMP.1 + 12), true);
                 w.say(6);
             }
             if here == sec(100) {
-                let band = charge(w, 6, 2, 0);
+                let band = charge(w, 9, 3, 0);
                 w.send(HATTI, band, V2::tile(CAMP.0, CAMP.1 + 12), true);
                 w.tale().memo[ALL_SENT] = 1;
             }

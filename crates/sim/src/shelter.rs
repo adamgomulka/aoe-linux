@@ -8,6 +8,7 @@ use crate::defs::*;
 use crate::math::*;
 use crate::path::Goal;
 use crate::pool::Id;
+use crate::story::Tale;
 use crate::units::*;
 use crate::world::*;
 
@@ -44,9 +45,13 @@ impl World {
     fn space(&self, b: &Building) -> i32 {
         b.kind.shelter() - self.inside(b.id).map(|u| u.kind.def().pop).sum::<i32>()
     }
-    /// Stories have parts for everyone, and nobody may leave the stage.
+    /// Stories have parts for everyone, and nobody may leave the stage. Only the lesson, which
+    /// teaches this, lets people indoors.
+    pub fn doors_open(&self) -> bool {
+        self.story.as_ref().is_none_or(|s| s.tale == Tale::LESSON)
+    }
     fn door(&self, p: u8, b: Id) -> Option<&Building> {
-        self.bldgs.get(b).filter(|b| b.owner == p && b.done && b.hp > 0 && b.kind.shelter() > 0 && self.story.is_none())
+        self.bldgs.get(b).filter(|b| b.owner == p && b.done && b.hp > 0 && b.kind.shelter() > 0 && self.doors_open())
     }
     pub fn can_shelter(&self, p: u8, b: Id) -> bool {
         self.door(p, b).is_some()

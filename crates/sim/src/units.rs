@@ -329,6 +329,25 @@ impl World {
         best.map(|b| b.1)
     }
 
+    /// The nearest enemy soldier within `r` this one could fight.
+    fn threat(&self, u: &Unit, r: i32) -> Option<Target> {
+        if u.kind.def().atk == 0 || u.kind == UnitKind::Ram {
+            return None;
+        }
+        let (sea, c) = (u.kind.sea(), self.region_of(u));
+        let mut best: Option<(i64, Id)> = None;
+        self.near(u.pos, r, |o| {
+            if o.kind.military() && o.hp > 0 && self.foes(u.owner, o.owner) && self.visible(u.owner, o.pos) {
+                let (x, y) = (o.pos.tx(), o.pos.ty());
+                let d = (o.pos.dist2(u.pos), o.id);
+                if best.is_none_or(|b| d < b) && (self.map.region(sea, x, y) == c || self.engages(u, Rect::sized(x, y, 1))) {
+                    best = Some(d);
+                }
+            }
+        });
+        best.map(|b| Target::Unit(b.1))
+    }
+
     fn fight(&mut self, u: &mut Unit, i: usize, target: Target, home: Option<V2>) {
         let d = u.kind.def();
         let (range, goal, at) = match target {
@@ -350,6 +369,17 @@ impl World {
             && u.pos.dist(h) > (d.sight + 5) * ONE
         {
             u.begin(Order::Move { to: h });
+            return;
+        }
+        // Whoever came to a target by himself leaves it when soldiers turn up.
+        let chosen = home.is_some() || u.resume.is_some() || matches!(u.pending.front(), Some(Order::March { .. } | Order::Patrol { .. }));
+        let harmless = match target {
+            Target::Unit(t) => self.units.get(t).is_some_and(|t| !t.kind.military()),
+            Target::Building(_) => true,
+        };
+        if chosen && harmless && u.kind.military() && (self.tick as usize + i).is_multiple_of(12) && let Some(t) = self.threat(u, d.sight * ONE) {
+            u.order = Order::Attack { target: t, home };
+            u.halt();
             return;
         }
         let mut reach = self.unit_range(u.owner, u.kind);
@@ -550,13 +580,22 @@ impl World {
         let live = self.map.nodes.get(node as usize).is_some_and(|n| n.amount > 0);
         if !live || (u.nav == Nav::There && u.pos.dist(self.map.nodes[node as usize].pos()) > REACH + ONE / 2) {
             let c = self.region_of(u);
-            match self.nearest_node(kind, near, c, 14, i as i32 % 3) {
-                Some(n) if n != node => {
+            let pick = i as i32 % 3;
+            // Shouldered away from a live one by a crowd: the next one will do.
+            let other = std::iter::once(pick).chain(0..3).filter_map(|k| self.nearest_node(kind, near, c, 14, k)).find(|n| *n != node);
+            match other {
+                Some(n) => {
                     let nd = &self.map.nodes[n as usize];
                     u.order = Order::Gather { node: n, kind: nd.kind, near: nd.pos() };
                     u.halt();
                 }
                 _ if u.carry > 0 => u.returning = true,
+                // There is no other. Wait for a place at this one.
+                _ if live => {
+                    if (self.tick as usize + i).is_multiple_of(20) {
+                        u.halt();
+                    }
+                }
                 _ => u.done(),
             }
             return;

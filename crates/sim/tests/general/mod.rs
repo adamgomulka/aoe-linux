@@ -1,0 +1,141 @@
+//! A general of little talent, who plays the stories to show that they can be won.
+
+use cc_sim::units::Order;
+use cc_sim::*;
+
+/// Keeps the king at home, every idle soldier near home fighting, and an army on the march
+/// once it is big enough.
+pub fn general(w: &World, tale: Tale, march: &mut u32) -> Vec<(u8, Cmd)> {
+    let mut out = Vec::new();
+    if !w.tick.is_multiple_of(20) {
+        return out;
+    }
+    let stage = w.story.as_ref().unwrap().stage;
+    let mut home = V2::tile(w.players[0].start.0, w.players[0].start.1);
+    if tale == Tale::Megiddo {
+        // Everyone through the narrow road, the king last, then stand by the brook.
+        let road = [(48, 75), (56, 64), (74, 51)];
+        home = V2::tile(road[2].0, road[2].1);
+        if w.tick == TPS * 30 {
+            let all = |king: bool| w.units.iter().filter(|u| u.owner == 0 && (u.kind == UnitKind::King) == king).map(|u| u.id).collect::<Vec<_>>();
+            for who in [all(false), all(true)] {
+                for (i, (x, y)) in road.into_iter().enumerate() {
+                    out.push((0, Cmd::Move { units: who.clone(), to: V2::tile(x, y), attack: true, queue: i > 0 }));
+                }
+            }
+        }
+        if stage == 0 {
+            return out;
+        }
+        if stage == 3 || stage == 7 {
+            let men: Vec<Id> = w.units.iter().filter(|u| u.owner == 0 && u.kind != UnitKind::King && !matches!(u.order, Order::Attack { .. })).map(|u| u.id).collect();
+            match w.bldgs.iter().filter(|b| b.owner == 1 && b.kind == BuildingKind::Gate).max_by_key(|b| b.y) {
+                Some(g) if w.bldgs.iter().filter(|b| b.owner == 1 && b.kind == BuildingKind::Gate).count() == 2 => out.push((0, Cmd::Attack { units: men, target: units::Target::Building(g.id), queue: false })),
+                _ => out.push((0, Cmd::Move { units: men, to: V2::tile(89, 32), attack: false, queue: false })),
+            }
+            return out;
+        }
+    }
+    let king = w.units.iter().find(|u| u.owner == 0 && u.kind == UnitKind::King);
+    // On the mountain he goes with his men, as nobody is left at the camp to guard him.
+    let men = |k: UnitKind| w.units.iter().find(|u| u.owner == 0 && u.kind == k).map(|u| u.pos);
+    let post = match tale {
+        Tale::Kashiari => men(UnitKind::Archer).unwrap_or(home),
+        // Before Megiddo he stands behind them, in the mouth of the pass.
+        Tale::Megiddo => V2::tile(66, 57),
+        _ => home,
+    };
+    if let Some(k) = king.filter(|k| k.pos.dist(post) > 4 * ONE && !matches!(k.order, Order::Board { .. })) {
+        out.push((0, Cmd::Move { units: vec![k.id], to: post, attack: false, queue: false }));
+    }
+    if tale == Tale::Ugarit {
+        flight(w, &mut out);
+    }
+    let mine: Vec<&units::Unit> = w.units.iter().filter(|u| u.owner == 0 && u.kind.military() && u.kind != UnitKind::King).collect();
+    let foes: Vec<&units::Unit> = w.units.iter().filter(|u| w.foes(0, u.owner) && w.visible(0, u.pos)).collect();
+    let idle: Vec<Id> = mine.iter().filter(|u| u.order == Order::Idle).map(|u| u.id).collect();
+    let afield = tale == Tale::Kashiari;
+    if afield && w.tick >= *march && idle.len() >= if w.tick > TPS * 600 { 12 } else { 22 } && idle.len() * 5 >= mine.len() * 4 {
+        *march = w.tick + TPS * 45;
+        let mid = mine[0].pos;
+        if let Some(b) = w.bldgs.iter().filter(|b| b.owner == 1 && b.kind != BuildingKind::Palisade).min_by_key(|b| b.rect().center().dist2(mid)) {
+            out.push((0, Cmd::Move { units: mine.iter().map(|u| u.id).collect(), to: b.rect().center(), attack: true, queue: false }));
+            return out;
+        }
+    }
+    let reach = if tale == Tale::Megiddo { 12 * ONE } else { 26 * ONE };
+    for id in idle {
+        let u = w.units.get(id).unwrap();
+        let near = foes.iter().filter(|f| f.kind.sea() == u.kind.sea() && f.pos.dist(home) < reach).min_by_key(|f| f.pos.dist2(u.pos));
+        if let Some(f) = near.filter(|f| f.pos.dist(u.pos) < 30 * ONE) {
+            out.push((0, Cmd::Move { units: vec![id], to: f.pos, attack: true, queue: false }));
+        }
+    }
+    for b in w.bldgs.iter().filter(|b| b.owner == 0 && b.done && b.queue.is_empty() && tale != Tale::Ugarit) {
+        for k in [UnitKind::Galley, UnitKind::RoyalGuard, UnitKind::NubianBowman, UnitKind::Swordsman, UnitKind::Archer, UnitKind::Spearman, UnitKind::Chariot] {
+            if k == UnitKind::Galley && mine.iter().filter(|u| u.kind == k).count() > 6 {
+                continue;
+            }
+            if k.def().from == b.kind && w.can_train(0, k).is_ok() && w.afford(0, w.unit_cost(0, k)) {
+                out.push((0, Cmd::Train { building: b.id, kind: k }));
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// Ugarit: everyone the Palace can raise leaves by ship, and the king when he is willing.
+fn flight(w: &World, out: &mut Vec<(u8, Cmd)>) {
+    let away = w.story.as_ref().unwrap().places[0].at;
+    let Some(port) = w.bldgs.iter().find(|b| b.owner == 0 && b.done && b.kind == BuildingKind::Harbour) else { return };
+    let quay = port.rect().center();
+    let ships: Vec<&units::Unit> = w.units.iter().filter(|u| u.owner == 0 && u.kind == UnitKind::Merchantman).collect();
+    let folk: Vec<&units::Unit> = w.units.iter().filter(|u| u.owner == 0 && u.kind == UnitKind::Settler).collect();
+    if port.queue.is_empty() && w.can_train(0, UnitKind::Merchantman).is_ok() {
+        let kind = if ships.len() < 3 { UnitKind::Merchantman } else { UnitKind::Galley };
+        out.push((0, Cmd::Train { building: port.id, kind }));
+    }
+    for b in w.bldgs.iter().filter(|b| b.owner == 0 && b.done && b.queue.is_empty()) {
+        let kind = match b.kind {
+            BuildingKind::Palace => UnitKind::Settler,
+            BuildingKind::BowLodge if ships.len() >= 3 => UnitKind::Archer,
+            _ => continue,
+        };
+        if w.can_train(0, kind).is_ok() && w.afford(0, w.unit_cost(0, kind)) {
+            out.push((0, Cmd::Train { building: b.id, kind }));
+        }
+    }
+    // The king leaves when half of them have.
+    let (g, stage) = w.story.as_ref().map(|s| (&s.goals[0], s.stage)).unwrap();
+    let king = w.units.iter().find(|u| u.owner == 0 && u.kind == UnitKind::King && g.have * 2 >= g.of && stage == 2);
+    // Some hands stay behind to feed the town, until it is time.
+    let stay = if w.tick < TPS * 560 { 14 } else { 0 };
+    let mut free: Vec<&units::Unit> = folk.iter().copied().filter(|u| !matches!(u.order, Order::Board { .. })).collect();
+    free.sort_by_key(|u| (!u.idle(), u.pos.dist2(quay)));
+    free.truncate(free.len().saturating_sub(stay));
+    for s in &ships {
+        let boarding = w.units.iter().any(|u| matches!(u.order, Order::Board { ship } if ship == s.id));
+        let near = s.pos.dist(quay) < 9 * ONE;
+        let royal = s.cargo.iter().any(|c| c.kind == UnitKind::King);
+        if s.room() <= 1 || royal && !boarding || !s.cargo.is_empty() && !near {
+            if s.idle() {
+                out.push((0, Cmd::Move { units: vec![s.id], to: away, attack: false, queue: false }));
+            }
+        } else if !near {
+            if s.idle() {
+                out.push((0, Cmd::Move { units: vec![s.id], to: quay, attack: false, queue: false }));
+            }
+        } else if !boarding {
+            let mut who: Vec<Id> = king.iter().filter(|k| !matches!(k.order, Order::Board { .. })).map(|u| u.id).collect();
+            let n = free.len().min(s.room() as usize - who.len());
+            who.extend(free.drain(..n).map(|u| u.id));
+            if !who.is_empty() {
+                out.push((0, Cmd::Board { units: who, ship: s.id, queue: false }));
+            } else if !s.cargo.is_empty() && s.idle() && w.tick > TPS * 900 {
+                out.push((0, Cmd::Move { units: vec![s.id], to: away, attack: false, queue: false }));
+            }
+            return;
+        }
+    }
+}

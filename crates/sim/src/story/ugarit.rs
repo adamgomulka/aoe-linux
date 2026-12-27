@@ -28,7 +28,7 @@ pub static TALE: TaleDef = TaleDef {
     advice: "Build Merchantmen, fill them, and sail them to the western edge of the sea. Every settler you train is one more to bring away. Each raid is stronger than the last, and raiders hunt for ships near the shore.",
     goals: &[
         GoalDef { text: "Bring people away over the western sea", must: true },
-        GoalDef { text: "Bring King Ammurapi away with them", must: true },
+        GoalDef { text: "Bring King Ammurapi away, once half of them are safe", must: true },
         GoalDef { text: "Sink seven of the enemy's ships", must: false },
     ],
     lines: &[
@@ -40,6 +40,8 @@ pub static TALE: TaleDef = TaleDef {
         Line { who: "Ammurapi", face: UnitKind::King, civ: Some(Civ::Canaan), text: "The grain is burning on the threshing floors. No help is coming. Get everyone down to the ships." },
         Line { who: "Harbour master", face: UnitKind::Settler, civ: Some(Civ::Canaan), text: "The sea is black with them. If anyone is still to leave, it must be now." },
         Line { who: "Ammurapi", face: UnitKind::King, civ: Some(Civ::Canaan), text: "Do not look back at it. Look west." },
+        Line { who: "Ammurapi", face: UnitKind::King, civ: Some(Civ::Canaan), text: "I will not be the first to leave. When half of the people are away, I will come." },
+        Line { who: "Harbour master", face: UnitKind::Settler, civ: Some(Civ::Canaan), text: "Half of them are over the horizon, my lord. Now you must come too." },
     ],
     clocks: &["More ships in"],
     cast: &["King Ammurapi"],
@@ -108,12 +110,15 @@ fn begin(w: &mut World) {
     w.employ(hands);
     let at = V2::tile(AWAY.0, AWAY.1);
     w.tale().places.push(Place { name: 0, at, r: 6 });
-    let need = w.grade(50);
+    let need = w.grade(PEOPLE);
     w.count(FOLK, 0, need);
     w.count(SHIPS, 0, 7);
     w.mark(FOLK, Mark::Open);
     w.mark(KING, Mark::Open);
 }
+
+/// How many must get away.
+const PEOPLE: i32 = 32;
 
 /// When each raid sails, in seconds.
 const RAIDS: [u32; 7] = [150, 330, 510, 660, 800, 920, 1020];
@@ -143,6 +148,19 @@ fn turn(w: &mut World) {
         let who = w.raiders();
         w.hunt(who, |_| true);
     }
+    // The king does not go before his people.
+    let half = w.story.as_ref().unwrap().memo[SAFE] * 2 >= w.grade(PEOPLE);
+    if !half && let Some(id) = w.person(AMMURAPI) && w.units.get(id).is_some_and(|k| matches!(k.order, Order::Board { .. })) {
+        w.give(id, Order::Idle, false);
+        if w.stage() == 0 {
+            w.say(8);
+            w.go(1);
+        }
+    }
+    if half && w.stage() < 2 {
+        w.say(9);
+        w.go(2);
+    }
     if t.is_multiple_of(10) {
         depart(w);
         let sunk = w.story.as_ref().unwrap().memo[SUNK];
@@ -154,7 +172,7 @@ fn turn(w: &mut World) {
         if !king {
             return w.lost(KING);
         }
-        let (safe, need) = (w.story.as_ref().unwrap().memo[SAFE], w.grade(50));
+        let (safe, need) = (w.story.as_ref().unwrap().memo[SAFE], w.grade(PEOPLE));
         if safe >= need && w.is(KING, Mark::Done) {
             w.say(7);
             return w.told();
@@ -197,7 +215,16 @@ fn depart(w: &mut World) {
     let king = w.person(AMMURAPI);
     let ships: Vec<Id> = w.units.iter().filter(|u| u.owner == 0 && u.kind.sea() && !u.cargo.is_empty() && u.pos.dist(at) < 6 * ONE).map(|u| u.id).collect();
     for s in ships {
-        let gone = std::mem::take(&mut w.units.get_mut(s).unwrap().cargo);
+        let mut gone = std::mem::take(&mut w.units.get_mut(s).unwrap().cargo);
+        // He may have slipped aboard all the same, but he will not get off out there.
+        let after = w.story.as_ref().unwrap().memo[SAFE] + gone.len() as i32 - 1;
+        if after * 2 < w.grade(PEOPLE) && let Some(k) = gone.iter().position(|p| Some(p.id) == king) {
+            let k = gone.remove(k);
+            w.units.get_mut(s).unwrap().cargo.push(k);
+        }
+        if gone.is_empty() {
+            continue;
+        }
         for p in &gone {
             w.units.forget(p.id);
             if Some(p.id) == king {
@@ -206,7 +233,7 @@ fn depart(w: &mut World) {
         }
         let first = w.story.as_ref().unwrap().memo[SAFE] == 0;
         w.tale().memo[SAFE] += gone.len() as i32;
-        let (safe, need) = (w.story.as_ref().unwrap().memo[SAFE], w.grade(50));
+        let (safe, need) = (w.story.as_ref().unwrap().memo[SAFE], w.grade(PEOPLE));
         w.count(FOLK, safe.min(need), need);
         if safe >= need {
             w.mark(FOLK, Mark::Done);

@@ -1,6 +1,7 @@
 //! The game client. It knows nothing about windows: input arrives as plain events and
 //! frames go to any texture, so tests can play it exactly as a person would.
 
+pub mod coach;
 mod court;
 pub mod cx;
 pub mod friends;
@@ -129,7 +130,7 @@ impl Client {
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
         Client {
             g, r, ui, au, hush: Audio::new(true), io: Io { focus: true, ..Default::default() }, set, store, screen: Screen::Title, back: Screen::Title, game: None, demo: None, demo_rx: None,
-            setup: Setup { tale: Tale::Qadesh, civ: Civ::Egypt, map: MapKind::Riverlands, size: 128, foes: 1, level: Difficulty::Steady, reveal: false, collapse: true, allies: 0, envoys: true, seed },
+            setup: Setup { tale: Tale::LESSON, civ: Civ::Egypt, map: MapKind::Riverlands, size: 128, foes: 1, level: Difficulty::Steady, reveal: false, collapse: true, allies: 0, envoys: true, seed },
             party: friends::Party::default(), wants: Vec::new(), time: 0.0, timings: false, spots: Vec::new(), frame_ms: [0.0; 120], frame_i: 0, cpu_ms: 0.0, shown_map: 0, maps: 0, notice: None,
         }
     }
@@ -259,7 +260,7 @@ impl Client {
                 game.frame(&mut cx, &self.io, &self.set, &self.r, dt, &mut go);
             }
         } else {
-            menu::draw(&mut cx, self.screen, &mut self.setup, &mut self.set, &mut self.store, &mut self.party, self.g.rt, &mut go);
+            menu::draw(&mut cx, self.screen, &mut self.setup, &mut self.set, &mut self.store, &mut self.party, self.g.rt, self.game.is_some(), &mut go);
         }
         if self.timings {
             hud::timings(&mut cx, &self.r, &self.g, &self.frame_ms, self.cpu_ms, self.game.as_ref().or(self.demo.as_ref()));

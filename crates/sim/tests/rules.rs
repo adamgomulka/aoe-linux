@@ -424,3 +424,57 @@ fn assyrians_carry_off_plunder() {
         assert_eq!(w.players[0].stock[1] > before[1], gain, "{civ:?}");
     }
 }
+
+/// Too many settlers at one tree: those pushed aside find another instead of giving up, and wait
+/// their turn when there is none.
+#[test]
+fn a_crowd_at_one_tree_keeps_working() {
+    for groves in [1, 6] {
+        let mut w = World::new(Config { seed: 5, map: MapKind::OpenSteppe, size: 96, reveal: true, collapse: false, seats: vec![Seat { civ: Civ::Egypt, ai: None }; 2] });
+        let s = w.players[0].start;
+        for n in (0..w.map.nodes.len() as u32).filter(|n| w.map.nodes[*n as usize].amount > 0).collect::<Vec<_>>() {
+            w.map.drop_node(n);
+        }
+        w.map.patch(NodeKind::Tree, s.0 + 8, s.1, groves);
+        let node = w.map.nodes.iter().position(|n| n.amount > 0).unwrap() as u32;
+        let mut folk: Vec<Id> = w.units.iter().filter(|u| u.owner == 0 && u.kind == UnitKind::Settler).map(|u| u.id).collect();
+        while folk.len() < 14 {
+            let k = folk.len() as i32;
+            folk.push(w.spawn(0, UnitKind::Settler, V2::tile(s.0 + 4 + k % 3, s.1 - 3 + k / 3)));
+        }
+        w.step(&[(0, Cmd::Gather { units: folk.clone(), node, queue: false })]);
+        for t in 0..60 * TPS {
+            w.step(&[]);
+            if w.map.nodes.iter().all(|n| n.amount <= 0) {
+                break;
+            }
+            let idle = folk.iter().filter(|i| w.units.get(**i).is_some_and(|u| u.idle())).count();
+            assert_eq!(idle, 0, "{idle} gave up after {t} steps at {groves} trees");
+        }
+    }
+}
+
+/// Soldiers told to advance leave a house alone when its defenders come. Those sent at that very
+/// house keep to it.
+#[test]
+fn soldiers_face_soldiers_before_houses() {
+    for sent in [false, true] {
+        let mut w = quiet(4);
+        let s = w.players[1].start;
+        let (x, y) = (9..24).flat_map(|r| cmd::ring(s.0, s.1, r)).find(|(x, y)| w.can_place(0, BuildingKind::Dwelling, *x, *y) != Err(No::Blocked)).unwrap();
+        w.map.clear(cc_sim::math::Rect::sized(x, y, 2).grow(8));
+        let house = w.found(1, BuildingKind::Dwelling, x, y, true);
+        let men: Vec<Id> = (0..6).map(|i| w.spawn(0, UnitKind::Swordsman, V2::tile(x - 3 + i, y + 5))).collect();
+        run(&mut w, 10);
+        w.step(&[(0, if sent { Cmd::Attack { units: men.clone(), target: Target::Building(house), queue: false } } else { Cmd::March { units: men.clone(), to: V2::tile(x, y), queue: false } })]);
+        run(&mut w, 6 * TPS);
+        assert!(w.bldgs.get(house).unwrap().hp < 450, "they reached the house");
+        let foes: Vec<Id> = (0..3).map(|i| w.spawn(1, UnitKind::Levy, V2::tile(x - 1 + i, y - 4))).collect();
+        for f in &foes {
+            w.units.get_mut(*f).unwrap().order = Order::Hold;
+        }
+        run(&mut w, 2 * TPS);
+        let turned = men.iter().filter(|m| matches!(w.units.get(**m).unwrap().order, Order::Attack { target: Target::Unit(_), .. })).count();
+        assert_eq!(turned, if sent { 0 } else { men.len() }, "sent at the house: {sent}");
+    }
+}

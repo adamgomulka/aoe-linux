@@ -127,6 +127,8 @@ fn gifts_win_a_king_over_and_blood_does_not() {
     let (id, at) = (victim.id, victim.pos);
     let before = w.regard(1, 0);
     let who = w.spawn(0, UnitKind::Swordsman, at);
+    // He looks about him before he can be sent at anyone.
+    run(&mut w, 5);
     w.step(&[(0, Cmd::Attack { units: vec![who], target: units::Target::Unit(id), queue: false })]);
     run(&mut w, 200);
     assert!(w.units.get(id).is_none() && w.regard(1, 0) < before);

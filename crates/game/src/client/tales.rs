@@ -34,30 +34,34 @@ fn tick(cx: &mut Cx, x: f32, y: f32, m: Mark) {
 /// Choosing a story.
 pub fn page(cx: &mut Cx, s: &mut Setup, store: &mut Store, go: &mut Vec<Go>) {
     let [w, h] = cx.ui.size;
-    let r = R::new(w / 2.0 - 680.0, h / 2.0 - 420.0, 1360.0, 840.0);
+    let r = R::new(w / 2.0 - 680.0, h / 2.0 - 460.0, 1360.0, 920.0);
     cx.banded(r);
     cx.text(Font::Title, 44.0, r.x + 36.0, r.y + 32.0, BONE, "Stories");
     let (x, mut y) = (r.x + 36.0, r.y + 108.0);
     for t in Tale::ALL {
         let d = t.def();
-        let q = R::new(x, y, 440.0, 128.0);
+        let q = R::new(x, y, 440.0, 120.0);
         let on = s.tale == t;
         cx.spot(d.name, q);
         let hot = cx.hot(q);
         cx.ui.frame(q, if on { CELL_HI } else { CELL }, if on || hot { OCHRE } else { LINE }, 6.0, if on { 2.5 } else { 1.5 });
-        cx.icon(M::of(UnitKind::King, Some(d.civ)), R::new(q.x + 8.0, q.y + 8.0, 112.0, 112.0), WHITE);
-        cx.text(Font::Bold, 17.0, q.x + 132.0, q.y + 14.0, OCHRE, d.year);
-        cx.text(Font::Title, 25.0, q.x + 132.0, q.y + 36.0, BONE, d.name);
-        cx.text(Font::Body, 17.0, q.x + 132.0, q.y + 70.0, DIM, d.place);
+        cx.icon(M::of(UnitKind::King, Some(d.civ)), R::new(q.x + 8.0, q.y + 4.0, 112.0, 112.0), WHITE);
+        cx.text(Font::Bold, 17.0, q.x + 132.0, q.y + 11.0, OCHRE, d.year);
+        if t == Tale::LESSON {
+            cx.right(Font::Bold, 17.0, q.x + q.w - 14.0, q.y + 11.0, GOOD, "First lesson");
+        }
+        cx.text(Font::Title, 25.0, q.x + 132.0, q.y + 32.0, BONE, d.name);
+        cx.text(Font::Body, 17.0, q.x + 132.0, q.y + 65.0, DIM, d.place);
         if let Some(l) = store.told(t) {
-            tick(cx, q.x + 132.0, q.y + 97.0, Mark::Done);
-            cx.text(Font::Bold, 16.0, q.x + 158.0, q.y + 96.0, GOOD, &format!("Won, {}", l.name()));
+            tick(cx, q.x + 132.0, q.y + 91.0, Mark::Done);
+            let how = if t == Tale::LESSON { "Learned".into() } else { format!("Won, {}", l.name()) };
+            cx.text(Font::Bold, 16.0, q.x + 158.0, q.y + 90.0, GOOD, &how);
         }
         if hot && cx.click {
             s.tale = t;
             cx.au.play(Sfx::Click);
         }
-        y += 140.0;
+        y += 131.0;
     }
     let d = s.tale.def();
     let (x, tw) = (r.x + 512.0, r.w - 548.0);
@@ -69,26 +73,32 @@ pub fn page(cx: &mut Cx, s: &mut Setup, store: &mut Store, go: &mut Vec<Go>) {
     y = cx.para(20.0, x, y, tw, BONE, d.brief) + 18.0;
     cx.text(Font::Bold, 20.0, x, y, OCHRE, "What must be done");
     y += 32.0;
-    for g in d.goals {
+    // A long list goes in two columns.
+    let rows = if d.goals.len() > 7 { d.goals.len().div_ceil(2) } else { d.goals.len() };
+    for (i, g) in d.goals.iter().enumerate() {
+        let (x, y) = (x + (i / rows) as f32 * tw / 2.0, y + (i % rows) as f32 * 30.0);
         tick(cx, x, y + 3.0, Mark::Open);
         let gw = cx.text(Font::Body, 20.0, x + 30.0, y, BONE, g.text);
         if !g.must {
             cx.text(Font::Body, 18.0, x + 42.0 + gw, y + 2.0, DIM, "if you can");
         }
-        y += 30.0;
     }
+    y += rows as f32 * 30.0;
     y += 14.0;
     cx.text(Font::Bold, 20.0, x, y, OCHRE, "A word of advice");
     cx.para(19.0, x, y + 30.0, tw, DIM, d.advice);
     let by = r.y + r.h - 78.0;
-    cx.text(Font::Bold, 20.0, x, by - 74.0, OCHRE, "How hard");
-    for (i, l) in Difficulty::ALL.into_iter().enumerate() {
-        if cx.button(R::new(x + 112.0 + i as f32 * 136.0, by - 86.0, 128.0, 46.0), l.name(), s.level == l) {
-            s.level = l;
+    let lesson = s.tale == Tale::LESSON;
+    if !lesson {
+        cx.text(Font::Bold, 20.0, x, by - 74.0, OCHRE, "How hard");
+        for (i, l) in Difficulty::ALL.into_iter().enumerate() {
+            if cx.button(R::new(x + 112.0 + i as f32 * 136.0, by - 86.0, 128.0, 46.0), l.name(), s.level == l) {
+                s.level = l;
+            }
         }
     }
     if cx.button(R::new(r.x + r.w - 296.0, by, 260.0, 54.0), "Begin", true) || cx.key(KeyCode::Enter) {
-        go.push(Go::Tell(s.tale, s.level));
+        go.push(Go::Tell(s.tale, if lesson { Difficulty::Gentle } else { s.level }));
     }
     if cx.button(R::new(r.x + r.w - 476.0, by, 164.0, 54.0), "Back", false) {
         go.push(Go::Back);
@@ -120,7 +130,10 @@ impl Game {
     pub fn goals(&mut self, cx: &mut Cx) {
         let Some(s) = &self.w.story else { return };
         let d = s.tale.def();
-        let rows: Vec<(Vec<String>, Mark, String, bool)> = s.goals.iter().zip(d.goals).filter(|(g, _)| g.mark != Mark::Hidden).map(|(g, d)| {
+        // A lesson has many small ones: what is asked now, and the last thing done.
+        let last = s.goals.iter().rposition(|g| g.mark == Mark::Done);
+        let shown = |i: usize, g: &story::Goal| if s.tale == Tale::LESSON { g.mark == Mark::Open || Some(i) == last } else { g.mark != Mark::Hidden };
+        let rows: Vec<(Vec<String>, Mark, String, bool)> = s.goals.iter().zip(d.goals).enumerate().filter(|(i, (g, _))| shown(*i, g)).map(|(_, (g, d))| {
             let n = if g.of > 0 && g.mark != Mark::Failed { format!("{} of {}", g.have.clamp(0, g.of), g.of) } else { String::new() };
             (cx.ui.wrap(Font::Body, 18.0, 236.0, d.text), g.mark, n, d.must)
         }).collect();
@@ -163,10 +176,16 @@ impl Game {
     pub fn voices(&mut self, cx: &mut Cx) {
         let Some(s) = self.w.story.as_ref().filter(|_| self.outcome.is_none()) else { return };
         let d = s.tale.def();
+        // A quick pupil does not wait for yesterday's letter to be read out.
+        let lesson = s.tale == Tale::LESSON;
+        if lesson && s.said.len() > self.heard && self.voice.is_some_and(|v| cx.time > v.1 + 5.0) {
+            self.voice = None;
+        }
         if self.voice.is_none() && let Some((t, line)) = s.said.get(self.heard).copied() {
             self.heard += 1;
             // Nothing is worth hearing long after it was said.
-            if self.w.tick < t + 60 * TPS {
+            let stale = if lesson && s.said.len() > self.heard { 10 } else { 60 };
+            if self.w.tick < t + stale * TPS {
                 self.voice = Some((line, cx.time));
                 cx.au.play(Sfx::Ready);
             }
@@ -238,18 +257,21 @@ impl Game {
         let q = R::new(w / 2.0 - 520.0, h / 2.0 - 370.0, 1040.0, 740.0);
         cx.banded(q);
         let (x, tw) = (q.x + 40.0, q.w - 80.0);
-        cx.text(Font::Title, 56.0, x, q.y + 30.0, if won { OCHRE } else { BONE }, if won { "Victory" } else { "Defeat" });
+        cx.text(Font::Title, 56.0, x, q.y + 30.0, if won { OCHRE } else { BONE }, if !won { "Defeat" } else if s.tale == Tale::LESSON { "Well Governed" } else { "Victory" });
         cx.right(Font::Title, 28.0, x + tw, q.y + 36.0, BONE, d.name);
-        cx.right(Font::Body, 19.0, x + tw, q.y + 72.0, DIM, &format!("{}, {}", d.year, s.level.name()));
+        cx.right(Font::Body, 19.0, x + tw, q.y + 72.0, DIM, &if s.tale == Tale::LESSON { d.year.into() } else { format!("{}, {}", d.year, s.level.name()) });
         let mut y = q.y + 112.0;
         let end = if won { d.won } else if self.w.winner.is_some() { d.lost } else { "You gave up the field." };
         y = cx.para(23.0, x, y, tw, BONE, end) + 18.0;
-        for (g, gd) in s.goals.iter().zip(d.goals).filter(|(g, _)| g.mark != Mark::Hidden) {
+        let list: Vec<_> = s.goals.iter().zip(d.goals).filter(|(g, _)| g.mark != Mark::Hidden).collect();
+        let deep = if list.len() > 7 { list.len().div_ceil(2) } else { list.len() };
+        for (i, (g, gd)) in list.iter().enumerate() {
+            let (x, y) = (x + (i / deep) as f32 * tw / 2.0, y + (i % deep) as f32 * 30.0);
             tick(cx, x, y + 3.0, g.mark);
             let n = if g.of > 0 { format!("   {} of {}", g.have.clamp(0, g.of), g.of) } else { String::new() };
             cx.text(Font::Body, 20.0, x + 30.0, y, if g.mark == Mark::Done { BONE } else { DIM }, &format!("{}{n}", gd.text));
-            y += 30.0;
         }
+        y += deep as f32 * 30.0;
         y += 14.0;
         let st = &self.w.players[self.me as usize].stats;
         cx.text(Font::Body, 19.0, x, y, DIM, &format!("Time {}.   Enemies defeated {}.   People lost {}.", clock(self.w.tick), st.kills, st.losses));

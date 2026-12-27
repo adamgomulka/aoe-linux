@@ -8,6 +8,7 @@ mod eighth_year;
 mod kashiari;
 mod megiddo;
 mod qadesh;
+pub mod tapigga;
 mod ugarit;
 
 use crate::defs::*;
@@ -28,10 +29,13 @@ pub enum Tale {
     EighthYear,
     Kashiari,
     Megiddo,
+    Tapigga,
 }
 impl Tale {
-    /// In the order they happened.
-    pub const ALL: [Tale; 5] = [Tale::Megiddo, Tale::Qadesh, Tale::Ugarit, Tale::EighthYear, Tale::Kashiari];
+    /// The one that teaches the game.
+    pub const LESSON: Tale = Tale::Tapigga;
+    /// The lesson, and then the others in the order they happened.
+    pub const ALL: [Tale; 6] = [Tale::LESSON, Tale::Megiddo, Tale::Qadesh, Tale::Ugarit, Tale::EighthYear, Tale::Kashiari];
     pub fn def(self) -> &'static TaleDef {
         match self {
             Tale::Qadesh => &qadesh::TALE,
@@ -39,6 +43,7 @@ impl Tale {
             Tale::EighthYear => &eighth_year::TALE,
             Tale::Kashiari => &kashiari::TALE,
             Tale::Megiddo => &megiddo::TALE,
+            Tale::Tapigga => &tapigga::TALE,
         }
     }
 }

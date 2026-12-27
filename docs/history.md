@@ -413,6 +413,25 @@ can be played.
 A king is one unit, and losing him loses the story. Kings of the time did lead in person, or said
 that they had.
 
+**The King's Letters**
+
+The first lesson. More than a hundred tablets were found at Maşat Höyük in Turkey, the Hittite town
+of Tapigga, and many are letters from a king, probably a Tudhaliya. Himuili gets several of them.
+That he was the governor there is likely but not certain [BE, pp. 429-431].
+
+| In the game | Grade | Note |
+|---|---|---|
+| A governor is "lord of the watchtower" and answers for everything down to rain gutters and the length of the firewood | Attested | From the kings' standing orders to such governors [BE, p. 427] |
+| People are sent to settle, and not pressed for taxes at first | Attested | In the standing orders [BE, p. 433] |
+| Kassu scolds him over seed grain | Attested | [BE, p. 434] |
+| Pipitahi is sent to spy out the enemy | Attested | [BE, p. 267]. He was a scout, but which paths he took is invented |
+| "Be very much on guard", and horses promised | Attested | [BE, p. 432] |
+| The people and animals are brought in when the enemy is near | Attested | [BE, pp. 269-271] |
+| A beaten enemy is followed for three days | Attested | [BE, p. 429] |
+| The vines of Kasasa | Attested | [BE, p. 432] |
+| The order of events, this raid, and the camp in the hills | Invented | The Kaska did raid this frontier, and in the end they burned the town. The letters survived in the ruins |
+| An era passes during the lesson | Simplified | So that the player sees how it is done |
+
 **The Road through Aruna**
 
 The king had his annals carved at Karnak, and this story follows them closely [BR 2, §§ 420-435].
@@ -456,6 +475,7 @@ The date is Cline's in 2014 [C1, ch. 2]. Many others prefer 1457 BC.
 | Carchemish tells him to wall his towns and wait | Attested | [A] |
 | Grain burnt on the threshing floors | Attested | In another letter [C1, ch. 4] |
 | Seven raids, each stronger than the last | Simplified | The letters speak of 7 ships and of 20 [O, p. 105] |
+| The king will not leave until half his people are safe | Invented | |
 | The people leave by sea for Cyprus, their king with them | Invented | The houses were left and few came back [A]. Where they went is unknown |
 
 **The Eighth Year**
@@ -495,6 +515,7 @@ The date is Cline's in 2014 [C1, ch. 2]. Many others prefer 1457 BC.
 
 ## Other sources
 
+- [Maşat Höyük](https://en.wikipedia.org/wiki/Ma%C5%9Fat_H%C3%B6y%C3%BCk) (Wikipedia: the tablets and the burning of the town)
 - [Crisis in Context](https://ajaonline.org/wp-content/uploads/2015/12/1201_Knapp.pdf) (Knapp and Manning, 2016)
 - [Tin from the Uluburun shipwreck](https://pmc.ncbi.nlm.nih.gov/articles/PMC9710885) (Powell and others, 2022)
 - [The naval ram's development](https://asor.org/anetoday/2023/05/naval-ram-development) (ASOR)

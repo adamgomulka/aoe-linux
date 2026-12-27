@@ -125,7 +125,7 @@ fn turn(w: &mut World) {
     }
     for (k, at) in HOSTS.into_iter().enumerate() {
         if t == sec(at) {
-            let n = w.grade([18, 14, 16][k]);
+            let n = w.grade([16, 12, 13][k]);
             let band = w.muster(who, &[(UnitKind::SeaRaider, n)], (123, 58), CITY);
             w.tale().memo[LANDED] += band.len() as i32;
             w.send(who, band, V2::tile(CITY.0, CITY.1), true);
@@ -141,10 +141,10 @@ fn turn(w: &mut World) {
     }
     for (k, at) in FLEETS.into_iter().enumerate() {
         if t == sec(at) {
-            let ships = w.grade([3, 4, 5, 6][k]);
+            let ships = w.grade([3, 4, 4, 5][k]);
             // Up one mouth of the river and then the other, and the last of them up both.
             for (n, x, to) in [(ships - ships / 2, 32, (54, 74)), (ships / 2, 100, (82, 66))] {
-                let fleet = w.fleet(n, [5, 6, 6, 7][k], (x, 4), to, k % 2 == 1);
+                let fleet = w.fleet(n, [4, 5, 6, 6][k], (x, 4), to, k % 2 == 1);
                 w.tale().memo[SAILED] += fleet.len() as i32;
             }
             match k {

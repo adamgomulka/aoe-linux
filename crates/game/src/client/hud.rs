@@ -87,7 +87,7 @@ impl Game {
         if then == 0 { u32::MAX } else { self.w.tick.saturating_sub(then) }
     }
 
-    pub fn hud(&mut self, cx: &mut Cx, go: &mut Vec<Go>) {
+    pub fn hud(&mut self, cx: &mut Cx, r: &World3d, go: &mut Vec<Go>) {
         self.top(cx);
         if self.w.story.is_some() {
             self.title_bar(cx);
@@ -104,6 +104,9 @@ impl Game {
         self.notices(cx);
         self.chosen(cx);
         self.grid(cx, go);
+        if !self.menu {
+            self.coach(cx, r);
+        }
         if let Some(t) = cx.tip.take() {
             self.tip(cx, t);
         }

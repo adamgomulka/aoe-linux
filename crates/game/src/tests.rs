@@ -1403,3 +1403,103 @@ fn two_play_together() {
     assert!(guest.game().w.tick > t);
     guest.shot("together-alone");
 }
+
+/// The first lesson from the title page to the end, taken by someone who knows nothing about the
+/// game and does exactly what the line at the foot of the screen says, with mouse and keys.
+#[test]
+fn the_lesson_teaches_itself() {
+    use crate::client::coach::Aim;
+    let mut b = Bot::new("lesson", 1920, 1080, true);
+    b.run(2);
+    b.press("Learn to Play");
+    b.run(5);
+    assert_eq!(b.game().tale().unwrap().name, Tale::LESSON.def().name);
+    let mut heard: Vec<String> = Vec::new();
+    let mut still = 0;
+    for _ in 0..500 {
+        if b.game().outcome.is_some() {
+            break;
+        }
+        let Some((text, aim)) = b.game().advice.clone() else {
+            // Between two letters.
+            b.pass(1);
+            still += 1;
+            assert!(still < 30, "nothing to do after {:?}", heard.last());
+            continue;
+        };
+        still = 0;
+        if !heard.contains(&text) {
+            b.run(4);
+            b.shot(&format!("lesson-{:02}", heard.len()));
+            heard.push(text.clone());
+        }
+        let low = text.to_lowercase();
+        let land = match &aim {
+            Some(Aim::Land(at, _)) => Some(*at),
+            Some(Aim::Key(k)) => {
+                assert!(b.has(k), "pointing at '{k}', which is not there: {text}");
+                None
+            }
+            None => None,
+        };
+        let press = low.split("press ").nth(1).and_then(|s| s.split([',', '.', ' ']).next()).filter(|k| k.len() == 1).map(|k| KEYS.iter().map(|k| (k.0, k.1)).chain([(KeyCode::KeyB, "B"), (KeyCode::KeyH, "H")]).find(|q| q.1.to_lowercase() == k).unwrap().0);
+        if low.contains("click open ground") {
+            let k = match b.game().mode { Mode::Place(k) => k, m => panic!("{m:?}: {text}") };
+            let near = home(&mut b);
+            let (x, y) = b.free_spot(k, near, 5);
+            let s = k.def().size;
+            let (x, y) = b.aim(V2::new(x * ONE + s * ONE / 2, y * ONE + s * ONE / 2));
+            b.button(Btn::Left, x, y);
+        } else if low.contains("drag a box") && land.is_some() {
+            let (x, y) = b.aim(land.unwrap());
+            let more = low.contains("hold shift");
+            if more {
+                b.c.event(Ev::Key(KeyCode::ShiftLeft, true));
+            }
+            b.drag([x - 260.0, y - 200.0], [x + 260.0, y + 200.0]);
+            if more {
+                b.c.event(Ev::Key(KeyCode::ShiftLeft, false));
+            }
+        } else if low.contains("right-click") && let Some(land) = land && !low.contains("going up") {
+            let (x, y) = b.aim(land);
+            b.button(Btn::Right, x, y);
+            b.pass(1);
+        } else if let Some(k) = press {
+            let shift = low.contains("hold shift");
+            if shift {
+                b.c.event(Ev::Key(KeyCode::ShiftLeft, true));
+            }
+            for _ in 0..if low.contains("three times") { 3 } else if low.contains("twice") { 2 } else { 1 } {
+                b.key(k);
+            }
+            if shift {
+                b.c.event(Ev::Key(KeyCode::ShiftLeft, false));
+            }
+            b.run(2);
+        } else if low.contains("click") && let Some(land) = land && !low.contains("going up") {
+            let (x, y) = b.aim(land);
+            b.button(Btn::Left, x, y);
+        } else {
+            b.pass(2);
+        }
+        b.run(2);
+    }
+    println!("{} minutes, {} hints", b.game().w.tick / TPS / 60, heard.len());
+    for h in &heard {
+        println!("  {h}");
+    }
+    let last = b.game().advice.clone();
+    assert_eq!(b.game().outcome, Some(true), "stuck at: {last:?}");
+    b.run(10);
+    b.shot("lesson-end");
+    assert!(b.c.store.told(Tale::LESSON).is_some());
+    b.press("Next Story");
+    b.shot("stories-page-learned");
+    b.key(KeyCode::Escape);
+    assert!(!b.has("Learn to Play"), "no longer new to this");
+    b.press("How to Play");
+    b.shot("help-lesson");
+    b.press("Play the First Lesson");
+    b.run(3);
+    assert!(b.c.screen == Screen::Play && b.game().w.story.is_some());
+}
