@@ -166,7 +166,7 @@ impl Game {
     }
     pub fn pname(&self, p: u8) -> String {
         if p == self.w.raiders() {
-            return "Sea Peoples".into();
+            return "Raiders".into();
         }
         let c = self.w.players[p as usize].civ.name();
         if p == self.me { format!("You ({c})") } else { format!("{} {c}", ["Red", "Blue", "Teal", "Gold", "Violet", "White"][p as usize % 6]) }
@@ -432,8 +432,17 @@ impl Game {
             },
             Woe::Drought => self.note("The rains fail. Fields yield less; the sea does not.", BAD),
             Woe::Famine => self.note("Famine. Your people now eat from the stores.", BAD),
-            Woe::Raiders(1) => self.note("Raiders set out: Shardana, Shekelesh, Eqwesh, Lukka and Teresh", BAD),
-            Woe::Raiders(_) => self.note("More raiders: Peleset, Tjekker, Shekelesh, Danuna and Weshesh", BAD),
+            Woe::Raiders(wave) => {
+                let civ = self.w.players[self.me as usize].civ;
+                self.note(match (self.w.overland(self.me), wave) {
+                    (true, 1) if civ == Civ::Assyria => "Raiders set out: the Mushki, down from the northern mountains",
+                    (true, 1) => "Raiders set out: the Aramaeans, from the dry lands to the west",
+                    (true, _) if civ == Civ::Assyria => "More raiders: the Aramaeans, driven on by drought",
+                    (true, _) => "More raiders: the Aramaeans, and the Sutians with them",
+                    (_, 1) => "Raiders set out: Shardana, Shekelesh, Eqwesh, Lukka and Teresh",
+                    _ => "More raiders: Peleset, Tjekker, Shekelesh, Danuna and Weshesh",
+                }, BAD)
+            }
             Woe::TinCut => self.note("The tin roads are cut. Bronze grows dear.", BAD),
             Woe::Quake => {
                 if mine || self.w.visible(self.me, at) {

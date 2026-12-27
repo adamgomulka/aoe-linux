@@ -179,10 +179,15 @@ fn duel(a: (UnitKind, usize), b: (UnitKind, usize)) -> (usize, usize) {
 #[test]
 fn counters_work() {
     use UnitKind::*;
-    for (win, lose) in [(Spearman, Chariot), (Swordsman, Spearman), (Slinger, Archer), (Chariot, Archer), (RoyalGuard, Swordsman), (Archer, Levy)] {
+    for (win, lose) in [(Spearman, Chariot), (Swordsman, Spearman), (Slinger, Archer), (Chariot, Archer), (RoyalGuard, Swordsman), (Archer, Levy), (Spearman, Maryannu), (HeavyChariot, Archer), (HeavyChariot, Chariot)] {
         let (a, b) = duel((win, 8), (lose, 8));
         assert!(a > 0 && b == 0, "8 {win:?} v 8 {lose:?}: {a} v {b}");
     }
+    // Spears stop the dearest chariot too, coin for coin.
+    let price = |k: UnitKind| k.def().cost.iter().sum::<i32>() as usize;
+    let n = 8 * price(HeavyChariot) / price(Spearman);
+    let (a, b) = duel((Spearman, n), (HeavyChariot, 8));
+    assert!(a > 0 && b == 0, "{n} Spearman v 8 HeavyChariot: {a} v {b}");
 }
 
 #[test]
@@ -318,6 +323,12 @@ fn each_people_has_its_strengths() {
     let at = |c: Civ| &w[c as usize];
     let plain = at(Civ::Assyria);
     assert_eq!(at(Civ::Hatti).unit_cost(0, Chariot), Chariot.def().cost.map(|v| v * 85 / 100));
+    // Bowmen on wheels gain from bows, javelins from bronze.
+    let mut taught = seat(Civ::Hatti);
+    taught.players[0].techs = 1 << Tech::ReedArrows as u32;
+    assert_eq!([Chariot, HeavyChariot].map(|k| (taught.unit_attack(0, k) - k.def().atk, taught.unit_range(0, k) - k.def().range)), [(1, ONE / 2), (0, 0)]);
+    taught.players[0].techs = 1 << Tech::ForgedBlades as u32;
+    assert_eq!([Chariot, HeavyChariot].map(|k| taught.unit_attack(0, k) - k.def().atk), [0, 1]);
     assert!(at(Civ::Mycenae).unit_cost(0, Galley)[1] < plain.unit_cost(0, Galley)[1]);
     assert_eq!(at(Civ::Crete).building_cost(0, Harbour)[1] * 2, plain.building_cost(0, Harbour)[1]);
     assert!(at(Civ::Crete).unit_speed(0, Merchantman) > plain.unit_speed(0, Merchantman));

@@ -389,7 +389,7 @@ impl World {
         match d.class {
             Class::Siege | Class::Worker | Class::Beast => {}
             Class::Ship if d.dmg != Dmg::Pierce => {}
-            _ if d.dmg == Dmg::Pierce => a += pl.has(Tech::ReedArrows) as i32 + pl.has(Tech::CompositeBows) as i32,
+            _ if k.archery() => a += pl.has(Tech::ReedArrows) as i32 + pl.has(Tech::CompositeBows) as i32,
             _ => a += pl.has(Tech::ForgedBlades) as i32 + 2 * pl.has(Tech::TinBronze) as i32,
         }
         a
@@ -397,8 +397,7 @@ impl World {
     pub fn unit_range(&self, p: u8, k: UnitKind) -> i32 {
         let d = k.def();
         let Some(pl) = self.players.get(p as usize) else { return d.range };
-        let far = d.dmg == Dmg::Pierce && d.shot.is_some();
-        d.range + if far { (pl.has(Tech::ReedArrows) as i32 + pl.has(Tech::CompositeBows) as i32) * ONE / 2 } else { 0 }
+        d.range + if k.archery() { (pl.has(Tech::ReedArrows) as i32 + pl.has(Tech::CompositeBows) as i32) * ONE / 2 } else { 0 }
     }
     pub fn unit_armor(&self, p: u8, k: UnitKind) -> [i32; 2] {
         let d = k.def();

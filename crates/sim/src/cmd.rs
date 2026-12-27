@@ -347,7 +347,7 @@ impl World {
         let proj = |v: V2, a: V2| (v.x as i64 * a.x as i64 + v.y as i64 * a.y as i64) / ONE as i64;
         // Melee in front, then ranged, then siege and settlers.
         let rank = |k: UnitKind| match k.def().class {
-            Class::Rider if k.def().shot.is_none() => 0,
+            Class::Rider if k.def().range < 4 * ONE => 0,
             Class::Infantry | Class::Spear => 1,
             Class::Archer | Class::Rider => 2,
             Class::Ship if k == UnitKind::BoardingShip => 0,

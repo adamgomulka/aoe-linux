@@ -446,6 +446,27 @@ fn unit(k: UnitKind) -> Model {
             arm(m0, false, &l, 0.0, |m, h| round_shield(m, h + vec3(-0.05, 0.05, 0.02), 0.19, p(0x4a3326), BRONZE));
             arm(m0, true, &l, 0.0, |m, h| blade(m, h, 0.56, 0.026, BRONZE));
         }
+        LandRaider => {
+            // Nobody drew them for certain. This is how Egyptians drew their neighbours to the
+            // north-east: a long robe, a beard, and long hair held by a band.
+            let l = Look { tunic: p(0xa8895f), trim: p(0x6e2f2a), legs: SKIN, skin: SKIN };
+            body(m0, &l, 0.0, false);
+            m0.part(part::BODY).taper(vec3(0.0, 0.10, 0.0), (0.165, 0.128), (0.118, 0.090), 0.30, p(0xa8895f));
+            for (y, c) in [(0.10, TEAMC), (0.21, p(0x6e2f2a))] {
+                let k = (y - 0.10) / 0.30;
+                m0.taper(vec3(0.0, y, 0.0), (0.169 - 0.047 * k, 0.132 - 0.038 * k), (0.163 - 0.047 * k, 0.127 - 0.038 * k), 0.035, c);
+            }
+            m0.spike(vec3(-0.14, 0.64, 0.085), vec3(0.12, 0.43, 0.095), 0.035, 0.030, TEAMC);
+            head(m0, SKIN, 0.0, Some(HAIR));
+            m0.part(part::HEAD).taper(vec3(0.0, 0.615, 0.070), (0.018, 0.012), (0.070, 0.040), 0.15, HAIR);
+            m0.taper(vec3(0.0, 0.60, -0.070), (0.100, 0.030), (0.098, 0.045), 0.24, HAIR);
+            m0.lathe(vec3(0.0, 0.835, 0.0), &[(0.112, 0.0), (0.112, 0.028)], 10, TEAMC);
+            arm(m0, false, &l, 0.0, |m, h| round_shield(m, h + vec3(-0.05, 0.05, 0.02), 0.15, p(0x9c8058), DARKWOOD));
+            arm(m0, true, &l, 0.0, |m, h| {
+                m.rod(h + vec3(0.0, 0.0, -0.40), h + vec3(0.0, 0.0, 0.56), 0.014, WOOD);
+                m.spike(h + vec3(0.0, 0.0, 0.54), h + vec3(0.0, 0.0, 0.70), 0.032, 0.002, BRONZE);
+            });
+        }
         RaiderShip => {
             // The same bird's head looks out from both ends; no oars are shown in the relief.
             m0.kind |= 8;
@@ -594,36 +615,47 @@ fn unit(k: UnitKind) -> Model {
             });
         }
         Outrunner => {
+            // After Egyptian pictures of mounted scouts: a cloth for a saddle, a quiver, a mace.
             horse(m0, p(0x9b6b42), p(0x3a271a), false);
             m0.part(part::BODY).cube(vec3(0.0, 0.63, 0.0), 0.20, 0.03, 0.28, TEAMC);
             let l = Look { tunic: TEAMC, trim: LEATHER, legs: LINEN, skin: SKIN };
             body(m0, &l, 0.30, true);
+            quiver(m0, 0.30);
             head(m0, SKIN, 0.30, Some(HAIR));
             arm(m0, false, &l, 0.30, |_, _| {});
             arm(m0, true, &l, 0.30, |m, h| {
-                m.rod(h + vec3(0.0, 0.0, -0.15), h + vec3(0.0, 0.0, 0.42), 0.012, WOOD);
-                m.spike(h + vec3(0.0, 0.0, 0.40), h + vec3(0.0, 0.0, 0.52), 0.024, 0.002, PALE);
+                m.rod(h + vec3(0.0, 0.0, -0.10), h + vec3(0.0, 0.0, 0.26), 0.013, WOOD);
+                m.ball(h + vec3(0.0, 0.0, 0.28), Vec3::splat(0.046), 8, STONE);
             });
         }
         Chariot => {
+            m0.kind |= 1;
             m0.with(Mat4::from_scale(Vec3::splat(0.88)), |m| {
                 car(m, p(0x5a3a26), p(0x1c1410), -0.56, 0.24);
                 crew(m, vec3(-0.11, 0.27, -0.30), 0.0, &FOLK, [Some(vec3(-0.12, 0.42, 0.26)), Some(vec3(0.10, 0.42, 0.26))], |_| {});
                 let l = Look { tunic: BRONZE, trim: TEAMC, legs: LEATHER, skin: SKIN };
                 m.at(vec3(0.10, 0.27, -0.50), |m| {
-                    crew(m, O, 0.0, &l, [Some(vec3(-0.16, 0.38, 0.16)), None], |m| { m.lathe(vec3(0.0, 0.80, 0.0), &[(0.122, 0.0), (0.110, 0.06), (0.03, 0.15)], 9, BRONZE); });
-                    arm(m, true, &l, 0.0, |m, h| {
-                        m.rod(h + vec3(0.0, 0.0, -0.40), h + vec3(0.0, 0.0, 0.80), 0.014, PALEWOOD);
-                        m.spike(h + vec3(0.0, 0.0, 0.78), h + vec3(0.0, 0.0, 0.96), 0.032, 0.002, BRONZE);
-                    });
+                    crew(m, O, 0.0, &l, [None, None], |m| { m.lathe(vec3(0.0, 0.80, 0.0), &[(0.126, 0.0), (0.124, 0.07), (0.090, 0.13), (0.02, 0.18)], 9, BRONZE); });
+                    arm(m, false, &l, 0.0, |m, h| bow(m, h, 0.34, WOOD));
+                    arm(m, true, &l, 0.0, |m, h| { m.rod(h, h + vec3(0.0, -0.24, 0.0), 0.007, PALEWOOD); });
                 });
+                // Bow case and quiver crossed on the side of the car.
+                m.part(part::BODY);
+                for (x, z, tilt) in [(0.275, -0.46, 0.55f32), (0.305, -0.24, -0.55)] {
+                    m.with(Mat4::from_translation(vec3(x, 0.27, z)) * Mat4::from_rotation_x(tilt), |m| {
+                        m.lathe(O, &[(0.036, 0.0), (0.050, 0.34)], 7, p(0xa8553a)).lathe(vec3(0.0, 0.31, 0.0), &[(0.056, 0.0), (0.056, 0.035)], 7, GOLD);
+                        for (x, z) in [(-0.022, -0.016), (0.022, -0.012), (0.0, 0.022)] {
+                            m.cube(vec3(x, 0.33, z), 0.016, 0.12, 0.016, LINEN);
+                        }
+                    });
+                }
             });
         }
         HeavyChariot => {
             m0.with(Mat4::from_scale(Vec3::splat(0.92)), |m| {
                 car(m, p(0x2f221a), p(0x120d0a), -0.42, 0.30);
                 let l = Look { tunic: p(0x9c4a2c), trim: BRONZE, legs: LEATHER, skin: SKIN };
-                let cap = |m: &mut Model| { m.lathe(vec3(0.0, 0.81, 0.0), &[(0.120, 0.0), (0.105, 0.07), (0.02, 0.17)], 9, BRONZE); m.cube(vec3(0.0, 0.70, -0.13), 0.05, 0.22, 0.03, HAIR); };
+                let cap = |m: &mut Model| { m.lathe(vec3(0.0, 0.81, 0.0), &[(0.126, 0.0), (0.122, 0.07), (0.080, 0.13), (0.015, 0.20)], 9, BRONZE); m.cube(vec3(0.0, 0.70, -0.13), 0.05, 0.22, 0.03, HAIR); };
                 crew(m, vec3(-0.15, 0.27, -0.28), 0.0, &l, [Some(vec3(-0.10, 0.42, 0.26)), Some(vec3(0.12, 0.42, 0.26))], cap);
                 crew(m, vec3(0.16, 0.27, -0.30), 0.0, &l, [Some(vec3(-0.10, 0.44, 0.18)), Some(vec3(0.16, 0.46, 0.20))], |m| {
                     cap(m);
@@ -634,9 +666,17 @@ fn unit(k: UnitKind) -> Model {
                 m.at(vec3(0.0, 0.27, -0.56), |m| {
                     crew(m, O, 0.0, &l, [Some(vec3(-0.18, 0.42, 0.12)), None], cap);
                     arm(m, true, &l, 0.0, |m, h| {
-                        m.rod(h + vec3(0.0, 0.0, -0.45), h + vec3(0.0, 0.0, 1.02), 0.016, PALEWOOD);
-                        m.spike(h + vec3(0.0, 0.0, 1.00), h + vec3(0.0, 0.0, 1.22), 0.038, 0.002, PALE);
+                        m.rod(h + vec3(0.0, 0.0, -0.36), h + vec3(0.0, 0.0, 0.50), 0.013, PALEWOOD);
+                        m.spike(h + vec3(0.0, 0.0, 0.48), h + vec3(0.0, 0.0, 0.64), 0.030, 0.002, PALE);
                     });
+                });
+                // More javelins in a case at the side.
+                m.part(part::BODY).with(Mat4::from_translation(vec3(0.335, 0.26, -0.30)) * Mat4::from_rotation_x(-0.35), |m| {
+                    m.lathe(O, &[(0.050, 0.0), (0.060, 0.30)], 7, LEATHER);
+                    for (x, z) in [(-0.02, 0.0), (0.02, 0.02), (0.0, -0.03)] {
+                        m.rod(vec3(x, 0.10, z), vec3(x * 1.8, 0.72, z * 1.8), 0.010, PALEWOOD);
+                        m.spike(vec3(x * 1.8, 0.70, z * 1.8), vec3(x * 2.0, 0.84, z * 2.0), 0.024, 0.002, PALE);
+                    }
                 });
             });
         }

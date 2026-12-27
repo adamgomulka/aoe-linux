@@ -53,11 +53,11 @@ cargo run --release
 | People | Strengths | Own unit | In the collapse |
 |---|---|---|---|
 | **Egyptians** | Food and fields | Nubian Bowman, a rapid archer | Struggle |
-| **Hittites** | Cheaper chariots, trained faster | Three-man Chariot | Fall hardest |
+| **Hittites** | Cheaper chariots, trained faster | Three-man Chariot, with shield and javelins | Fall hardest |
 | **Mycenaeans** | Faster building, cheaper ships | Panoply Bearer, who shrugs off arrows | Fall hard |
 | **Minoans** | Fast ships, fishing, cheap Harbours | | Fall hard |
 | **Cypriots** | Copper, trade, metal crafts | | Flourish |
-| **Canaanites** | Timber and trade | Maryannu, an archer in a light chariot | Flourish |
+| **Canaanites** | Timber and trade | Maryannu, a noble bowman in the lightest chariot | Flourish |
 | **Assyrians** | Armour and plunder | Sapper, who undermines walls | Hold firm |
 | **Babylonians** | Fields, clay, faster learning | | Hold firm |
 
@@ -86,7 +86,7 @@ happens, the troubles start. They strike everyone and last thirteen minutes:
 |---|---|---|
 | 0 | **Drought** shrinks every harvest but fish | Fishing Boats |
 | 1 | **Famine**: people eat from your stores, and the hungry grow restless | Full stores, Granaries |
-| 2 and 8 | **Sea Peoples** land, the second time by land as well where they can | Walls, towers, Galleys |
+| 2 and 8 | **Raiders**. The Sea Peoples land, the second time by land as well where they can. Assyria and Babylonia are raided overland instead | Walls, towers, Galleys |
 | 3½ | **The tin roads are cut**: arms and barter cost more | Arming early |
 | 4 to 11 | Three **earthquakes** | Stone Footings, repairs |
 | 6 to 12 | **Revolts**, as strong as the unrest | Feeding your people |

@@ -1,7 +1,7 @@
 //! The breaking of the Bronze Age.
 //!
 //! Once any people reaches the last era, or the match grows old, troubles gather that strike everyone: drought,
-//! famine, cut trade, earthquakes, revolt and raiders from the sea. None is deadly alone;
+//! famine, cut trade, earthquakes, revolt and raiders. None is deadly alone;
 //! each feeds the next. How hard they strike follows `Civ::fragility`, which comes from the
 //! table of resilience in Cline's "After 1177 B.C.". See docs/history.md.
 
@@ -248,8 +248,14 @@ impl World {
         self.events.push(Event::Woe { woe: Woe::Revolt, owner: p, at: c });
     }
 
+    /// Assyria and Babylonia were never reached by the Sea Peoples. Their raiders walked in.
+    /// On an island there is nowhere to walk from.
+    pub fn overland(&self, p: u8) -> bool {
+        self.players[p as usize].civ.inland() && self.cfg.map != crate::MapKind::BrokenIsles
+    }
+
     /// A band makes for one people, by ship where there is sea, overland where there is
-    /// not, and by both ways in the second wave, as on the walls of Medinet Habu.
+    /// not, and by both ways in the second wave, as Ramses III tells it.
     pub fn send_raiders(&mut self, p: u8, wave: i32) {
         let pl = &self.players[p as usize];
         let start = V2::tile(pl.start.0, pl.start.1);
@@ -289,14 +295,16 @@ impl World {
             .filter(|(x, y)| m.comp_at(*x, *y) == home && m.free(false, *x, *y, 255))
             .max_by_key(|(x, y)| (edge(*x, *y), far(V2::tile(*x, *y)), *x, *y))
             .filter(clear);
+        let tribes = self.overland(p) && gate.is_some();
         let (by_sea, by_land) = match (port, gate) {
+            _ if tribes => (0, n),
             (Some(_), Some(_)) if wave > 1 => (n - n / 2, n / 2),
             (Some(_), _) => (n, 0),
             (None, Some(_)) => (0, n),
             _ => return,
         };
         let who = self.raiders();
-        let kind = |i: i32| if i % 4 == 3 { UnitKind::Archer } else { UnitKind::SeaRaider };
+        let kind = |i: i32| if i % 4 == 3 { UnitKind::Archer } else if tribes { UnitKind::LandRaider } else { UnitKind::SeaRaider };
         let aim = |from: V2| town.iter().copied().min_by_key(|t| t.dist2(from)).unwrap();
         if by_land > 0 && let Some((x, y)) = gate {
             let mut band = Vec::new();

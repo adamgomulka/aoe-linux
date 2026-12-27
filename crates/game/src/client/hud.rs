@@ -304,8 +304,13 @@ impl Game {
             let nw = cx.text(Font::Title, 29.0, tx, y - 4.0, BONE, d.name);
             if u.owner != self.me && u.owner != GAIA {
                 cx.ui.frame(R::new(tx + nw + 16.0, y + 7.0, 14.0, 14.0), livery(&self.w, u.owner), INK, 3.0, 1.0);
-                let rebel = u.owner == self.w.raiders() && matches!(u.kind, UnitKind::Levy | UnitKind::Slinger);
-                cx.text(Font::Body, 19.0, tx + nw + 38.0, y + 3.0, DIM, &if rebel { "Rebel".into() } else { self.pname(u.owner) });
+                let who = match u.kind {
+                    _ if u.owner != self.w.raiders() => self.pname(u.owner),
+                    UnitKind::Levy | UnitKind::Slinger => "Rebel".into(),
+                    UnitKind::SeaRaider | UnitKind::RaiderShip => "Sea Peoples".into(),
+                    _ => self.pname(u.owner),
+                };
+                cx.text(Font::Body, 19.0, tx + nw + 38.0, y + 3.0, DIM, &who);
             }
             let f = u.hp as f32 / u.max_hp as f32;
             cx.bar(R::new(tx, y + 36.0, 220.0, 11.0), f, hp_color(f));

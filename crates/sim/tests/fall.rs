@@ -1,5 +1,6 @@
 //! The collapse: when it comes, what it does, and how it ends.
 use cc_sim::fall::{LENGTH, OMENS};
+use cc_sim::units::Unit;
 use cc_sim::*;
 
 fn world(map: MapKind, civs: [Civ; 2], collapse: bool) -> World {
@@ -210,6 +211,29 @@ fn raiders_come_by_sea_or_overland_and_do_harm() {
         assert!(w.units.iter().filter(|u| u.owner == who).all(|u| u.cargo.is_empty()), "{map:?} wave {wave}: everyone got ashore");
         // The other people were not the target.
         assert!(!w.players[0].defeated);
+    }
+}
+
+#[test]
+fn assyria_and_babylonia_are_raided_overland() {
+    for map in MapKind::ALL {
+        for civ in Civ::ALL {
+            let mut w = world(map, [civ, Civ::Egypt], true);
+            w.step(&[]);
+            for wave in 1..3 {
+                w.send_raiders(0, wave);
+            }
+            let has = |k: UnitKind| w.units.iter().any(|u| u.owner == w.raiders() && (u.kind == k || u.cargo.iter().any(|c| c.kind == k)));
+            let tribes = matches!(civ, Civ::Assyria | Civ::Babylon) && map != MapKind::BrokenIsles;
+            assert_eq!(w.overland(0), tribes, "{map:?} {civ:?}");
+            assert_eq!([UnitKind::LandRaider, UnitKind::SeaRaider].map(has), [tribes, !tribes], "{map:?} {civ:?}");
+            if tribes {
+                assert!(!has(UnitKind::RaiderShip), "{map:?} {civ:?}: they came by ship");
+                let n = w.map.n;
+                let edge = |u: &Unit| [u.pos.tx(), u.pos.ty()].iter().map(|v| (*v).min(n - 1 - v)).min().unwrap();
+                assert!(w.units.iter().filter(|u| u.kind == UnitKind::LandRaider).all(|u| edge(u) < 12), "{map:?} {civ:?}: they come in over the edge of the map");
+            }
+        }
     }
 }
 

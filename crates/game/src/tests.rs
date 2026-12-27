@@ -674,6 +674,66 @@ fn the_collapse_is_shown_and_can_be_outlasted() {
     b.shot("endured");
 }
 
+/// Tribes from the dry lands walk in on Assyria, and are named for what they are.
+#[test]
+fn inland_peoples_are_raided_overland() {
+    let mut cfg = duel(12);
+    cfg.map = MapKind::OpenSteppe;
+    cfg.collapse = true;
+    cfg.reveal = true;
+    cfg.seats = vec![Seat { civ: Civ::Assyria, ai: None }, Seat { civ: Civ::Hatti, ai: None }];
+    let mut b = Bot::play("overland", cfg);
+    let hall = home(&mut b);
+    let g = b.game();
+    // The first band is about to set out.
+    g.w.tick += 119 * TPS;
+    g.w.fall = Some(cc_sim::fall::Fall { at: g.w.tick - 119 * TPS, first: None });
+    b.run(60);
+    let told: String = b.game().notes.iter().map(|n| n.text.as_str()).collect();
+    assert!(told.contains("Mushki") && !told.contains("Shardana"), "the notice names who is coming: {told}");
+    for _ in 0..40 {
+        if b.game().w.units.iter().any(|u| u.kind == UnitKind::LandRaider) {
+            break;
+        }
+        b.pass(1);
+    }
+    let g = b.game();
+    let band: Vec<(Id, V2)> = g.w.units.iter().filter(|u| u.kind == UnitKind::LandRaider).map(|u| (u.id, u.pos)).collect();
+    assert!(!band.is_empty() && !g.w.units.iter().any(|u| u.kind == UnitKind::SeaRaider));
+    // Chariots ride out to meet them half way.
+    let mid = band[0].1.toward(hall, band[0].1.dist(hall) / 2);
+    for i in 0..6 {
+        let (x, y) = g.w.map.nearest_free(mid.tx() + i % 3 * 2, mid.ty() + i / 3 * 2, None, 12).unwrap();
+        g.w.spawn(0, if i % 2 == 0 { UnitKind::Chariot } else { UnitKind::HeavyChariot }, V2::tile(x, y));
+    }
+    let mut flown = [false; 2];
+    for _ in 0..1200 {
+        let g = b.game();
+        for s in g.w.shots.iter().filter(|s| s.blow.owner == 0) {
+            flown[(s.kind == ShotKind::Javelin) as usize] = true;
+        }
+        if flown == [true; 2] {
+            break;
+        }
+        g.w.step(&[]);
+    }
+    assert_eq!(flown, [true; 2], "arrows and javelins fly from the chariots");
+    let g = b.game();
+    let (id, at) = g.w.units.iter().find(|u| u.kind == UnitKind::LandRaider).map(|u| (u.id, u.pos)).expect("a raider is still standing");
+    g.sel = vec![id];
+    // Look closely, and let only an instant pass.
+    b.game().paused = true;
+    b.game().goal.dist = 10.0;
+    b.aim(at);
+    b.shot("overland");
+    let g = b.game();
+    g.clear();
+    let at = g.w.units.iter().filter(|u| u.owner == 0 && matches!(u.kind, UnitKind::Chariot | UnitKind::HeavyChariot)).map(|u| u.pos).min_by_key(|p| p.dist2(at)).unwrap();
+    b.game().goal.dist = 8.0;
+    b.aim(at);
+    b.shot("chariots");
+}
+
 #[test]
 fn quick_save_restores_the_moment_and_the_end_is_shown() {
     let mut b = Bot::play("save", duel(21));
