@@ -82,10 +82,25 @@ pub fn wall_tiles(a: (i32, i32), b: (i32, i32)) -> Vec<(i32, i32)> {
 }
 
 impl World {
+    /// No order reaches beyond the edge of the land, whoever sent it.
+    fn within_bounds(&self, mut cmd: Cmd) -> Option<Cmd> {
+        let n = self.map.n;
+        match &mut cmd {
+            Cmd::Move { to, .. } | Cmd::Land { to, .. } | Cmd::Rally { to, .. } | Cmd::March { to, .. } | Cmd::Patrol { to, .. } => {
+                *to = V2 { x: to.x.clamp(0, n * ONE - 1), y: to.y.clamp(0, n * ONE - 1) };
+            }
+            Cmd::Place { x, y, .. } if !self.map.inside(*x, *y) => return None,
+            Cmd::Wall { from, to, .. } if !self.map.inside(from.0, from.1) || !self.map.inside(to.0, to.1) => return None,
+            _ => {}
+        }
+        Some(cmd)
+    }
+
     pub fn apply(&mut self, p: u8, cmd: Cmd) {
         if p as usize >= self.players.len() || self.players[p as usize].defeated || self.winner.is_some() {
             return;
         }
+        let Some(cmd) = self.within_bounds(cmd) else { return };
         match cmd {
             Cmd::Move { units, to, attack, queue } => {
                 let ids = self.own_units(p, &units);

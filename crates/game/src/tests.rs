@@ -1761,3 +1761,116 @@ fn the_lesson_teaches_itself() {
     b.run(3);
     assert!(b.c.screen == Screen::Play && b.game().w.story.is_some());
 }
+
+/// A building held over the corner of the map once ended the game.
+#[test]
+fn buildings_can_be_held_over_the_edge_of_the_land() {
+    let mut b = Bot::play("edge", duel(5));
+    let n = b.game().w.map.n;
+    for (x, y) in [(0, 0), (n - 1, 0), (0, n - 1), (n - 1, n - 1)] {
+        for kind in [BuildingKind::Palace, BuildingKind::Harbour, BuildingKind::Palisade] {
+            let settlers = b.units(UnitKind::Settler);
+            b.game().sel = settlers;
+            b.game().mode = Mode::Place(kind);
+            b.game().look_at(V2::tile(x, y));
+            b.run(30);
+            for (mx, my) in [(300.0, 400.0), (960.0, 540.0), (1500.0, 300.0), (960.0, 200.0), (960.0, 900.0)] {
+                b.button(Btn::Left, mx, my);
+            }
+        }
+    }
+    assert!(b.game().w.bldgs.iter().all(|q| q.x >= 0 && q.y >= 0 && q.x < n && q.y < n));
+}
+
+/// Someone who presses everything, everywhere. `CC_WILD=40` lets in that many of them.
+#[test]
+fn a_monkey_cannot_break_anything() {
+    use KeyCode::*;
+    const KEYS: [KeyCode; 48] = [
+        KeyQ, KeyW, KeyE, KeyR, KeyT, KeyA, KeyS, KeyD, KeyF, KeyG, KeyZ, KeyX, KeyC, KeyV, KeyB, KeyH, KeyP, Delete, Digit1, Digit2, Digit3, Escape, Escape, Enter, Space, Period, Comma,
+        Minus, Equal, F1, F2, F3, F5, F9, F10, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, BracketLeft, BracketRight, Home, Tab, Backspace, ShiftLeft, ControlLeft, KeyM, Digit9,
+    ];
+    let n: u64 = std::env::var("CC_WILD").ok().and_then(|v| v.parse().ok()).unwrap_or(4);
+    let monkey = |seed: u64| {
+        let mut b = Bot::new(&format!("monkey-{seed}"), 960, 540, seed % 4 == 0);
+        b.c.party.local = true;
+        let mut r = Rng(seed * 31 + 7);
+        b.run(2);
+        let mut log: Vec<String> = Vec::new();
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            match seed % 4 {
+                // A match well under way, the title page, a story, or a match watched again.
+                0 | 3 => {
+                    let mut w = World::new(Config { seed, map: MapKind::ALL[r.below(6) as usize], size: 96, reveal: false, collapse: true, seats: Civ::ALL[r.below(5) as usize..][..3].iter().enumerate().map(|(i, c)| Seat { civ: *c, ai: (i > 0).then_some(Difficulty::Steady) }).collect() });
+                    // Someone else played it so far.
+                    w.apply(0, Cmd::Regent);
+                    for _ in 0..(6 + r.below(14) as u32) * 60 * TPS {
+                        w.step(&[]);
+                    }
+                    w.ais[0] = None;
+                    w.cfg.seats[0].ai = None;
+                    b.c.start(w);
+                    if seed % 4 == 3 {
+                        b.pass(60);
+                        b.game().cmds.push(Cmd::Resign);
+                        b.run(5);
+                        b.press("Watch Again");
+                    }
+                }
+                2 => b.c.start(World::tell(Tale::ALL[r.below(7) as usize], Difficulty::Steady)),
+                _ => {}
+            }
+            for _ in 0..500 {
+                let (x, y) = (r.unit() * 960.0, r.unit() * 540.0);
+                match r.below(20) {
+                    0..=7 => {
+                        let spots: Vec<String> = b.c.spots.iter().map(|s| s.0.clone()).filter(|s| s != "Quit").collect();
+                        if !spots.is_empty() {
+                            let s = spots[r.below(spots.len() as i32) as usize].clone();
+                            log.push(format!("press {s} on {:?}", b.c.screen));
+                            b.press(&s);
+                        }
+                    }
+                    8..=9 => {
+                        log.push(format!("click {x:.0},{y:.0}"));
+                        b.button(Btn::Left, x, y);
+                    }
+                    10..=11 => {
+                        log.push(format!("right-click {x:.0},{y:.0}"));
+                        b.button(Btn::Right, x, y);
+                    }
+                    12..=13 => {
+                        log.push(format!("drag from {x:.0},{y:.0}"));
+                        b.drag([x, y], [r.unit() * 960.0, r.unit() * 540.0]);
+                    }
+                    14..=17 => {
+                        let k = KEYS[r.below(KEYS.len() as i32) as usize];
+                        log.push(format!("{k:?}"));
+                        if r.below(5) == 0 {
+                            b.c.event(Ev::Key(k, r.below(2) == 0));
+                        } else {
+                            b.key(k);
+                        }
+                    }
+                    18 => {
+                        b.c.event(Ev::Wheel(r.unit() * 6.0 - 3.0));
+                        b.run(1);
+                    }
+                    _ => {
+                        log.push("wait".into());
+                        b.run(15);
+                    }
+                }
+            }
+        }));
+        if done.is_err() {
+            let k = log.len().saturating_sub(14);
+            panic!("monkey {seed}, after {} deeds: {}", log.len(), log[k..].join("; "));
+        }
+    };
+    let bad: Vec<String> = std::thread::scope(|s| {
+        let all: Vec<_> = (0..n).map(|k| s.spawn(move || monkey(k))).collect();
+        all.into_iter().filter_map(|h| h.join().err()).map(|e| e.downcast_ref::<String>().cloned().unwrap_or_default()).collect()
+    });
+    assert!(bad.is_empty(), "{} of {n}\n{}", bad.len(), bad.join("\n"));
+}

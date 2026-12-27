@@ -140,7 +140,7 @@ fn turn(w: &mut World) {
         w.say(6);
     }
     let wave = w.story.as_ref().unwrap().memo[WAVE] as usize;
-    let next = sec(RAIDS.get(wave).copied().unwrap_or(1020 + 75 * (wave as u32 - 6)));
+    let next = sec(RAIDS.get(wave).copied().unwrap_or_else(|| 1020 + 75 * (wave as u32 - 6)));
     w.tale().clock = Some((0, next));
     if t >= next {
         raid(w, wave as i32);

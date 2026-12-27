@@ -163,8 +163,9 @@ impl Map {
         let b = self.block[i];
         b == 0 || (b == B_GATE && crate::world::allied(&self.pacts, self.gate[i], who))
     }
+    /// Water, deep or not. Beyond the edge there is none.
     pub fn wet(&self, x: i32, y: i32) -> bool {
-        self.terrain[self.at(x, y)] as u8 >= Terrain::Shallow as u8
+        self.inside(x, y) && self.terrain[self.at(x, y)] as u8 >= Terrain::Shallow as u8
     }
     /// Open to a unit that walks, or to one that sails.
     pub fn free(&self, sea: bool, x: i32, y: i32, who: u8) -> bool {
