@@ -48,6 +48,7 @@ struct View {
     scouts: Vec<Id>,
     netters: Vec<Id>,
     ferries: Vec<Id>,
+    traders: Vec<Id>,
     fleet: Vec<Id>,
     count: [i32; KINDS],
     done: [i32; KINDS],
@@ -69,7 +70,7 @@ impl Ai {
 
     fn survey(&self, w: &World) -> View {
         let mut v = View {
-            settlers: vec![], idle: vec![], on: [0; 4], army: vec![], scouts: vec![], netters: vec![], ferries: vec![], fleet: vec![],
+            settlers: vec![], idle: vec![], on: [0; 4], army: vec![], scouts: vec![], netters: vec![], ferries: vec![], traders: vec![], fleet: vec![],
             count: [0; KINDS], done: [0; KINDS],
         };
         for u in w.units.iter().filter(|u| u.owner == self.me) {
@@ -89,7 +90,8 @@ impl Ai {
                     v.netters.push(u.id);
                     v.on[0] += 1;
                 }
-                UnitKind::Merchantman => v.ferries.push(u.id),
+                UnitKind::Caravan => v.traders.push(u.id),
+                k if k.trades() => if matches!(u.order, Order::Venture { .. }) { v.traders.push(u.id) } else { v.ferries.push(u.id) },
                 k if k.sea() => v.fleet.push(u.id),
                 _ => v.army.push(u.id),
             }
@@ -124,7 +126,45 @@ impl Ai {
         self.fight(w, &v, &mut out);
         self.sail(w, &v, &mut out);
         self.scout(w, &v, &mut out);
+        self.trade(w, &v, &mut out);
         out
+    }
+
+    /// Merchants on the roads or beyond them.
+    fn abroad(&self, w: &World, here: &[Id], sea: bool) -> i32 {
+        let here = here.iter().filter(|i| w.units.get(**i).is_some_and(|u| u.kind.sea() == sea)).count();
+        (here + w.abroad.iter().filter(|a| a.1.owner == self.me && a.1.kind.sea() == sea).count()) as i32
+    }
+
+    /// Send merchants where the goods are that the stores lack, and spare ships with them.
+    fn trade(&mut self, w: &World, v: &View, out: &mut Vec<Cmd>) {
+        let pl = &w.players[self.me as usize];
+        let mut on = [0; 4];
+        for u in w.units.iter().chain(w.abroad.iter().map(|a| &a.1)).filter(|u| u.owner == self.me) {
+            if let Order::Venture { road } = u.order && let Some(r) = w.roads.get(road as usize) {
+                on[r.gives as usize] += 1;
+            }
+        }
+        let lift = if self.overseas(w) { (v.army.len() / 9 + 1).min([1, 3, 5][self.level as usize]) } else { 0 };
+        let spare = v.ferries.iter().skip(lift).copied().filter(|i| self.crossing.as_ref().is_none_or(|c| !c.ships.contains(i)));
+        for i in v.traders.iter().copied().chain(spare) {
+            let Some(u) = w.units.get(i).filter(|u| u.idle() && u.cargo.is_empty()) else { continue };
+            if w.market(self.me, u.kind.sea(), u.pos, w.region_of(u)).is_none() {
+                continue;
+            }
+            let need = |r: Res| pl.stock[r as usize] + on[r as usize] * 150 - if r == Res::Metal { 300 } else { 0 };
+            // A road past somebody else's door had better be worth it.
+            let home = V2::tile(pl.start.0, pl.start.1);
+            let bold = |at: V2| (0..w.peoples()).filter(|p| w.foes(self.me, *p) && !w.players[*p as usize].defeated).any(|p| {
+                let s = w.players[p as usize].start;
+                at.dist(V2::tile(s.0, s.1)) < at.dist(home)
+            });
+            let best = (0..w.roads.len()).filter_map(|k| w.roads[k].end(u.kind.sea()).map(|e| (k, e))).min_by_key(|(k, e)| (need(w.roads[*k].gives) + if bold(*e) { 9000 } else { 0 }, *k)).map(|(k, _)| k);
+            if let Some(k) = best {
+                on[w.roads[k].gives as usize] += 1;
+                out.push(Cmd::Venture { units: vec![i], road: k as u8, queue: false });
+            }
+        }
     }
 
     fn halls<'a>(&self, w: &'a World) -> impl Iterator<Item = &'a Building> {
@@ -268,6 +308,9 @@ impl Ai {
             let nets = if raided { 0 } else { self.fish_near(w, h.rect().center(), 30).min([3, 6, 9][lv]).min(n / 3) };
             let lift = if !overseas || pl.era < Era::Middle { 0 } else { (v.army.len() as i32 / 9 + 1).min([1, 3, 5][lv]) };
             let ships = v.fleet.len() as i32 + [UnitKind::Galley, UnitKind::BoardingShip].into_iter().map(coming).sum::<i32>();
+            let freighter = if pl.civ == Civ::Cyprus { UnitKind::IngotShip } else { UnitKind::Merchantman };
+            // Ships that will trade abroad, once the harbour is safe.
+            let voyages = if raided || pl.era < Era::Middle || !w.road_for(freighter) { 0 } else { [1, 3, 6][lv] * (pl.era as i32 + 1) / 4 - self.abroad(w, &v.traders, true) };
             let navy = match (overseas, self.sea_foe(w)) {
                 (true, _) => [2, 6, 12][lv],
                 (false, true) => [1, 3, 6][lv],
@@ -276,8 +319,8 @@ impl Ai {
             let navy = if raided { navy } else if pl.era <= Era::Middle { (navy + 1) / 3 } else { navy };
             let pick = if boats < nets {
                 UnitKind::FishingBoat
-            } else if (v.ferries.len() as i32) + coming(UnitKind::Merchantman) < lift {
-                UnitKind::Merchantman
+            } else if (v.ferries.len() as i32) + coming(freighter) < lift + voyages.min(1) {
+                freighter
             } else if ships < navy {
                 let able: Vec<UnitKind> = [UnitKind::Galley, UnitKind::BoardingShip, UnitKind::Galley].into_iter().filter(|k| w.can_train(me, *k).is_ok()).collect();
                 if able.is_empty() {
@@ -302,12 +345,20 @@ impl Ai {
         if v.army.len() as i32 >= cap {
             return;
         }
+        // Caravans keep copper coming after the veins give out.
+        let sent = self.abroad(w, &v.traders, false);
+        let caravans = if n < 22 || !w.road_for(UnitKind::Caravan) { 0 } else { [2, 6, 12][lv] * (pl.era as i32 + 1) / 4 };
+        for b in w.bldgs.iter().filter(|b| b.owner == me && b.done && b.kind == BuildingKind::Exchange && b.queue.is_empty()) {
+            if sent < caravans && spend(w.unit_cost(me, UnitKind::Caravan), [hold[0] + 40, hold[1] + 40, hold[2], hold[3]]) {
+                out.push(Cmd::Train { building: b.id, kind: UnitKind::Caravan });
+            }
+        }
         let healers = v.army.iter().filter(|i| w.units.get(**i).is_some_and(|u| u.kind.heals())).count();
         for b in w.bldgs.iter().filter(|b| b.owner == me && b.done && b.queue.len() < 2) {
             if matches!(b.kind, BuildingKind::Palace | BuildingKind::Harbour) {
                 continue;
             }
-            let mut picks: Vec<UnitKind> = b.kind.trains().filter(|k| w.can_train(me, *k).is_ok() && *k != UnitKind::Outrunner && (!k.heals() || healers * 9 < v.army.len())).collect();
+            let mut picks: Vec<UnitKind> = b.kind.trains().filter(|k| w.can_train(me, *k).is_ok() && k.military() && *k != UnitKind::Outrunner && (!k.heals() || healers * 9 < v.army.len())).collect();
             if picks.is_empty() {
                 continue;
             }
@@ -464,7 +515,7 @@ impl Ai {
         };
         let mut units = Vec::new();
         for _ in 0..crew {
-            let mut free = View { settlers: v.settlers.clone(), idle: v.idle.clone(), on: v.on, army: vec![], scouts: vec![], netters: vec![], ferries: vec![], fleet: vec![], count: v.count, done: v.done };
+            let mut free = View { settlers: v.settlers.clone(), idle: v.idle.clone(), on: v.on, army: vec![], scouts: vec![], netters: vec![], ferries: vec![], traders: vec![], fleet: vec![], count: v.count, done: v.done };
             free.settlers.retain(|s| !units.contains(s));
             free.idle.retain(|s| !units.contains(s));
             if let Some(h) = self.hand(w, &free, c) {

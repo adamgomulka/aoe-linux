@@ -327,7 +327,7 @@ fn each_people_has_its_strengths() {
     let w = Civ::ALL.map(seat);
     let at = |c: Civ| &w[c as usize];
     let plain = at(Civ::Assyria);
-    assert_eq!(at(Civ::Hatti).unit_cost(0, Chariot), Chariot.def().cost.map(|v| v * 85 / 100));
+    assert_eq!(at(Civ::Hatti).unit_cost(0, Chariot), Chariot.def().cost.map(|v| v * 80 / 100));
     // Bowmen on wheels gain from bows. Warriors who step down to fight gain from bronze.
     let mut taught = seat(Civ::Mycenae);
     taught.players[0].techs = 1 << Tech::ReedArrows as u32;

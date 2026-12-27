@@ -34,6 +34,8 @@ pub enum Hit {
     Unit(Id),
     Building(Id),
     Node(u32),
+    /// Where a road leaves the land.
+    Road(u8),
     Ground,
 }
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -43,6 +45,7 @@ pub enum Act {
     Attack,
     Explore,
     Unload,
+    Venture(u8),
     Stop,
     Train(UnitKind),
     Learn(Tech),
@@ -72,6 +75,14 @@ struct Mark {
     at: V2,
     color: Rgba,
     born: f32,
+}
+
+/// Goods won or lost, rising from where it happened.
+pub struct Float {
+    pub at: V2,
+    pub res: Res,
+    pub n: i32,
+    pub born: f32,
 }
 
 pub const KEYS: [(KeyCode, &str); 15] = [
@@ -109,6 +120,7 @@ pub struct Game {
     pub notes: Vec<Note>,
     marks: Vec<Mark>,
     pub pings: Vec<(V2, f32)>,
+    pub floats: Vec<Float>,
     drag: Option<[f32; 2]>,
     last_click: (f32, Option<UnitKind>),
     last_group: (usize, f32),
@@ -155,7 +167,7 @@ impl Game {
         let heard = w.story.as_ref().map_or(0, |s| s.said.len());
         Game {
             w, me, serial, scene: Scene::new(n), cam, goal: cam, sel: vec![], bsel: None, nsel: None, groups: Default::default(), mode: Mode::Normal, page: Page::Root,
-            cmds: vec![], acc: 0.0, speed: 1.0, paused: false, menu: false, notes: vec![], marks: vec![], pings: vec![], drag: None, last_click: (-9.0, None),
+            cmds: vec![], acc: 0.0, speed: 1.0, paused: false, menu: false, notes: vec![], marks: vec![], pings: vec![], floats: vec![], drag: None, last_click: (-9.0, None),
             last_group: (0, -9.0), sell: Res::Food, watching: false, outcome: None, idle_i: 0, mini_drag: false, over: false, screen: [1920.0, 1080.0], hover: Hit::Ground,
             ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, hungry: -99.0, shake: 0.0, tour: 0.0, heard, voice: None, noted: false,
         }
@@ -289,6 +301,9 @@ impl Game {
         let n = map.n as f32 - 0.02;
         q.x = q.x.clamp(0.02, n);
         q.z = q.z.clamp(0.02, n);
+        if matches!(hit, Hit::Ground | Hit::Node(_)) && let Some(i) = self.w.road_at(fixed(q), false, 3 * ONE / 2).or_else(|| self.w.road_at(fixed(q), true, 3 * ONE / 2)) {
+            hit = Hit::Road(i);
+        }
         (best.map(|b| Hit::Unit(b.1)).unwrap_or(hit), fixed(q))
     }
 
@@ -436,6 +451,12 @@ impl Game {
                         _ => {}
                     }
                 }
+                Event::Sold { owner, at, res, n } if owner == me => self.floats.push(Float { at, res, n, born: self.now }),
+                Event::Robbed { owner, by, at, res, n } if owner == me || by == me => {
+                    self.floats.push(Float { at, res, n: if by == me { n } else { -n }, born: self.now });
+                    let what = format!("{n} {}", res.name().to_lowercase());
+                    if by == me { self.note(format!("Merchants robbed: {what} taken"), GOOD) } else { self.note(format!("Your merchants were robbed of {what}"), BAD) }
+                }
                 Event::Explored { owner, .. } if owner == me => self.note("Exploring done: no new ground within reach", GOOD),
                 Event::Defeated { owner } if owner != me => self.note(format!("{} is defeated", self.pname(owner)), OCHRE),
                 Event::Fell { kind, owner, .. } if owner == me && kind != BuildingKind::Palisade => self.note(format!("{} lost", kind.def().name), BAD),
@@ -473,7 +494,7 @@ impl Game {
                     _ => "More raiders: Peleset, Tjekker, Shekelesh, Danuna and Weshesh",
                 }, BAD)
             }
-            Woe::TinCut => self.note("The tin roads are cut. Bronze grows dear.", BAD),
+            Woe::TinCut => self.note("The roads are cut. Tin runs short, and merchants bring less home.", BAD),
             Woe::Quake => {
                 if mine || self.w.visible(self.me, at) {
                     self.shake = 1.0;
@@ -560,6 +581,7 @@ impl Game {
         let now = self.now;
         self.marks.retain(|m| now - m.born < 0.6);
         self.pings.retain(|p| now - p.1 < 12.0);
+        self.floats.retain(|f| now - f.born < 2.2);
         self.notes.retain(|n| now - n.born < 9.0);
         // Say why a queue has stopped, but not constantly.
         let p = &self.w.players[me as usize];
@@ -839,7 +861,7 @@ impl Game {
                 self.nsel = Some(n);
                 cx.au.play(Sfx::Click);
             }
-            Hit::Ground => {
+            Hit::Ground | Hit::Road(_) => {
                 if !cx.shift {
                     self.clear();
                 }
@@ -874,6 +896,17 @@ impl Game {
                     cx.au.play(if arms { Sfx::OrderArms } else { Sfx::Order });
                     return;
                 }
+            }
+            Hit::Road(road) if !self.merchants(Some(road)).is_empty() => {
+                let gone = self.merchants(Some(road));
+                let rest: Vec<Id> = units.into_iter().filter(|i| !gone.contains(i)).collect();
+                self.cmds.push(Cmd::Venture { units: gone, road, queue });
+                if !rest.is_empty() {
+                    self.cmds.push(Cmd::Move { units: rest, to: at, attack: false, queue });
+                }
+                self.mark(at, GOOD);
+                cx.au.play(Sfx::Order);
+                return;
             }
             // Physicians see to a wounded friend; whoever is with them comes along.
             Hit::Unit(who) if self.w.units.get(who).is_some_and(|u| self.w.can_tend(self.me, u)) && self.healers().iter().any(|i| *i != who) => {
@@ -911,15 +944,29 @@ impl Game {
                 if b.owner == self.me { (Cmd::Work { units, building: id, queue }, c, GOOD) } else if self.w.friends(b.owner, self.me) { (Cmd::Move { units, to: at, attack: false, queue }, at, GOOD) } else { (Cmd::Attack { units, target: Target::Building(id), queue }, c, BAD) }
             }
             Hit::Node(n) => (Cmd::Gather { units, node: n, queue }, self.w.map.nodes[n as usize].pos(), GOOD),
-            Hit::Ground => (Cmd::Move { units, to: at, attack: false, queue }, at, GOOD),
+            Hit::Ground | Hit::Road(_) => (Cmd::Move { units, to: at, attack: false, queue }, at, GOOD),
         };
         self.cmds.push(cmd);
         self.mark(to, color);
         cx.au.play(if arms { Sfx::OrderArms } else { Sfx::Order });
     }
+    /// A road and the way it leads, for there can be two of a kind.
+    pub fn road_name(&self, i: u8) -> String {
+        let Some(r) = self.w.roads.get(i as usize) else { return String::new() };
+        let n = self.w.map.n;
+        let (x, y) = r.land.or(r.sea).unwrap_or((n / 2, n / 2));
+        let gap = [y, n - 1 - x, n - 1 - y, x];
+        let side = (0..4).min_by_key(|i| gap[*i]).unwrap();
+        format!("{}, {}", r.name(), ["north", "east", "south", "west"][side])
+    }
     /// Selected physicians.
     fn healers(&self) -> Vec<Id> {
         self.mine().into_iter().filter(|i| self.w.units.get(*i).unwrap().kind.heals()).collect()
+    }
+    /// Selected merchants free to go, all of them or those who could take a certain road.
+    fn merchants(&self, road: Option<u8>) -> Vec<Id> {
+        let end = |sea: bool| road.is_none_or(|r| self.w.roads.get(r as usize).is_some_and(|r| r.end(sea).is_some()));
+        self.mine().into_iter().filter(|i| self.w.units.get(*i).is_some_and(|u| u.kind.trades() && u.cargo.is_empty() && end(u.kind.sea()))).collect()
     }
     /// Selected ships with someone aboard.
     fn laden(&self) -> Vec<Id> {
@@ -994,6 +1041,21 @@ impl Game {
                         c.block = self.laden().is_empty().then(|| "Nobody is aboard. Right-click the ship with people selected.".into());
                         v.push(c);
                     }
+                    if !settlers && let Some(u) = self.merchants(None).first().and_then(|i| self.w.units.get(*i)) {
+                        let c = self.w.region_of(u);
+                        let market = self.w.market(self.me, u.kind.sea(), u.pos, c).map(|m| m.1.center());
+                        for (i, road) in self.w.roads.iter().enumerate().filter(|(_, r)| r.end(u.kind.sea()).is_some()) {
+                            let who = self.merchants(Some(i as u8));
+                            let worth = match market {
+                                Some(at) => format!("About {} {} a journey.", self.w.fetch(self.me, u.kind, road, at), road.gives.name().to_lowercase()),
+                                None => format!("There is no {} to bring them to.", if u.kind.sea() { "Harbour" } else { "Merchants' Quarter" }),
+                            };
+                            let mut c = cell(i, res_icon(road.gives), &self.road_name(i as u8), &format!("{} {worth}", road.desc()), Act::Venture(i as u8));
+                            c.block = market.is_none().then(|| worth.clone());
+                            c.on = who.iter().all(|w| self.w.units.get(*w).is_some_and(|u| u.order == Order::Venture { road: i as u8 }));
+                            v.push(c);
+                        }
+                    }
                     v.push(cell(6, M::Prop(Prop::Stop), "Stop", "Drop every order.", Act::Stop));
                     if !mine.iter().filter_map(|i| self.w.units.get(*i)).any(|u| u.kind == UnitKind::King) {
                         v.push(cell(14, M::Prop(Prop::Bin), "Dismiss", "Send one selected unit away for good.", Act::Delete));
@@ -1025,6 +1087,8 @@ impl Game {
             let me = self.me;
             for (i, k) in b.kind.trains().filter(|k| k.open_to(self.w.players[me as usize].civ)).enumerate() {
                 let d = k.def();
+                // The Merchants' Quarter needs its first rows for barter.
+                let i = if b.kind == BuildingKind::Exchange { 10 + i } else { i };
                 let mut c = cell(i, self.pic(k), d.name, k.desc(self.w.players[me as usize].civ), Act::Train(k));
                 c.cost = Some(self.w.unit_cost(me, k));
                 c.block = self.w.can_train(me, k).err().map(no_text);
@@ -1107,6 +1171,7 @@ impl Game {
                 self.cmds.push(Cmd::Explore { units });
             }
             Act::Unload => self.mode = Mode::Unload,
+            Act::Venture(road) => self.cmds.push(Cmd::Venture { units: self.merchants(Some(road)), road, queue: cx.shift }),
             Act::Stop => self.cmds.push(Cmd::Stop { units: self.mine() }),
             Act::Train(kind) => {
                 for _ in 0..if cx.shift { 5 } else { 1 } {
@@ -1196,6 +1261,12 @@ impl Game {
         {
             self.square(q, fade(self.hue(o), 0.4), 0.0);
         }
+        if let Hit::Road(i) = self.hover && let Some(r) = self.w.roads.get(i as usize).cloned() {
+            for e in [r.end(false), r.end(true)].into_iter().flatten() {
+                let (x, z) = e.to_f32();
+                self.ring(x, z, 1.2, [0.95, 0.75, 0.3, 0.8]);
+            }
+        }
         let node = match self.hover {
             Hit::Node(n) if !self.placing() => Some((n, 0.45)),
             _ => None,
@@ -1253,6 +1324,8 @@ impl Game {
             Order::Board { .. } => "Going aboard".into(),
             Order::Land { .. } => "Putting people ashore".into(),
             Order::Tend { .. } => "Tending the wounded".into(),
+            Order::Venture { .. } if u.carry > 0 => format!("Bringing {} home", u.carry_res.name().to_lowercase()),
+            Order::Venture { .. } => "Setting out for far lands".into(),
         }
     }
 }

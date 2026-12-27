@@ -73,10 +73,10 @@ impl Civ {
     pub fn traits(self) -> [&'static str; 3] {
         match self {
             Civ::Egypt => ["Settlers and boats gather food 15% faster", "Fields hold 40% more food", "Fields the Nubian Bowman, a rapid archer"],
-            Civ::Hatti => ["Horses and chariots cost 15% less", "Stables train 25% faster", "Fields the Three-man Chariot, armoured in scales"],
+            Civ::Hatti => ["Horses and chariots cost 20% less", "Stables train 25% faster", "Fields the Three-man Chariot, armoured in scales"],
             Civ::Mycenae => ["Builders work 25% faster", "Ships cost 15% less", "Fields the Panoply Bearer, who shrugs off arrows"],
             Civ::Crete => ["Ships sail 15% faster", "Boats net 25% more fish; Harbours cost half", "Fields the Great Shield, who needs no copper"],
-            Civ::Cyprus => ["Settlers mine copper 25% faster", "Merchants take a smaller cut", "Crafts at the Bronze Workshop cost 25% less"],
+            Civ::Cyprus => ["Settlers mine copper 25% faster", "Bronze crafts cost 25% less; better barter", "Sails the Ingot Ship, a trader laden with copper"],
             Civ::Canaan => ["Settlers cut timber 20% faster", "Merchants take a smaller cut", "Fields the Maryannu, an archer in a light chariot"],
             Civ::Assyria => ["Infantry have +1 armour", "Destroyed buildings yield plunder", "Fields the Sapper, who undermines walls"],
             Civ::Babylon => ["Fields hold 40% more food", "Crafts are learned 30% faster", "Sends the Physician, who mends the wounded"],
@@ -159,6 +159,8 @@ pub enum UnitKind {
     HornedShip,
     King,
     Physician,
+    Caravan,
+    IngotShip,
 }
 
 pub struct UnitDef {
@@ -207,13 +209,14 @@ const SHIP: UnitDef = UnitDef {
 pub const RADIUS_MAX: i32 = 640;
 
 impl UnitKind {
-    pub const ALL: [UnitKind; 30] = [
+    pub const ALL: [UnitKind; 32] = [
         UnitKind::Settler, UnitKind::Levy, UnitKind::Spearman, UnitKind::Swordsman, UnitKind::RoyalGuard,
         UnitKind::Slinger, UnitKind::Archer, UnitKind::Outrunner, UnitKind::Chariot, UnitKind::Ram,
         UnitKind::SiegeTower, UnitKind::NubianBowman, UnitKind::PanoplyBearer, UnitKind::Sapper, UnitKind::Maryannu,
         UnitKind::Gazelle, UnitKind::FishingBoat, UnitKind::Merchantman, UnitKind::Galley, UnitKind::BoardingShip, UnitKind::HeavyChariot,
         UnitKind::SeaRaider, UnitKind::RaiderShip, UnitKind::LandRaider, UnitKind::ChariotWarrior, UnitKind::GreatShield,
         UnitKind::HornedRaider, UnitKind::HornedShip, UnitKind::King, UnitKind::Physician,
+        UnitKind::Caravan, UnitKind::IngotShip,
     ];
     pub fn def(self) -> &'static UnitDef {
         &UNITS[self as usize]
@@ -238,11 +241,12 @@ impl UnitKind {
         self.trained() && match self {
             UnitKind::Chariot => !c.aegean(),
             UnitKind::ChariotWarrior => c.aegean(),
+            UnitKind::Merchantman => c != Civ::Cyprus,
             _ => self.def().civ.is_none_or(|o| o == c),
         }
     }
     pub fn military(self) -> bool {
-        !matches!(self, UnitKind::Settler | UnitKind::Gazelle | UnitKind::FishingBoat | UnitKind::Merchantman)
+        !matches!(self, UnitKind::Settler | UnitKind::Gazelle | UnitKind::FishingBoat) && !self.trades()
     }
     pub fn sea(self) -> bool {
         self.def().sea
@@ -263,6 +267,19 @@ impl UnitKind {
     pub fn heals(self) -> bool {
         self == UnitKind::Physician
     }
+    /// Buys and sells in lands beyond the map.
+    pub fn trades(self) -> bool {
+        self.haul() > 0
+    }
+    /// What it brings home, as a percentage of a caravan's load.
+    pub fn haul(self) -> i32 {
+        match self {
+            UnitKind::Caravan => 100,
+            UnitKind::Merchantman => 110,
+            UnitKind::IngotShip => 160,
+            _ => 0,
+        }
+    }
     /// Can be sent to uncover the map by itself.
     pub fn explores(self) -> bool {
         matches!(self, UnitKind::Outrunner | UnitKind::Galley)
@@ -278,7 +295,7 @@ const RAIDERS_SHIP: UnitDef = UnitDef {
     cost: [0, 100, 0, 0], era: Era::Great, ..SHIP
 };
 
-static UNITS: [UnitDef; 30] = [
+static UNITS: [UnitDef; 32] = [
     UnitDef { name: "Settler", desc: "Gathers, builds and repairs. The root of everything.", class: Class::Worker, hp: 32,
         speed: spd(115), sight: 6, atk: 3, reload: 32, bonus: &[(Class::Beast, 5)], radius: 260, cost: [50, 0, 0, 0],
         train: 380, from: BuildingKind::Palace, ..BASE },
@@ -325,7 +342,7 @@ static UNITS: [UnitDef; 30] = [
         radius: 320, pop: 0, cost: [0; 4], from: BuildingKind::Palace, ..BASE },
     UnitDef { name: "Fishing Boat", desc: "Nets fish and lands them at a Harbour.", hp: 50, speed: spd(135), sight: 7, atk: 0,
         armor: [0, 2], radius: 430, pop: 1, cost: [0, 50, 0, 0], train: 420, ..SHIP },
-    UnitDef { name: "Merchantman", desc: "Broad cargo ship. Carries ten; siege engines take three places.", hp: 150, speed: spd(165), atk: 0,
+    UnitDef { name: "Merchantman", desc: "Broad cargo ship. Carries ten people, or trades with lands across the sea.", hp: 150, speed: spd(165), atk: 0,
         armor: [1, 5], hold: 10, pop: 1, cost: [0, 90, 0, 0], train: 480, era: Era::Middle, ..SHIP },
     UnitDef { name: "Galley", desc: "Swift oared ship full of archers. Scouts, raids and escorts.", hp: 135, speed: spd(180), sight: 10, atk: 7,
         dmg: Dmg::Pierce, range: ONE * 11 / 2, reload: 28, armor: [1, 4], bonus: &[(Class::Ship, 3)], shot: Some(ShotKind::Arrow),
@@ -355,6 +372,11 @@ static UNITS: [UnitDef; 30] = [
     UnitDef { name: "Physician", desc: "Babylonian healer, of the kind that kings asked each other for. Mends the wounded, one at a time, and does not fight.", hp: 45,
         atk: 0, speed: spd(110), sight: 8, reload: 20, armor: [0, 1], radius: 270, cost: [70, 0, 30, 0], train: 480, era: Era::Late,
         civ: Some(Civ::Babylon), ..BASE },
+    UnitDef { name: "Caravan", desc: "Donkeys and their drivers. They trade with far lands by themselves, and every robber knows it.", class: Class::Worker,
+        hp: 70, speed: spd(100), sight: 6, atk: 0, armor: [0, 1], radius: 400, cost: [55, 45, 0, 0], train: 420, era: Era::Middle,
+        from: BuildingKind::Exchange, ..BASE },
+    UnitDef { name: "Ingot Ship", desc: "Cypriot trader with copper stacked along the keel. Carries ten people, and brings home half as much again as other merchants.",
+        hp: 190, speed: spd(165), atk: 0, armor: [2, 6], hold: 10, pop: 1, cost: [0, 95, 0, 0], train: 480, era: Era::Middle, civ: Some(Civ::Cyprus), ..SHIP },
 ];
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -439,7 +461,7 @@ static BUILDINGS: [BuildingDef; 17] = [
     BuildingDef { name: "Bow Lodge", desc: "Trains slingers and archers.", hp: 850, cost: [0, 150, 0, 0], build: 800, era: Era::Middle, ..BB },
     BuildingDef { name: "Stables", desc: "Keeps horses. Trains outrunners and chariots.", hp: 850, cost: [0, 150, 0, 0], build: 800, era: Era::Middle, ..BB },
     BuildingDef { name: "Bronze Workshop", desc: "Casts better arms and armour.", hp: 800, cost: [0, 110, 60, 0], build: 800, era: Era::Middle, ..BB },
-    BuildingDef { name: "Merchants' Quarter", desc: "Barter one resource for another.", hp: 700, cost: [0, 140, 40, 0], build: 700, era: Era::Middle, ..BB },
+    BuildingDef { name: "Merchants' Quarter", desc: "Barter one resource for another, and send caravans abroad.", hp: 700, cost: [0, 140, 40, 0], build: 700, era: Era::Middle, ..BB },
     BuildingDef { name: "Siege Yard", desc: "Builds battering rams and siege towers.", hp: 900, cost: [0, 180, 80, 0], build: 1000, era: Era::Late, ..BB },
     BuildingDef { name: "Watchtower", desc: "Looses arrows at approaching enemies.", size: 2, hp: 750, cost: [0, 40, 110, 0], build: 900,
         era: Era::Middle, sight: 10, atk: 7, range: ONE * 15 / 2, armor: [2, 16], ..BB },

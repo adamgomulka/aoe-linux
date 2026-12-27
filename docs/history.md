@@ -24,7 +24,7 @@ Two more are used to check and correct them:
   all antiquity, written before much of the climate evidence. Its account of a Dorian
   invasion is not followed: Cline finds no evidence for one [C2, prologue].
 
-Sixteen more settle particular points:
+Seventeen more settle particular points:
 
 - M. C. Astour, "New Evidence on the Last Days of Ugarit", *American Journal of Archaeology* 69
   (1965): **[A]**. The first survey of the last letters, so parts of it are out of date.
@@ -35,6 +35,8 @@ Sixteen more settle particular points:
   since.
 - R. Drews, "Medinet Habu: Oxcarts, Ships, and Migration Theories", *Journal of Near Eastern
   Studies* 59 (2000): **[D]**.
+- J. G. Dercksen, "The Golden Interval of Old Assyrian Trade (2000-1700 BC)", in *The Earliest
+  Economic Growth in World History* (Leuven, 2022), cited by page: **[DE]**.
 - H. G. Güterbock, "The Hittite Conquest of Cyprus Reconsidered", *Journal of Near Eastern
   Studies* 26 (1967): **[G]**.
 - M. A. Littauer and J. H. Crouwel, "Chariots in Late Bronze Age Greece", *Antiquity* 57
@@ -85,7 +87,7 @@ The eight are the societies Cline calls the "G8" of their time [C2, preface].
 | Hittites | Chariots; Three-man Chariot | Crews of three at Qadesh, against two in Egypt [B, ch. 34; W; BE, p. 149]. Chariots were the chief arm of Hatti [BE] |
 | Mycenaeans | Building and ships; Panoply Bearer | Large palace building works [C2, ch. 6]; rower tablets from Pylos; bronze armour from Dendra. A replica of about 15 kg could be fought in on foot [M]. How common such armour was is debated |
 | Minoans | Ships and fishing; Great Shield | "Keftiu-ships" in Egyptian records. Their rule of the seas is a later Greek claim, now questioned [C1, ch. 1]; Molloy finds it plausible but speculative [M]. Debated. The shield is attested, see below |
-| Cypriots | Copper, trade, metalwork | Some thirty thousand pounds of copper in one shipment to Egypt [C1, ch. 2]; early lead in ironworking [C2, ch. 3] |
+| Cypriots | Copper, barter, metalwork; Ingot Ship | Some thirty thousand pounds of copper in one shipment to Egypt [C1, ch. 2]; early lead in ironworking [C2, ch. 3]. For the ship, see *Trade* |
 | Canaanites | Timber, trade; Maryannu | Cedar fetched from Lebanon [C1, ch. 1]; the merchants of Ugarit [C1, ch. 3 and 4], who sold purple cloth and made swords for the pharaoh [A]. A king's charter made a man a *maryannu*, just below the nobility. They are known from Mittanni and lands once under it, Ugarit among them. Many fought from chariots, but not all [BE, p. 180]. The viceroy at Carchemish accused Ugarit of keeping the best of them for itself [O, p. 22] |
 | Assyrians | Armour, plunder; Sapper | Took what they needed by conquest and tribute [C2, ch. 6; PO]. Tunnels at sieges are known from the Mari age and from the Hittites, one of whose commanders wrote that he could not take a city by battering, undermining or a ramp [BE, p. 402]. Tiglath-Pileser I (about 1100 BC) had mountain roads cut with bronze picks or axes [B, ch. 41; OL, pp. 171, 175], and took a city behind a triple wall of burnt brick, though how is not said [OL, p. 179]. That Assyrians dug under walls in this period is an inference |
 | Babylonians | Fields, learning; Physician | River farming and scribes. Ruled by the Kassites in this period [C1, ch. 1]. Kings asked each other for physicians, from the Mari age on [C1, ch. 1 and 2]. Muwatalli of Hatti had one from Babylon, who married there and never went home [B, ch. 34]. That any marched with an army is an inference |
@@ -240,7 +242,35 @@ risk of so long a road, not a high price.
 
 In the game copper is mined, and tin comes with trade. A Merchants' Quarter lowers the
 copper price of everything by 15%. Once the collapse cuts the roads, that ends and prices
-rise for everyone. Simplified: tin is not counted as a resource of its own.
+rise for everyone. Simplified: tin is not counted as a resource of its own, so what a merchant
+brings by the Tin Road is counted as copper.
+
+## Trade
+
+- **Donkey caravans** are best known from Assyrian merchants of about 1900 BC, who left
+  thousands of tablets at Kanesh in Anatolia, a thousand kilometres from home. They took tin and
+  cloth there and sent silver back [DE, pp. 76, 81, 88]. Attested. That is why Caravans appear in
+  the game's Middle Bronze Age.
+- **How large they were** is debated. Estimates of the yearly trade run from a few hundred donkey
+  loads to 5,000, and one merchant's caravan is put at 150 to 200 donkeys by one scholar and at
+  over 500 by another [DE, pp. 88-90]. Two donkeys and a driver stand for all of them. Simplified.
+- **Robbers**: merchants travelled together partly for safety [DE, p. 89]. Burna-Buriash of
+  Babylon complained to Akhenaten that two caravans of his messenger Salmu had been robbed, and
+  named who did it. He seems to have had no answer [C1, ch. 2]. Attested. That a killed merchant's
+  whole load goes to his killer is simplified.
+- **The Grain Road**: Egypt sent grain to the Hittites in the famine of the late 13th century BC.
+  One Hittite letter about a shipment of barley calls it a matter of life or death [C1, ch. 5].
+  Attested.
+- **The Cedar Road**: cedar was fetched from Lebanon [C1, ch. 1]. Attested.
+- **The Ingot Ship** is the Uluburun ship's cargo under a Cypriot flag. It held 354 ingots in the
+  shape of an ox hide [MO], most of its ten tons of Cypriot copper [C1, ch. 3]. Whose
+  ship it was is unknown. A smaller wreck of about 1200 BC at Point Iria in Greece is presumed
+  Cypriot from its pottery [C1, ch. 3]. So Cypriot traders are likely, and a Cypriot ship of this
+  size is an inference.
+- **Trade in the collapse**: the roads fail but do not close. Trade shrank and changed hands more
+  than it ended, and Cyprus and the later Phoenicians did well out of it [C2, ch. 3]. In the
+  game merchants still go, and bring home less the harder their people falls. How much less is
+  invented.
 
 ## The collapse
 

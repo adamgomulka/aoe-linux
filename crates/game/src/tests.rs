@@ -950,6 +950,95 @@ fn aegean_warriors_step_down_to_fight() {
     b.shot("aegean-fight");
 }
 
+/// A caravan is trained, sent off by right click, comes home laden, and can be robbed.
+#[test]
+fn merchants_go_abroad_and_come_home() {
+    let mut cfg = duel(12);
+    cfg.map = MapKind::OpenSteppe;
+    cfg.reveal = true;
+    let mut b = Bot::play("trade", cfg);
+    let near = home(&mut b);
+    let g = b.game();
+    g.w.players[0].era = Era::Middle;
+    g.w.players[0].stock = [900; 4];
+    let (x, y) = b.free_spot(BuildingKind::Exchange, near, 5);
+    let market = b.game().w.found(0, BuildingKind::Exchange, x, y, true);
+    let (x, y) = b.free_spot(BuildingKind::Dwelling, near, 5);
+    b.game().w.found(0, BuildingKind::Dwelling, x, y, true);
+    b.run(5);
+    b.game().bsel = Some(market);
+    b.run(2);
+    b.press("Caravan");
+    b.pass(24);
+    let who = *b.units(UnitKind::Caravan).first().expect("a caravan sets out");
+    assert!(matches!(b.game().w.units.get(who).unwrap().order, Order::Venture { .. }), "by itself, without a word");
+    // By button to one road, then by right click to another.
+    b.game().clear();
+    b.game().sel = vec![who];
+    b.run(2);
+    let g = b.game();
+    let [grain, cedar] = [Res::Food, Res::Timber].map(|r| g.w.roads.iter().position(|q| q.gives == r).unwrap() as u8);
+    let name = g.road_name(grain);
+    b.press(&name);
+    b.run(3);
+    assert_eq!(b.game().w.units.get(who).unwrap().order, Order::Venture { road: grain });
+    let end = b.game().w.roads[cedar as usize].end(false).unwrap();
+    b.game().goal.dist = 12.0;
+    let (x, y) = b.aim(end);
+    b.to(x, y);
+    b.run(3);
+    assert_eq!(b.game().hover, game::Hit::Road(cedar));
+    b.shot("road");
+    b.button(Btn::Right, x, y);
+    b.run(3);
+    assert_eq!(b.game().w.units.get(who).unwrap().order, Order::Venture { road: cedar });
+    // Hurry it along, there and back.
+    b.game().w.units.get_mut(who).unwrap().pos = end;
+    b.pass(2);
+    assert_eq!(b.game().w.abroad.len(), 1);
+    b.pass(26);
+    let u = b.game().w.units.get(who).expect("back again").clone();
+    assert!(u.carry > 0 && u.carry_res == Res::Timber);
+    b.game().sel = vec![who];
+    b.game().look_at(u.pos);
+    b.run(40);
+    b.shot("laden-caravan");
+    let door = b.game().w.bldgs.get(market).unwrap().rect().center();
+    let (x, y) = b.game().w.map.nearest_free(door.tx() + 3, door.ty() + 3, None, 5).unwrap();
+    b.game().w.units.get_mut(who).unwrap().pos = V2::tile(x, y);
+    let before = b.game().w.players[0].stock[1];
+    b.game().look_at(door);
+    for _ in 0..40 {
+        b.run(6);
+        if b.game().w.players[0].stock[1] > before {
+            break;
+        }
+    }
+    assert_eq!(b.game().w.players[0].stock[1], before + u.carry);
+    assert_eq!(b.game().floats.len(), 1);
+    b.game().clear();
+    b.game().bsel = Some(market);
+    b.run(12);
+    b.shot("sold");
+    // Robbers get the next load.
+    b.game().w.step(&[(0, Cmd::Stop { units: vec![who] })]);
+    let u = b.game().w.units.get_mut(who).unwrap();
+    (u.carry, u.carry_res, u.hp) = (40, Res::Food, 5);
+    let at = u.pos;
+    let (x, y) = b.game().w.map.nearest_free(at.tx() + 1, at.ty() + 1, None, 5).unwrap();
+    let thief = b.game().w.spawn(1, UnitKind::Swordsman, V2::tile(x, y));
+    b.run(6);
+    b.game().w.step(&[(1, Cmd::Attack { units: vec![thief], target: Target::Unit(who), queue: false })]);
+    for _ in 0..60 {
+        b.run(6);
+        if b.game().w.units.get(who).is_none() {
+            break;
+        }
+    }
+    assert!(b.game().w.units.get(who).is_none());
+    assert!(b.game().notes.iter().any(|n| n.text.contains("robbed of 40 food")));
+}
+
 #[test]
 fn quick_save_restores_the_moment_and_the_end_is_shown() {
     let mut b = Bot::play("save", duel(21));

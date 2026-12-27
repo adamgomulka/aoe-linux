@@ -8,6 +8,7 @@ use crate::map::{self, B_BUILDING, B_GATE, Map, MapKind, NodeKind, Terrain};
 use crate::math::*;
 use crate::pool::{Id, Pool};
 use crate::story::{Mark, Story};
+use crate::trade::Road;
 use crate::units::*;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -202,6 +203,9 @@ pub enum Event {
     /// An explorer has nothing left to find.
     Explored { owner: u8, at: V2 },
     Boarded { owner: u8, at: V2 },
+    /// A merchant brought goods home, or lost them on the way.
+    Sold { owner: u8, at: V2, res: Res, n: i32 },
+    Robbed { owner: u8, by: u8, at: V2, res: Res, n: i32 },
     Landed { owner: u8, at: V2 },
     Woe { woe: Woe, owner: u8, at: V2 },
     /// Someone in a story speaks: which of its lines.
@@ -252,6 +256,12 @@ pub struct World {
     pub pacts: [u8; 8],
     /// The story being told, if this is not an open match.
     pub story: Option<Story>,
+    /// Ways to lands beyond the map.
+    pub roads: Vec<Road>,
+    /// Merchants out of the land, and the tick on which each comes back.
+    pub abroad: Vec<(u32, Unit)>,
+    #[serde(skip)]
+    pub(crate) leaving: Vec<Id>,
     #[serde(skip)]
     pub events: Vec<Event>,
     #[serde(skip)]
@@ -276,6 +286,8 @@ pub enum No {
     Buildings,
     Busy,
     Last,
+    /// No road leads abroad from here.
+    Roads,
 }
 
 impl World {
@@ -295,6 +307,7 @@ impl World {
             w.spawn(GAIA, UnitKind::Gazelle, e);
         }
         w.settle();
+        w.lay_roads();
         w
     }
 
@@ -310,7 +323,7 @@ impl World {
         });
         World {
             players: players.collect(),
-            fall: None, how: None, pacts: [0; 8], story: None,
+            fall: None, how: None, pacts: [0; 8], story: None, roads: Vec::new(), abroad: Vec::new(), leaving: Vec::new(),
             ais: cfg.seats.iter().enumerate().map(|(i, s)| s.ai.map(|d| Ai::new(i as u8, d))).collect(),
             rng: Rng(cfg.seed ^ 0x5EED), tick: 0, map, units: Pool::default(), bldgs: Pool::default(), shots: Vec::new(),
             ghosts: Vec::new(), winner: None, monument: None, events: Vec::new(), grid: Grid::default(), drops: Vec::new(), boarding: Vec::new(), cfg,
@@ -389,12 +402,12 @@ impl World {
         }
     }
     pub fn unit_cost(&self, p: u8, k: UnitKind) -> Cost {
-        let cheap = match self.players[p as usize].civ {
-            Civ::Hatti => k.def().class == Class::Rider,
-            Civ::Mycenae => k.sea(),
-            _ => false,
+        let pct = match self.players[p as usize].civ {
+            Civ::Hatti if k.def().class == Class::Rider => 80,
+            Civ::Mycenae if k.sea() => 85,
+            _ => 100,
         };
-        self.in_bronze(p, k.def().cost.map(|v| if cheap { v * 85 / 100 } else { v }))
+        self.in_bronze(p, k.def().cost.map(|v| v * pct / 100))
     }
     fn in_bronze(&self, p: u8, mut c: Cost) -> Cost {
         c[Res::Metal as usize] = c[Res::Metal as usize] * self.bronze_price(p) / 100;
@@ -527,6 +540,9 @@ impl World {
         if !k.open_to(pl.civ) {
             return Err(No::People);
         }
+        if k == UnitKind::Caravan && !self.road_for(k) {
+            return Err(No::Roads);
+        }
         if pl.era < d.era { Err(No::Era(d.era)) } else { Ok(()) }
     }
     pub fn can_research(&self, p: u8, t: Tech) -> Result<(), No> {
@@ -580,6 +596,11 @@ impl World {
         let r = Rect::sized(x, y, k.def().size);
         if r.tiles().any(|(tx, ty)| self.map.inside(tx, ty) && !self.explored(p, tx, ty)) {
             return Err(No::Unexplored);
+        }
+        // Nobody may close a road for good.
+        let open = r.grow(1);
+        if self.roads.iter().filter_map(|q| q.land).any(|(tx, ty)| open.tiles().any(|t| t == (tx, ty))) {
+            return Err(No::Blocked);
         }
         if self.map.fits(k, r) {
             Ok(())
@@ -672,6 +693,13 @@ impl World {
                 }
                 if dead && b.owner != GAIA && owner != GAIA {
                     self.players[b.owner as usize].stats.kills += 1 + aboard;
+                    let u = self.units.get(id).unwrap();
+                    if k.trades() && u.carry > 0 {
+                        // Robbers keep what the merchant was bringing home.
+                        let (res, n) = (u.carry_res, u.carry);
+                        self.players[b.owner as usize].stock[res as usize] += n;
+                        self.events.push(Event::Robbed { owner, by: b.owner, at, res, n });
+                    }
                 }
                 self.alarm(owner, at);
             }
@@ -719,6 +747,9 @@ impl World {
         self.events.push(Event::Defeated { owner: p });
         for u in self.units.iter_mut().filter(|u| u.owner == p) {
             u.hp = 0;
+        }
+        for (_, u) in self.abroad.extract_if(.., |a| a.1.owner == p) {
+            self.units.forget(u.id);
         }
         for b in self.bldgs.iter_mut().filter(|b| b.owner == p) {
             b.hp = 0;
@@ -1035,7 +1066,7 @@ impl World {
             p.pop_cap = 0;
             p.tin = false;
         }
-        for u in self.units.iter() {
+        for u in self.units.iter().chain(self.abroad.iter().map(|a| &a.1)) {
             if let Some(p) = self.players.get_mut(u.owner as usize) {
                 p.pop += u.kind.def().pop + u.aboard();
             }
@@ -1107,7 +1138,7 @@ impl World {
 
     pub fn score(&self, p: u8) -> u32 {
         let pl = &self.players[p as usize];
-        let army: i32 = self.units.iter().filter(|u| u.owner == p).flat_map(|u| u.cargo.iter().chain([u])).map(|u| self.unit_cost(p, u.kind).iter().sum::<i32>()).sum();
+        let army: i32 = self.units.iter().chain(self.abroad.iter().map(|a| &a.1)).filter(|u| u.owner == p).flat_map(|u| u.cargo.iter().chain([u])).map(|u| self.unit_cost(p, u.kind).iter().sum::<i32>()).sum();
         let town: i32 = self.bldgs.iter().filter(|b| b.owner == p && b.done).map(|b| b.kind.def().cost.iter().sum::<i32>()).sum();
         (army + town) as u32 / 5 + pl.stats.gathered.iter().sum::<u32>() / 20 + pl.stats.kills * 10 + pl.techs.count_ones() * 25
             + pl.era as u32 * 100
@@ -1116,7 +1147,7 @@ impl World {
     fn sample(&mut self) {
         for p in 0..self.peoples() as usize {
             let (mut s, mut m) = (0, 0);
-            for u in self.units.iter().filter(|u| u.owner as usize == p).flat_map(|u| u.cargo.iter().chain([u])) {
+            for u in self.units.iter().chain(self.abroad.iter().map(|a| &a.1)).filter(|u| u.owner as usize == p).flat_map(|u| u.cargo.iter().chain([u])) {
                 if u.kind.military() { m += 1 } else { s += 1 }
             }
             let row = (self.tick, s, m, self.score(p as u8));

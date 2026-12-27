@@ -85,10 +85,11 @@ fn nobody_wins_a_story_by_waiting() {
 
 #[test]
 fn saves_from_before_alliances_still_open() {
-    let w = duel(2);
+    let mut w = duel(2);
+    w.roads.clear();
     let now = w.save();
-    // Eight empty pacts and no story, at the very end.
-    let old = &now[..now.len() - 9];
+    // Eight empty pacts, no story, no roads and nobody on them, at the very end.
+    let old = &now[..now.len() - 11];
     assert!(now[old.len()..].iter().all(|b| *b == 0));
     assert_eq!(World::load(old).unwrap().save(), now);
 }

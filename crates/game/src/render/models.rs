@@ -56,6 +56,10 @@ pub enum Id {
     Shot(ShotKind),
     Decor(u8),
     Load(u8),
+    /// Goods on the backs of a caravan's donkeys.
+    Freight(u8),
+    /// Where a road leaves the land, by its goods, and whether ships take it.
+    Way(u8, bool),
     Prop(Prop),
 }
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
@@ -139,6 +143,9 @@ pub fn all() -> Vec<(Id, Model)> {
     }
     for i in 0..4 {
         v.push((Id::Load(i), load(i)));
+        v.push((Id::Freight(i), freight(i)));
+        v.push((Id::Way(i, false), way(i, false)));
+        v.push((Id::Way(i, true), way(i, true)));
     }
     let mut props = vec![Prop::Food, Prop::Timber, Prop::Clay, Prop::Metal, Prop::People, Prop::Hammer, Prop::Flag, Prop::Swords, Prop::Stop, Prop::Bin, Prop::Explore, Prop::Unload];
     props.extend(Tech::ALL.map(Prop::Tech));
@@ -1092,10 +1099,39 @@ fn unit(k: UnitKind) -> Model {
             }
             oars(m0, 1, 0.20, 0.10, 0.30);
         }
-        Merchantman => {
+        Caravan => {
+            // Two donkeys in line with a driver between them, their packs roped over a cloth.
+            for at in DONKEYS {
+                m0.with(Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(0.68)), |m| {
+                    horse(m, p(0x8d8073), p(0x3b332c), false);
+                    m.part(part::BODY);
+                    for s in [-1.0f32, 1.0] {
+                        // Long ears and a pale muzzle.
+                        m.spike(vec3(s * 0.035, 0.90, 0.45), vec3(s * 0.085, 1.12, 0.40), 0.030, 0.010, p(0x8d8073));
+                        // A basket on each flank.
+                        m.taper(vec3(s * 0.235, 0.36, -0.02), (0.075, 0.15), (0.090, 0.18), 0.26, THATCH);
+                        m.taper(vec3(s * 0.235, 0.61, -0.02), (0.096, 0.19), (0.096, 0.19), 0.025, DARKWOOD);
+                    }
+                    m.ball(vec3(0.0, 0.795, 0.755), vec3(0.040, 0.044, 0.05), 7, p(0xcfc3b2));
+                    m.taper(vec3(0.0, 0.52, -0.02), (0.165, 0.23), (0.140, 0.23), 0.155, TEAMC);
+                });
+            }
+            let l = Look { tunic: p(0xc2a878), trim: TEAMC, legs: SKIN, skin: SKIN };
+            m0.at(vec3(0.36, 0.0, 0.18), |m| {
+                body(m, &l, 0.0, false);
+                m.part(part::BODY).taper(vec3(0.0, 0.16, 0.0), (0.160, 0.122), (0.118, 0.090), 0.25, p(0xc2a878));
+                head(m, SKIN, 0.0, Some(HAIR));
+                m.part(part::HEAD).lathe(vec3(0.0, 0.83, 0.0), &[(0.112, 0.0), (0.112, 0.035)], 10, TEAMC);
+                m.taper(vec3(0.0, 0.615, 0.072), (0.020, 0.012), (0.068, 0.040), 0.14, HAIR);
+                arm(m, false, &l, 0.0, |_, _| {});
+                arm(m, true, &l, 0.0, |m, h| { m.rod(h + vec3(0.0, -0.34, 0.03), h + vec3(0.0, 0.62, 0.0), 0.013, WOOD); });
+            });
+        }
+        Merchantman | IngotShip => {
             // Broad and high-sided, after the wreck at Uluburun and the ships in the tomb of Kenamun.
+            let copper = k == IngotShip;
             m0.kind |= 8;
-            hull(m0, 0.92, 0.36, 0.26, 0.16, CEDAR, WOOD);
+            hull(m0, if copper { 0.98 } else { 0.92 }, 0.36, 0.26, 0.16, if copper { p(0x7c4a2c) } else { CEDAR }, WOOD);
             m0.part(part::BODY);
             for z in [-0.90, 0.90] {
                 m0.taper(vec3(0.0, 0.10, z), (0.035, 0.05), (0.025, 0.035), 0.62, DARKWOOD);
@@ -1113,8 +1149,20 @@ fn unit(k: UnitKind) -> Model {
             for (x, z) in [(-0.12, 0.42), (0.06, 0.48), (0.16, 0.34), (-0.02, 0.32)] {
                 m0.lathe(vec3(x, 0.16, z), &[(0.02, 0.0), (0.065, 0.09), (0.060, 0.17), (0.028, 0.21), (0.034, 0.24)], 8, p(0xb9744a));
             }
-            for i in 0..3 {
-                ingot(m0, vec3(0.0, 0.16 + 0.05 * i as f32, -0.34), 0.13);
+            if copper {
+                // Rows of ingots laid like shingles from end to end, as they lay at Uluburun.
+                for (z, n) in [(-0.36, 5), (-0.12, 6), (0.14, 6)] {
+                    for i in 0..n {
+                        for x in [-0.12f32, 0.12] {
+                            ingot(m0, vec3(x, 0.16 + 0.043 * i as f32, z + 0.012 * (i % 2) as f32), 0.105);
+                        }
+                    }
+                }
+                m0.spike(vec3(0.0, 0.70, 0.90), vec3(0.0, 0.92, 0.98), 0.040, 0.016, GOLD);
+            } else {
+                for i in 0..3 {
+                    ingot(m0, vec3(0.0, 0.16 + 0.05 * i as f32, -0.34), 0.13);
+                }
             }
             crew(m0, vec3(0.14, 0.16, -0.62), 0.0, &FOLK, [Some(vec3(-0.14, 0.40, 0.14)), Some(vec3(0.20, 0.46, 0.02))], |_| {});
             rig(m0, 1.45, 0.56, 0.74, false);
@@ -1986,6 +2034,79 @@ fn decor(i: u8) -> Model {
             m.part(part::LEAF);
             m.blob(vec3(0.0, 0.10, 0.0), vec3(0.17, 0.13, 0.17), 7, 23, 0.2, leaf(0x66803a));
         }
+    }
+    m
+}
+/// Where a caravan's donkeys stand.
+const DONKEYS: [Vec3; 2] = [vec3(-0.10, 0.0, 0.46), vec3(0.06, 0.0, -0.44)];
+
+/// A heap of what a road is known for, about half a tile across.
+fn goods(m: &mut Model, at: Vec3, i: u8) {
+    match i {
+        0 => {
+            for (x, z, r) in [(-0.15, 0.0, 0.13), (0.13, 0.05, 0.14), (0.0, -0.17, 0.12)] {
+                m.lathe(at + vec3(x, 0.0, z), &[(r * 0.8, 0.0), (r, r * 0.8), (r * 0.85, r * 1.7), (r * 0.3, r * 2.0), (r * 0.42, r * 2.25)], 9, LINEN);
+            }
+            m.lathe(at + vec3(0.02, 0.0, 0.22), &[(0.11, 0.0), (0.14, 0.12)], 10, THATCH).ball(at + vec3(0.02, 0.11, 0.22), vec3(0.12, 0.06, 0.12), 9, p(0xd9ad45));
+        }
+        1 => {
+            for (x, y) in [(-0.13, 0.05), (0.0, 0.05), (0.13, 0.05), (-0.065, 0.16), (0.065, 0.16), (0.0, 0.27)] {
+                m.rod(at + vec3(x, y, -0.36), at + vec3(x, y, 0.36), 0.058, CEDAR);
+            }
+        }
+        2 => {
+            for (x, z) in [(-0.13, 0.0), (0.11, 0.05), (0.0, -0.18)] {
+                m.lathe(at + vec3(x, 0.0, z), &[(0.03, 0.0), (0.10, 0.13), (0.09, 0.26), (0.04, 0.32), (0.05, 0.36)], 9, p(0xb9744a));
+            }
+        }
+        _ => {
+            for j in 0..6 {
+                ingot(m, at + vec3(-0.12, 0.045 * j as f32, 0.02 * (j % 2) as f32), 0.13);
+            }
+            // Tin is paler.
+            for j in 0..3 {
+                m.taper(at + vec3(0.17, 0.06 * j as f32, 0.02), (0.11 - 0.012 * j as f32, 0.09), (0.09 - 0.012 * j as f32, 0.07), 0.055, Paint(0x8f9a9e, METAL));
+            }
+        }
+    }
+}
+fn freight(i: u8) -> Model {
+    let mut m = Model::default();
+    m.max_dist = 60.0;
+    for at in DONKEYS {
+        m.with(Mat4::from_translation(at + vec3(0.0, 0.455, -0.01)) * Mat4::from_scale(Vec3::splat(0.60)), |m| goods(m, O, i));
+    }
+    m
+}
+/// The end of a road: a standing stone, or a foreign trader lying at anchor, with goods laid out.
+fn way(i: u8, sea: bool) -> Model {
+    let mut m = Model::default();
+    let pole = if sea {
+        m.kind |= 8;
+        hull(&mut m, 0.80, 0.32, 0.22, 0.18, PITCH, WOOD);
+        m.part(part::BODY);
+        m.with(Mat4::from_translation(vec3(0.0, 0.13, -0.10)) * Mat4::from_scale(Vec3::splat(0.95)), |m| goods(m, O, i));
+        m.rod(vec3(0.0, 0.34, 0.74), vec3(0.0, -0.20, 1.20), 0.009, p(0xcbb98e));
+        vec3(0.0, 0.05, 0.50)
+    } else {
+        m.taper(vec3(-0.30, 0.0, -0.05), (0.20, 0.11), (0.165, 0.085), 0.92, STONE);
+        m.lathe(vec3(-0.30, 0.86, -0.05), &[(0.0, -0.01), (0.12, 0.0), (0.085, 0.09), (0.01, 0.13)], 9, STONE);
+        for y in [0.30f32, 0.44, 0.58] {
+            m.cube(vec3(-0.30, y, 0.055), 0.22, 0.028, 0.02, p(0x6f675c));
+        }
+        m.ball(vec3(-0.30, 0.76, 0.045), vec3(0.055, 0.055, 0.02), 10, p(0x6f675c));
+        for (x, z, r) in [(-0.56, 0.12, 0.10), (-0.10, -0.24, 0.12), (-0.50, -0.22, 0.09), (0.62, -0.20, 0.08)] {
+            m.blob(vec3(x, r * 0.3, z), vec3(r, r * 0.7, r), 6, i as u32 + 5, 0.18, STONE);
+        }
+        goods(&mut m, vec3(0.30, 0.0, 0.18), i);
+        vec3(0.12, 0.0, -0.22)
+    };
+    m.part(part::BODY).rod(pole, pole + vec3(0.0, 1.55, 0.0), 0.018, WOOD);
+    m.part(part::CLOTH);
+    let from = m.verts.len();
+    m.cube(pole + vec3(0.0, 1.22, -0.21), 0.010, 0.30, 0.38, TEAMC);
+    for v in &mut m.verts[from..] {
+        v.col[0] = ((pole.z - 0.02 - v.pos[2]) * 160.0).max(0.0) as u8;
     }
     m
 }

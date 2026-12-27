@@ -39,11 +39,12 @@ pub enum Sfx {
     Lose,
     Quake,
     Omen,
+    Trade,
 }
-const ALL: [Sfx; 27] = [
+const ALL: [Sfx; 28] = [
     Sfx::Click, Sfx::Deny, Sfx::Select, Sfx::SelectArms, Sfx::Order, Sfx::OrderArms, Sfx::Place, Sfx::Chop, Sfx::Dig, Sfx::Hammer,
     Sfx::Clash, Sfx::Thud, Sfx::Loose, Sfx::Stick, Sfx::Heave, Sfx::Splash, Sfx::Collapse, Sfx::Fall, Sfx::Ready, Sfx::Built,
-    Sfx::Learned, Sfx::Alarm, Sfx::Era, Sfx::Win, Sfx::Lose, Sfx::Quake, Sfx::Omen,
+    Sfx::Learned, Sfx::Alarm, Sfx::Era, Sfx::Win, Sfx::Lose, Sfx::Quake, Sfx::Omen, Sfx::Trade,
 ];
 
 struct Buf {
@@ -184,6 +185,8 @@ fn make(s: Sfx) -> Vec<f32> {
             &mut b
         }
         Sfx::Fall => b.tone(0.0, 210.0, 90.0, 0.10, &DRUM, 0.45).noise(0.05, 0.07, 150.0, 1100.0, 0.4),
+        // Metal set down on a scale.
+        Sfx::Trade => b.tone(0.0, 1480.0, 1470.0, 0.10, &BELL, 0.20).tone(0.09, 1980.0, 1965.0, 0.13, &BELL, 0.16).noise(0.0, 0.015, 1500.0, 6000.0, 0.15),
         Sfx::Ready => b.pluck(0.0, 294.0, 0.4, 0.6).pluck(0.09, 440.0, 0.4, 0.6),
         Sfx::Built => b.pluck(0.0, 294.0, 0.4, 0.6).pluck(0.10, 370.0, 0.4, 0.6).pluck(0.20, 440.0, 0.45, 0.6).tone(0.0, 110.0, 80.0, 0.12, &DRUM, 0.4),
         Sfx::Learned => b.tone(0.0, 587.0, 587.0, 0.5, &BELL, 0.22).tone(0.14, 880.0, 880.0, 0.6, &BELL, 0.22),

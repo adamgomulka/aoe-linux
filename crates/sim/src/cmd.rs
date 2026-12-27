@@ -5,6 +5,7 @@ use crate::map::NodeKind;
 use crate::math::*;
 use crate::path::Goal;
 use crate::pool::Id;
+use crate::trade::Road;
 use crate::units::*;
 use crate::world::*;
 use serde::{Deserialize, Serialize};
@@ -36,6 +37,8 @@ pub enum Cmd {
     Resign,
     /// Physicians see to someone; the rest walk there.
     Tend { units: Vec<Id>, who: Id, queue: bool },
+    /// Merchants trade abroad by a road until told otherwise.
+    Venture { units: Vec<Id>, road: u8, queue: bool },
 }
 
 /// Tiles of a straight wall between two points, connected orthogonally.
@@ -91,6 +94,14 @@ impl World {
                 for id in self.own_units(p, &units) {
                     let heals = id != who && self.units.get(id).is_some_and(|u| u.kind.heals());
                     self.give(id, if heals { Order::Tend { who, home: None } } else { Order::Move { to } }, queue);
+                }
+            }
+            Cmd::Venture { units, road, queue } => {
+                let Some(r) = self.roads.get(road as usize).cloned() else { return };
+                for id in self.own_units(p, &units) {
+                    if self.units.get(id).is_some_and(|u| u.kind.trades() && r.end(u.kind.sea()).is_some()) {
+                        self.give(id, Order::Venture { road }, queue);
+                    }
                 }
             }
             Cmd::Gather { units, node, queue } => {
@@ -421,11 +432,22 @@ impl World {
 
     /// First order for a freshly trained unit.
     pub fn rally(&mut self, id: Id, rally: Option<(V2, u32)>) {
-        let Some((to, node)) = rally else { return };
         let Some(kind) = self.units.get(id).map(|u| u.kind) else { return };
+        let Some((to, node)) = rally else {
+            // A caravan needs no telling where the metal is.
+            if kind == UnitKind::Caravan && let Some(at) = self.units.get(id).map(|u| u.pos) {
+                let far = |r: &Road| r.end(false).filter(|_| r.gives == Res::Metal).map(|e| e.dist(at));
+                let road = (0..self.roads.len()).filter_map(|i| Some((far(&self.roads[i])?, i))).min();
+                if let Some((_, i)) = road {
+                    self.give(id, Order::Venture { road: i as u8 }, false);
+                }
+            }
+            return;
+        };
         let o = match self.map.nodes.get(node as usize) {
             Some(n) if kind.gathers(n.kind) && n.amount > 0 => Order::Gather { node, kind: n.kind, near: n.pos() },
             Some(n) if kind.gathers(n.kind) => Order::Gather { node, kind: n.kind, near: to },
+            _ if kind.trades() && let Some(road) = self.road_at(to, kind.sea(), 4 * ONE) => Order::Venture { road },
             _ => Order::Move { to },
         };
         self.give(id, o, false);

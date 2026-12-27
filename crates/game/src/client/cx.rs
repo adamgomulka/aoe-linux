@@ -200,5 +200,6 @@ pub fn no_text(n: No) -> String {
         No::Buildings => "Needs more kinds of building from this era".into(),
         No::Busy => "Already under way".into(),
         No::Last => "The final era has been reached".into(),
+        No::Roads => "No road leads abroad from this land".into(),
     }
 }

@@ -256,6 +256,8 @@ impl Scene {
                     snd(s, *at, 0.4);
                     self.puff(at3(*at, 0.4), 3, c, 0.035, 0.9, 0.45, 1.1, 4.5, now);
                 }
+                Event::Sold { at, owner, .. } if *owner == me => snd(Sfx::Trade, *at, 0.7),
+                Event::Robbed { at, by, .. } if sees(*at) || *by == me => snd(Sfx::Trade, *at, 0.9),
                 Event::Boarded { at, .. } | Event::Landed { at, .. } if sees(*at) => snd(Sfx::Heave, *at, 0.35),
                 Event::Died { kind, owner, at, face } if kind.sea() && (sees(*at) || *owner == me) => {
                     snd(Sfx::Splash, *at, 1.0);
@@ -371,6 +373,9 @@ impl Scene {
         if u.carry > 0 && u.kind == UnitKind::Settler {
             self.moving.push(Inst { mesh: r.mesh(M::Load(u.carry_res as u8)), flags: owner, phase: 0.0, ..inst });
         }
+        if u.carry > 0 && u.kind == UnitKind::Caravan {
+            self.moving.push(Inst { mesh: r.mesh(M::Freight(u.carry_res as u8)), flags: owner, phase: 0.0, ..inst });
+        }
         // A shimmer over a patient while someone is seeing to him.
         if let Order::Tend { who, .. } = u.order && u.pose == Pose::Pick && self.rng.unit() < dt * 6.0 && let Some(t) = w.units.get(who) {
             let (x, z) = t.pos.to_f32();
@@ -397,6 +402,17 @@ impl Scene {
                 self.unit_inst(r, w, u, alpha, dt);
             } else if let Some(Some(v)) = self.vis.get_mut(u.id.idx()) {
                 v.seen = false;
+            }
+        }
+        for q in &w.roads {
+            for (sea, at) in [(false, q.end(false)), (true, q.end(true))].into_iter().filter_map(|(s, e)| Some((s, e?))) {
+                let (x, z) = at.to_f32();
+                let swell = if sea { (now * 1.1 + x).sin() * 0.015 } else { 0.0 };
+                let y = if sea { WATER + swell } else { ground(&w.map, x, z) };
+                // Seen from the land, the stone's face and the ship's side.
+                let mid = w.map.n as f32 / 2.0;
+                let yaw = (mid - x).atan2(mid - z) + if sea { 1.2 } else { 0.0 };
+                self.moving.push(Inst { pos: [x, y, z], yaw, mesh: r.mesh(M::Way(q.gives as u8, sea)), flags: tint_of(w, GAIA), pitch: swell * 1.6, scale: 1.0, ..Default::default() });
             }
         }
         for b in w.bldgs.iter().filter(|b| !b.done && w.seen_building(me, b)) {

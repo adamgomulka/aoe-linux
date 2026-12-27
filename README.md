@@ -75,7 +75,7 @@ not charge with the rest. Hold Ctrl as you drag to take him along.
 | **Hittites** | Cheaper chariots, trained faster | Three-man Chariot, armoured in scales | Fall hardest |
 | **Mycenaeans** | Faster building, cheaper ships | Panoply Bearer, who shrugs off arrows | Fall hard |
 | **Minoans** | Fast ships, fishing, cheap Harbours | Great Shield, who needs no copper | Fall hard |
-| **Cypriots** | Copper, trade, metal crafts | | Flourish |
+| **Cypriots** | Copper, barter, metal crafts | Ingot Ship, a trader that brings home the most | Flourish |
 | **Canaanites** | Timber and trade | Maryannu, a chartered bowman in the lightest chariot | Flourish |
 | **Assyrians** | Armour and plunder | Sapper, who undermines walls | Hold firm |
 | **Babylonians** | Fields, faster learning | Physician, who mends the wounded | Hold firm |
@@ -96,11 +96,24 @@ three map sizes. There is no multiplayer yet.
 ![Two raiders' ships, a Merchantman, a Galley and a fishing boat at a harbour](docs/ships.jpg)
 
 A Harbour launches four ships: the **Fishing Boat**, the **Merchantman**, which carries ten
-people, the **Galley**, full of archers, and the **Boarding Ship**, which grapples and boards.
+people or trades abroad, the **Galley**, full of archers, and the **Boarding Ship**, which grapples and boards.
 Right-click a Merchantman to go aboard, then right-click dry land to go ashore.
 
 Two lands are made for ships: the **Middle Sea**, with everyone around one shore, and the
 **Broken Isles**, where each people has an island.
+
+### Trade
+
+![Laden caravans reach a Cypriot market while two Ingot Ships lie off the harbour](docs/trade.jpg)
+
+Three or four roads lead out of every land, some by sea, each to a country known for one thing:
+food, timber, or copper and tin. A stone and a flag mark where they leave, and the map shows them.
+A Merchants' Quarter sends out **Caravans**, and an empty Merchantman trades from a Harbour.
+Choose a road with the buttons, or right-click its end. Merchants then go back and forth by
+themselves. The longer the road, the more they bring.
+
+Merchants are unarmed. Whoever kills one on the way home keeps the goods, so guard your roads and
+watch your rivals'.
 
 ### The collapse
 
@@ -114,7 +127,7 @@ happens, the troubles start. They strike everyone and last thirteen minutes:
 | 0 | **Drought** shrinks every harvest but fish | Fishing Boats |
 | 1 | **Famine**: people eat from your stores, and the hungry grow restless | Full stores, Granaries |
 | 2 and 8 | **Raiders**. The Sea Peoples land, the second time by land as well where they can. Assyria and Babylonia are raided overland instead | Walls, towers, Galleys |
-| 3½ | **The tin roads are cut**: arms and barter cost more | Arming early |
+| 3½ | **The roads are cut**: arms and barter cost more, and merchants bring less | Arming early |
 | 4 to 11 | Three **earthquakes** | Stone Footings, repairs |
 | 6 to 12 | **Revolts**, as strong as the unrest | Feeding your people |
 

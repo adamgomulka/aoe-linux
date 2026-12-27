@@ -35,6 +35,8 @@ pub enum Order {
     Land { at: V2, to: V2 },
     /// Mend someone. `home` as for `Attack`.
     Tend { who: Id, home: Option<V2> },
+    /// Trade abroad by a road, back and forth.
+    Venture { road: u8 },
 }
 
 /// What a unit is visibly doing, for the renderer.
@@ -130,7 +132,7 @@ impl Unit {
             self.stuck = 0;
         }
     }
-    fn done(&mut self) {
+    pub(crate) fn done(&mut self) {
         let next = self.pending.pop_front().unwrap_or(Order::Idle);
         self.begin(next);
     }
@@ -160,6 +162,7 @@ impl World {
             self.units.put(i, u);
         }
         self.embark();
+        self.step_trade();
         self.solve_paths();
         self.move_all();
     }
@@ -213,6 +216,7 @@ impl World {
             Order::Board { ship } => self.board(u, i, ship),
             Order::Land { to, .. } => self.land(u, to),
             Order::Tend { who, home } => self.tend(u, i, who, home),
+            Order::Venture { road } => self.venture(u, road),
             Order::DropOff { .. } => {
                 if u.carry == 0 || !self.haul(u) {
                     u.done();

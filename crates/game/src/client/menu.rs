@@ -87,7 +87,7 @@ fn emblem(c: Civ) -> M {
         Civ::Hatti => M::Unit(UnitKind::HeavyChariot),
         Civ::Mycenae => M::Unit(UnitKind::PanoplyBearer),
         Civ::Crete => M::Unit(UnitKind::GreatShield),
-        Civ::Cyprus => M::Prop(Prop::Metal),
+        Civ::Cyprus => M::Unit(UnitKind::IngotShip),
         Civ::Canaan => M::Unit(UnitKind::Maryannu),
         Civ::Assyria => M::Unit(UnitKind::Sapper),
         Civ::Babylon => M::Unit(UnitKind::Physician),
@@ -266,9 +266,9 @@ fn settings(cx: &mut Cx, s: &mut Settings, rt: bool, go: &mut Vec<Go>) {
 
 fn help(cx: &mut Cx, go: &mut Vec<Go>) {
     let [w, h] = cx.ui.size;
-    let r = R::new(w / 2.0 - 640.0, h / 2.0 - 450.0, 1280.0, 900.0);
+    let r = R::new(w / 2.0 - 700.0, h / 2.0 - 480.0, 1400.0, 960.0);
     head(cx, r, "How to Play");
-    let (a, b) = (r.x + 36.0, r.x + 660.0);
+    let (a, b) = (r.x + 36.0, r.x + 790.0);
     let mut y = r.y + 108.0;
     let steps = [
         (M::Unit(UnitKind::Settler), "Put settlers to work", "Select settlers and right-click berries, trees, clay pits or copper veins. They carry goods to the nearest building that takes them."),
@@ -276,6 +276,7 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
         (M::Building(BuildingKind::Field, false), "Plant fields", "Berries and gazelles run out. One settler works each Field, and it is resown for timber."),
         (M::Prop(Prop::Era(1)), "Enter a new era", "Raise two different buildings of your current era, then advance at the Palace. New eras open soldiers, crafts and buildings."),
         (M::Unit(UnitKind::Merchantman), "Take to the sea", "Build a Harbour on a shore. Right-click a Merchantman to board it, then right-click dry land to go ashore."),
+        (M::Unit(UnitKind::Caravan), "Trade abroad", "Caravans from the Merchants' Quarter and empty merchant ships follow roads out of the land and bring goods home. Robbers keep what they take."),
         (M::Prop(Prop::Swords), "Fight with the right arms", "Spears stop chariots. Chariots run down archers. Archers wear down infantry. Swords cut through spears. Rams and siege towers break walls."),
         (M::Unit(UnitKind::SeaRaider), "Outlast the collapse", "The first Great King brings on the end of the age. Fill your stores, build Granaries, fish, and mend walls after earthquakes. The hungry revolt."),
         (M::Building(BuildingKind::Monument, true), "Win", "Destroy every rival, hold a Great Temple for eight minutes, or be the strongest people when the collapse ends."),
@@ -283,7 +284,7 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
     for (i, t, d) in steps {
         cx.icon(i, R::new(a, y, 76.0, 76.0), WHITE);
         cx.text(Font::Bold, 21.0, a + 100.0, y, OCHRE, t);
-        let end = cx.para(18.0, a + 100.0, y + 28.0, 490.0, BONE, d);
+        let end = cx.para(18.0, a + 100.0, y + 28.0, 620.0, BONE, d);
         y = (y + 90.0).max(end + 12.0);
     }
     let mut y = r.y + 108.0;

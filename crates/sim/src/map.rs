@@ -95,7 +95,7 @@ impl MapKind {
             "Wide grass, few trees, nowhere to hide.",
             "Dense forest with narrow clearings.",
             "Scattered lakes shape every approach.",
-            "One great water with every people on its shore. March around or sail across.",
+            "One great water with every people on its shore, and a strait that leads out. March around or sail across.",
             "Each people has an island of its own. Nobody arrives except by ship.",
         ][self as usize]
     }
@@ -591,7 +591,11 @@ pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
                     let wob = 0.84 + 0.34 * n_wet.fbm(x as f32 * 0.07, y as f32 * 0.07);
                     let (d, r) = ((fx * fx + fy * fy).sqrt(), (c * 0.66 - 9.0) * wob);
                     let sea = (r - d) / 4.5;
-                    if r > 22.0 { sea.min((d - r * 0.24) / 3.0) } else { sea }
+                    let sea = if r > 22.0 { sea.min((d - r * 0.24) / 3.0) } else { sea };
+                    // A strait leads out between two of the peoples.
+                    let (along, across) = (fx * rx + fy * ry, -fx * ry + fy * rx);
+                    let bend = (n_wet.at(along * 0.05 + 70.0, 5.0) - 0.5) * 9.0;
+                    if along > r * 0.6 { sea.max((3.6 - (across - bend).abs()) / 1.6) } else { sea }
                 }
                 MapKind::BrokenIsles => {
                     let wob = 0.84 + 0.34 * n_wet.fbm(x as f32 * 0.09, y as f32 * 0.09);

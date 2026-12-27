@@ -70,6 +70,15 @@ impl Game {
                 }
             }
         }
+        for f in &self.floats {
+            let age = (cx.time - f.born) / 2.2;
+            let (x, z) = f.at.to_f32();
+            if let Some(s) = self.project(vec3(x, ground(&self.w.map, x, z) + 1.2 + age * 1.1, z)) {
+                let a = (2.2 * (1.0 - age)).clamp(0.0, 1.0);
+                cx.icon(res_icon(f.res), R::new(s.x - 36.0, s.y - 15.0, 30.0, 30.0), fade(WHITE, a));
+                cx.text(Font::Bold, 22.0, s.x - 4.0, s.y - 13.0, fade(if f.n > 0 { BONE } else { BAD }, a), &format!("{:+}", f.n));
+            }
+        }
         if let Some(b) = self.drag_box(cx.m, cx.held[0]) {
             cx.ui.frame(b, fade(OCHRE, 0.10), fade(BONE, 0.9), 1.0, 1.5);
         }
@@ -86,6 +95,9 @@ impl Game {
             self.voices(cx);
         } else {
             self.scores(cx);
+        }
+        if let Hit::Road(i) = self.hover && let Some(r) = self.w.roads.get(i as usize) {
+            cx.tip = Some(Tip { title: self.road_name(i), body: format!("{} Right-click it with a caravan or an empty merchant ship.", r.desc()), cost: None, why: None });
         }
         self.map_panel(cx);
         self.notices(cx);
@@ -264,6 +276,12 @@ impl Game {
         for i in 0..4 {
             cx.ui.line(v[i], v[(i + 1) % 4], 1.6, fade(BONE, 0.95));
         }
+        for r in &self.w.roads {
+            for (x, y) in r.land.into_iter().chain(r.sea) {
+                let c = to(x as f32 + 0.5, y as f32 + 0.5);
+                cx.icon(res_icon(r.gives), R::new(c[0] - 10.0, c[1] - 10.0, 20.0, 20.0), WHITE);
+            }
+        }
         if let Some(s) = &self.w.story {
             for p in &s.places {
                 let (x, z) = p.at.to_f32();
@@ -352,7 +370,7 @@ impl Game {
             cx.text(Font::Bold, 18.0, tx + 232.0, y + 29.0, BONE, &format!("{} / {}", u.hp.max(0), u.max_hp));
             if u.owner != GAIA {
                 let (a, r) = (self.w.unit_armor(u.owner, u.kind), self.w.unit_range(u.owner, u.kind));
-                let does = if u.kind.heals() { format!("Mends {} a second", units::MEND * TPS as i32 / d.reload as i32) } else { format!("Attack {}", self.w.unit_attack(u.owner, u.kind)) };
+                let does = if u.kind.trades() { "Unarmed".into() } else if u.kind.heals() { format!("Mends {} a second", units::MEND * TPS as i32 / d.reload as i32) } else { format!("Attack {}", self.w.unit_attack(u.owner, u.kind)) };
                 let mut s = format!("{does}     Armour {} blade, {} pierce", a[0].max(0), a[1]);
                 if d.shot.is_some() {
                     s += &format!("     Reach {:.1}", r as f32 / ONE as f32);
@@ -366,10 +384,10 @@ impl Game {
                 }
                 cx.text(Font::Bold, 19.0, tx, y + 88.0, OCHRE, &t);
                 if u.carry > 0 {
+                    let much = if u.kind.trades() { u.carry.to_string() } else { format!("{} of {}", u.carry, self.w.carry_cap(self.me, u.kind)) };
                     cx.icon(res_icon(u.carry_res), R::new(tx, y + 110.0, 28.0, 28.0), WHITE);
-                    cx.text(Font::Bold, 19.0, tx + 32.0, y + 114.0, BONE, &format!("{} of {}", u.carry, self.w.carry_cap(self.me, u.kind)));
-                }
-                if d.hold > 0 {
+                    cx.text(Font::Bold, 19.0, tx + 32.0, y + 114.0, BONE, &much);
+                } else if d.hold > 0 {
                     let w = cx.text(Font::Bold, 19.0, tx, y + 114.0, BONE, &format!("Aboard: {} of {}", u.aboard(), d.hold));
                     for (i, c) in u.cargo.iter().enumerate() {
                         cx.icon(M::of(c.kind, civ), R::new(tx + w + 14.0 + i as f32 * 36.0, y + 106.0, 34.0, 34.0), WHITE);
@@ -414,7 +432,12 @@ impl Game {
         if b.queue.is_empty() {
             let t = match b.kind {
                 BuildingKind::Field => format!("{} food left in this sowing.", b.food.max(0)),
-                BuildingKind::Exchange => format!("Giving {}. Choose what to take.", self.sell.name()),
+                BuildingKind::Exchange => {
+                    let on = |u: &&units::Unit| u.owner == self.me && u.kind == UnitKind::Caravan;
+                    let (here, far) = (self.w.units.iter().filter(on).count(), self.w.abroad.iter().map(|a| &a.1).filter(on).count());
+                    let out = if here + far > 0 { format!(" Caravans: {here} on the road, {far} abroad.") } else { String::new() };
+                    format!("Giving {}. Choose what to take.{out}", self.sell.name())
+                }
                 _ => d.desc.to_string(),
             };
             cx.para(19.0, tx, y + 60.0, q.w - 190.0, DIM, &t);
