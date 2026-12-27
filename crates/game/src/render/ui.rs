@@ -63,6 +63,20 @@ struct Glyph {
 }
 const ATLAS: u32 = 2048;
 
+/// The body face defaults to old-style figures, where 0 reads as a letter. Counters use
+/// its lining set, which this font keeps at consecutive glyph ids.
+fn glyph_id(font: &fontdue::Font, f: Font, c: char) -> u16 {
+    const LINING_ZERO: u16 = 1686;
+    match c.to_digit(10) {
+        Some(d) if f != Font::Title => LINING_ZERO + d as u16,
+        _ => font.lookup_glyph_index(c),
+    }
+}
+/// A little extra air between words at interface sizes.
+fn gap(c: char, size: f32) -> f32 {
+    if c == ' ' { size * 0.05 } else { 0.0 }
+}
+
 pub struct Ui {
     fonts: [fontdue::Font; 3],
     glyphs: HashMap<(Font, char, u16), Glyph>,
@@ -172,8 +186,10 @@ impl Ui {
         let s = self.scale;
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let l = (dx * dx + dy * dy).sqrt().max(1e-4);
-        let (nx, ny) = (-dy / l * w / 2.0, dx / l * w / 2.0);
-        let q = |p: [f32; 2], k: f32| Vtx { pos: [(p[0] + nx * k) * s, (p[1] + ny * k) * s], uv: [0.0; 2], col: c, col2: c, half: [0.0; 2], par: [0.0; 2], kind: 9 };
+        // One pixel wider than asked, so the edge has room to fade.
+        let e = w * s / 2.0 + 1.0;
+        let (nx, ny) = (-dy / l * e, dx / l * e);
+        let q = |p: [f32; 2], k: f32| Vtx { pos: [p[0] * s + nx * k, p[1] * s + ny * k], uv: [0.0, e * k], col: c, col2: c, half: [0.0; 2], par: [w * s / 2.0, 0.0], kind: 6 };
         self.v.extend([q(a, 1.0), q(a, -1.0), q(b, 1.0), q(b, 1.0), q(a, -1.0), q(b, -1.0)]);
     }
 
@@ -181,7 +197,7 @@ impl Ui {
         if self.glyphs.contains_key(&(f, c, px)) {
             return;
         }
-        let (m, bits) = self.fonts[f as usize].rasterize(c, px as f32);
+        let (m, bits) = self.fonts[f as usize].rasterize_indexed(glyph_id(&self.fonts[f as usize], f, c), px as f32);
         let (w, h) = (m.width as u32, m.height as u32);
         if self.pen.0 + w + 1 > ATLAS {
             self.pen = (1, self.pen.1 + self.pen.2 + 1, 0);
@@ -205,13 +221,14 @@ impl Ui {
             uv: [x as f32 / a, y as f32 / a, (x + w) as f32 / a, (y + h) as f32 / a],
             size: [w as f32, h as f32],
             off: [m.xmin as f32, -(m.ymin as f32) - h as f32],
-            adv: m.advance_width,
+            adv: m.advance_width + gap(c, px as f32),
         });
         self.pen.0 += w + 1;
         self.pen.2 = self.pen.2.max(h);
     }
     pub fn width(&self, f: Font, size: f32, t: &str) -> f32 {
-        t.chars().map(|c| self.fonts[f as usize].metrics(c, size).advance_width).sum()
+        let font = &self.fonts[f as usize];
+        t.chars().map(|c| font.metrics_indexed(glyph_id(font, f, c), size).advance_width + gap(c, size)).sum()
     }
     /// Text with its top-left at (x, y). Returns the width.
     pub fn text(&mut self, g: &Gpu, f: Font, size: f32, x: f32, y: f32, c: Rgba, t: &str) -> f32 {

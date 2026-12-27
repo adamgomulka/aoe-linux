@@ -1,47 +1,53 @@
+//! Clay & Crown: an original real-time strategy game for Linux.
+
 mod audio;
+mod client;
 mod render;
 mod scene;
-use cc_sim::*;
-use render::{gpu::*, world::*};
+mod shell;
+#[cfg(test)]
+mod tests;
 
-fn save_png(path: &str, w: u32, h: u32, px: &[u8]) {
-    let mut e = png::Encoder::new(std::io::BufWriter::new(std::fs::File::create(path).unwrap()), w, h);
-    e.set_color(png::ColorType::Rgba);
-    e.write_header().unwrap().write_image_data(px).unwrap();
-}
+const USAGE: &str = "Clay & Crown, an original real-time strategy game
+
+Usage: clay-and-crown [options]
+       clay-and-crown bench [width height]   time a large battle without a window
+       clay-and-crown sound FILE.wav         write every effect and a minute of music
+
+Options:
+  --window      start in a window
+  --no-rt       do not use ray tracing hardware
+  --software    use the processor instead of a graphics card (slow)
+  --mute        no sound
+  --help        show this text";
+
 fn main() {
-    let a: Vec<String> = std::env::args().collect();
-    let g = Gpu::new(instance(), None, a.iter().any(|a| a == "soft"), true).unwrap();
-    let mut r = World3d::new(&g);
-    let (sheet, _) = r.icons(&g);
-    save_png(&format!("{}/icons.png", a[1]), sheet.width(), sheet.height(), &g.read(&sheet, 4));
-    let mut w = World::new(Config { seed: 5, map: MapKind::Riverlands, size: 128, reveal: false, seats: (0..2).map(|i| Seat { civ: Civ::ALL[i], ai: Some(Difficulty::Fierce) }).collect() });
-    let mins: u32 = a[2].parse().unwrap();
-    for _ in 0..mins * 1200 { w.step(&[]); }
-    r.set_map(&g, &w.map);
-    let mut s = scene::Scene::new(w.map.n);
-    let mut au = audio::Audio::new(true);
-    s.refresh_fixed(&g, &mut r, &w, 0, true);
-    let (sx, sy) = w.players[0].start;
-    for (k, (dist, yaw, dx)) in [(20.0f32, 0.785f32, 0.0f32), (9.0, 0.3, 2.0), (46.0, 0.785, 0.0)].into_iter().enumerate() {
-        let cam = Camera { at: glam::vec3(sx as f32 + dx, 0.3, sy as f32 + 2.0), dist, yaw, pitch: 0.9 };
-        let (pw, ph) = (1920, 1080);
-        let out = g.texture("out", pw, ph, g.out, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC, 1, 1);
-        for f in 0..12 {
-            let now = 5.0 + f as f32 * 0.05;
-            w.step(&[]);
-            s.react(&w, 0, &cam, &r, now, &mut au);
-            s.build(&r, &w, 0, 0.5, 0.05, now);
-            s.fog(&g, &r, &w, 0, 1.0);
-            s.flush(&g, &mut r);
-            let mut enc = g.device.create_command_encoder(&Default::default());
-            r.render(&g, &mut enc, &view(&out), pw, ph, &Frame { cam, time: now, moving: &s.moving, decals: &s.decals, fog: true });
-            g.queue.submit([enc.finish()]);
-            r.after_submit();
-            let _ = g.device.poll(wgpu::PollType::Wait { submission_index: None, timeout: None });
-        }
-        save_png(&format!("{}/shot{k}.png", a[1]), pw, ph, &g.read(&out, 4));
-        println!("{k}: {} instances, ms {:?} {:?}", r.drawn, PASSES, r.ms);
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let flag = |f: &str| args.iter().any(|a| a == f);
+    if flag("--help") || flag("-h") {
+        println!("{USAGE}");
+        return;
     }
-    println!("{:?}", g.errors.lock().unwrap().iter().map(|e| e.chars().take(600).collect::<String>()).collect::<Vec<_>>());
+    let words: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
+    if let Some(bad) = args.iter().find(|a| a.starts_with("--") && !["--window", "--no-rt", "--software", "--mute"].contains(&a.as_str())) {
+        eprintln!("unknown option {bad}\n\n{USAGE}");
+        std::process::exit(2);
+    }
+    let opt = shell::Options { window: flag("--window"), rt: !flag("--no-rt"), software: flag("--software"), mute: flag("--mute") };
+    let r = match words.first().map(|w| w.as_str()) {
+        None => shell::play(opt),
+        Some("bench") => {
+            let n = |i: usize, d: u32| words.get(i).and_then(|v| v.parse().ok()).unwrap_or(d);
+            shell::bench(opt, n(1, 3840), n(2, 2160))
+        }
+        Some("sound") => match words.get(1) {
+            Some(p) => std::fs::write(p, audio::wav(&audio::Audio::demo(60.0))).map_err(|e| format!("{p}: {e}")),
+            None => Err("sound needs a file name".into()),
+        },
+        Some(w) => Err(format!("unknown command {w}\n\n{USAGE}")),
+    };
+    if let Err(e) = r {
+        eprintln!("clay-and-crown: {e}");
+        std::process::exit(1);
+    }
 }

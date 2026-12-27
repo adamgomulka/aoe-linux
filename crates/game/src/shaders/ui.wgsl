@@ -40,6 +40,9 @@ fn box(p: vec2f, h: vec2f, r: f32) -> f32 { let q = abs(p) - h + r; return lengt
             let t = v.uv.y / v.half_.y * 0.5 + 0.5;
             return mix(v.col, v.col2, t);
         }
+        case 6u: { // smooth line; uv.y runs across it in pixels
+            return vec4f(v.col.rgb, v.col.a * (1.0 - smoothstep(v.par.x - 0.5, v.par.x + 0.5, abs(v.uv.y))));
+        }
         default: { return v.col; }
     }
 }

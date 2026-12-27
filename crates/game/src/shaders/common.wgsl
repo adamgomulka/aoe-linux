@@ -67,11 +67,12 @@ fn ground_normal(p: vec2f) -> vec3f {
 
 /// x: seen now, y: ever seen
 fn fog_at(p: vec2f) -> vec2f {
-    if g.map.z < 0.5 { return vec2f(1.0); }
+    let e = min(min(p.x, p.y), min(g.map.x - p.x, g.map.x - p.y));
+    let rim = smoothstep(-0.2, 1.6, e);
+    if g.map.z < 0.5 { return vec2f(1.0, rim); }
     let wob = (textureSampleLevel(t_noise, s_rep, p * 0.031, 0.0).rg - 0.5) * 1.1;
     let f = textureSampleLevel(t_fog, s_clamp, (p + wob) / g.map.x, 0.0).rg;
-    let e = min(min(p.x, p.y), min(g.map.x - p.x, g.map.x - p.y));
-    return smoothstep(vec2f(0.12), vec2f(0.88), f) * smoothstep(-0.2, 1.6, e);
+    return smoothstep(vec2f(0.12), vec2f(0.88), f) * rim;
 }
 fn apply_fog(c: vec3f, p: vec2f) -> vec3f {
     let f = fog_at(p);

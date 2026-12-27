@@ -7,6 +7,7 @@ use crate::render::world::*;
 use cc_sim::units::{Pose, Unit};
 use cc_sim::*;
 use glam::{Vec3, vec3};
+use rayon::prelude::*;
 
 #[derive(Copy, Clone)]
 struct Vis {
@@ -43,7 +44,9 @@ pub struct Scene {
     pub decals: Vec<Decal>,
     parts: Vec<Particle>,
     fog: Vec<u8>,
-    stamp: u64,
+    town: u64,
+    wild: u64,
+    worn: Vec<u8>,
     rng: Rng,
     clock: f32,
     mini_at: f32,
@@ -72,7 +75,7 @@ impl Scene {
     pub fn new(n: i32) -> Scene {
         Scene {
             vis: Vec::new(), corpses: Vec::new(), felled: Vec::new(), ruins: Vec::new(), moving: Vec::new(), decals: Vec::new(), parts: Vec::new(),
-            fog: vec![0; (n * n * 2) as usize], stamp: 0, rng: Rng(4), clock: 0.0, mini_at: 0.0, heat: 0.0,
+            fog: vec![0; (n * n * 2) as usize], town: 0, wild: 0, worn: Vec::new(), rng: Rng(4), clock: 0.0, mini_at: 0.0, heat: 0.0,
         }
     }
 
@@ -89,104 +92,97 @@ impl Scene {
 
     /// Rebuild the slow-changing instances when anything in them changed.
     pub fn refresh_fixed(&mut self, g: &Gpu, r: &mut World3d, w: &World, me: u8, force: bool) {
-        let mut st = 1u64;
-        let mut mixin = |v: u64| st = (st ^ v).wrapping_mul(0x0100_0000_01b3).rotate_left(5);
-        for b in w.bldgs.iter() {
-            if b.done && w.seen_building(me, b) {
-                mixin(b.id.0 as u64);
-            }
-        }
-        mixin(w.map.nodes.iter().filter(|n| n.amount > 0).count() as u64);
-        w.players.iter().for_each(|p| mixin(p.era as u64));
-        w.ghosts.iter().for_each(|x| mixin((x.x * 512 + x.y) as u64 * (x.who >> me & 1) as u64));
-        mixin(w.map.nodes.len() as u64);
-        if st == self.stamp && !force {
-            return;
-        }
-        self.stamp = st;
-        let m = &w.map;
-        let mut v: Vec<Inst> = Vec::with_capacity(24_000);
-        let mut worn = vec![0u8; (m.n * m.n) as usize];
-        let mut lay = |x: i32, y: i32, s: i32, amount: u8, grow: i32| {
-            for (tx, ty) in cc_sim::math::Rect::sized(x, y, s).grow(grow).tiles() {
-                if m.inside(tx, ty) {
-                    let i = m.at(tx, ty);
-                    worn[i] = worn[i].max(amount);
-                }
-            }
-        };
-        let mut put = |kind: BuildingKind, owner: u8, x: i32, y: i32| {
-            let s = kind.def().size;
-            let c = (x as f32 + s as f32 / 2.0, y as f32 + s as f32 / 2.0);
-            v.push(building_inst(r, w, kind, owner, c.0, c.1, 1.0));
-            if !matches!(kind, BuildingKind::Field | BuildingKind::Palisade) {
-                lay(x, y, s, 255, 0);
-                lay(x, y, s, 170, 1);
-            }
-        };
+        let mix = |st: u64, v: u64| (st ^ v).wrapping_mul(0x0100_0000_01b3).rotate_left(5);
+        let mut town = w.players.iter().fold(1u64, |st, p| mix(st, p.era as u64));
         for b in w.bldgs.iter().filter(|b| b.done && w.seen_building(me, b)) {
-            put(b.kind, b.owner, b.x, b.y);
+            town = mix(town, b.id.0 as u64);
         }
         for q in w.ghosts.iter().filter(|q| q.who >> me & 1 != 0) {
-            put(q.kind, q.owner, q.x, q.y);
+            town = mix(town, (q.x * 512 + q.y) as u64 + 7);
         }
-        for nd in &m.nodes {
+        let wild = mix(w.map.nodes.len() as u64, w.map.nodes.iter().filter(|n| n.amount > 0).count() as u64);
+        let built = town != self.town || force;
+        if !built && wild == self.wild {
+            return;
+        }
+        (self.town, self.wild) = (town, wild);
+        let m = &w.map;
+        let mut v: Vec<Inst> = Vec::with_capacity(24_000);
+        if built {
+            self.worn.clear();
+            self.worn.resize((m.n * m.n) as usize, 0);
+        }
+        let homes = w.bldgs.iter().filter(|b| b.done && w.seen_building(me, b)).map(|b| (b.kind, b.owner, b.x, b.y));
+        let gone = w.ghosts.iter().filter(|q| q.who >> me & 1 != 0).map(|q| (q.kind, q.owner, q.x, q.y));
+        for (kind, owner, x, y) in homes.chain(gone) {
+            let s = kind.def().size;
+            v.push(building_inst(r, w, kind, owner, x as f32 + s as f32 / 2.0, y as f32 + s as f32 / 2.0, 1.0));
+            if built && !matches!(kind, BuildingKind::Field | BuildingKind::Palisade) {
+                for (grow, amount) in [(0, 255u8), (1, 170)] {
+                    for (tx, ty) in cc_sim::math::Rect::sized(x, y, s).grow(grow).tiles().filter(|t| m.inside(t.0, t.1)) {
+                        let i = m.at(tx, ty);
+                        self.worn[i] = self.worn[i].max(amount);
+                    }
+                }
+            }
+        }
+        let r_ = &*r;
+        v.par_extend(m.nodes.par_iter().filter_map(|nd| {
             let (fx, fz) = (nd.x as f32 + 0.5, nd.y as f32 + 0.5);
             let h = hash(nd.x, nd.y, 3);
             let jit = |k: u32| (unit_f(h.rotate_left(k)) - 0.5) * 0.42;
             if nd.kind == NodeKind::Tree {
                 let (var, yaw, scale, tint) = Self::tree_look(nd.x, nd.y);
                 let (x, z) = (fx + jit(9), fz + jit(21));
+                let pos = [x, ground(m, x, z), z];
                 if nd.amount > 0 {
-                    v.push(Inst { pos: [x, ground(m, x, z), z], yaw, mesh: r.mesh(M::Node(NodeKind::Tree, var)), scale, tint, ..Default::default() });
-                } else if m.bld_at[m.at(nd.x, nd.y)] == map::NONE {
-                    v.push(Inst { pos: [x, ground(m, x, z), z], yaw, mesh: r.mesh(M::Stump), scale: scale * 0.9, ..Default::default() });
+                    return Some(Inst { pos, yaw, mesh: r_.mesh(M::Node(NodeKind::Tree, var)), scale, tint, ..Default::default() });
                 }
-            } else if nd.amount > 0 {
-                let var = if nd.kind == NodeKind::Carcass { 0 } else { (h % 2) as u8 };
-                v.push(Inst { pos: [fx, ground(m, fx, fz), fz], yaw: unit_f(h) * 6.28, mesh: r.mesh(M::Node(nd.kind, var)), scale: 1.02, ..Default::default() });
+                let clear = m.bld_at[m.at(nd.x, nd.y)] == map::NONE;
+                return clear.then(|| Inst { pos, yaw, mesh: r_.mesh(M::Stump), scale: scale * 0.9, ..Default::default() });
             }
-        }
+            let var = if nd.kind == NodeKind::Carcass { 0 } else { (h % 2) as u8 };
+            (nd.amount > 0).then(|| Inst { pos: [fx, ground(m, fx, fz), fz], yaw: unit_f(h) * 6.28, mesh: r_.mesh(M::Node(nd.kind, var)), scale: 1.02, ..Default::default() })
+        }));
         // Loose ground cover, thinner on big maps to stay within the instance budget.
         let thin = (128.0 * 128.0) / (m.n * m.n) as f32;
-        for y in 0..m.n {
-            for x in 0..m.n {
-                let i = m.at(x, y);
-                if m.bld_at[i] != map::NONE || worn[i] > 200 {
-                    continue;
+        let worn = &self.worn;
+        v.par_extend((0..m.n * m.n).into_par_iter().flat_map_iter(|i| {
+            let (x, y, i) = (i % m.n, i / m.n, i as usize);
+            let open = m.bld_at[i] == map::NONE && worn[i] <= 200;
+            let base = match m.terrain[i] {
+                Terrain::Grass => 1.15,
+                Terrain::Meadow => 1.7,
+                Terrain::Dirt => 0.4,
+                Terrain::Sand => 0.45,
+                Terrain::Shallow => 0.5,
+                Terrain::Water => 0.0,
+            } * thin.min(1.0);
+            (0..if open { 2u32 } else { 0 }).filter_map(move |k| {
+                let h = hash(x, y, 10 + k);
+                if unit_f(h) > base * 0.5 {
+                    return None;
                 }
-                let base = match m.terrain[i] {
-                    Terrain::Grass => 1.15,
-                    Terrain::Meadow => 1.7,
-                    Terrain::Dirt => 0.4,
-                    Terrain::Sand => 0.45,
-                    Terrain::Shallow => 0.5,
-                    Terrain::Water => 0.0,
-                } * thin.min(1.0);
-                for k in 0..2u32 {
-                    let h = hash(x, y, 10 + k);
-                    if unit_f(h) > base * 0.5 {
-                        continue;
-                    }
-                    let q = h % 100;
-                    let kind = match m.terrain[i] {
-                        Terrain::Sand => if q < 45 { 3 } else { 1 },
-                        Terrain::Shallow => 4,
-                        Terrain::Dirt => if q < 40 { 3 } else { 1 },
-                        Terrain::Meadow => if q < 22 { 2 } else if q < 27 { 5 } else { 0 },
-                        _ => if q < 6 { 2 } else if q < 9 { 5 } else if q < 12 { 3 } else if q < 40 { 1 } else { 0 },
-                    };
-                    let (fx, fz) = (x as f32 + unit_f(h.rotate_left(13)), y as f32 + unit_f(h.rotate_left(29)));
-                    let gy = ground(m, fx, fz);
-                    if kind == 4 && gy < WATER - 0.22 {
-                        continue;
-                    }
-                    v.push(Inst { pos: [fx, gy, fz], yaw: unit_f(h.rotate_left(41)) * 6.28, mesh: r.mesh(M::Decor(kind)), scale: 0.8 + 0.6 * unit_f(h.rotate_left(50)), ..Default::default() });
+                let q = h % 100;
+                let kind = match m.terrain[i] {
+                    Terrain::Sand => if q < 45 { 3 } else { 1 },
+                    Terrain::Shallow => 4,
+                    Terrain::Dirt => if q < 40 { 3 } else { 1 },
+                    Terrain::Meadow => if q < 22 { 2 } else if q < 27 { 5 } else { 0 },
+                    _ => if q < 6 { 2 } else if q < 9 { 5 } else if q < 12 { 3 } else if q < 40 { 1 } else { 0 },
+                };
+                let (fx, fz) = (x as f32 + unit_f(h.rotate_left(13)), y as f32 + unit_f(h.rotate_left(29)));
+                let gy = ground(m, fx, fz);
+                if kind == 4 && gy < WATER - 0.22 {
+                    return None;
                 }
-            }
+                Some(Inst { pos: [fx, gy, fz], yaw: unit_f(h.rotate_left(41)) * 6.28, mesh: r_.mesh(M::Decor(kind)), scale: 0.8 + 0.6 * unit_f(h.rotate_left(50)), ..Default::default() })
+            })
+        }));
+        if built {
+            r.set_splat(g, m, &self.worn);
         }
-        r.set_splat(g, m, &worn);
-        r.set_fixed(v);
+        r.set_fixed(v, built);
     }
 
     pub fn puff(&mut self, at: Vec3, n: usize, color: [f32; 4], size: f32, speed: f32, life: f32, up: f32, fall: f32, now: f32) {
@@ -437,11 +433,6 @@ impl Scene {
             r.set_fog(g, &self.fog);
         }
     }
-    pub fn snap_fog(&mut self) {
-        // Next update lands on the final values at once.
-        self.fog.fill(0);
-    }
-
     pub fn minimap(&mut self, w: &World, me: u8, now: f32) -> Option<Vec<u8>> {
         if (now - self.mini_at).abs() < 0.2 {
             return None;
@@ -449,8 +440,8 @@ impl Scene {
         self.mini_at = now;
         let m = &w.map;
         let sight = &w.players[me as usize].sight;
-        let mut px: Vec<u8> = Vec::with_capacity((m.n * m.n * 4) as usize);
-        for i in 0..(m.n * m.n) as usize {
+        let mut px = vec![255u8; (m.n * m.n * 4) as usize];
+        px.par_chunks_exact_mut(4).with_min_len(2048).enumerate().for_each(|(i, out)| {
             let c = match m.terrain[i] {
                 Terrain::Grass => [104, 112, 52],
                 Terrain::Meadow => [78, 108, 48],
@@ -473,8 +464,8 @@ impl Scene {
                 1 => (5, 10),
                 _ => (1, 1),
             };
-            px.extend([(c[0] * n / d + 10) as u8, (c[1] * n / d + 8) as u8, (c[2] * n / d + 9) as u8, 255]);
-        }
+            out[..3].copy_from_slice(&[(c[0] * n / d + 10) as u8, (c[1] * n / d + 8) as u8, (c[2] * n / d + 9) as u8]);
+        });
         let mut dot = |x: i32, y: i32, c: [u8; 3]| {
             if m.inside(x, y) {
                 px[m.at(x, y) * 4..][..3].copy_from_slice(&c);

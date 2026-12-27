@@ -1,0 +1,288 @@
+//! Title, new game, load, settings and help.
+
+use super::cx::*;
+use super::store::*;
+use super::{Screen, Setup};
+use crate::render::models::{Id as M, Prop};
+use crate::render::{ui::*, world::Shadows};
+use cc_sim::*;
+use winit::keyboard::KeyCode;
+
+#[allow(clippy::too_many_arguments)]
+pub fn draw(cx: &mut Cx, s: Screen, setup: &mut Setup, set: &mut Settings, store: &mut Store, rt: bool, go: &mut Vec<Go>) {
+    let [w, h] = cx.ui.size;
+    cx.over = true;
+    // A soft edge keeps text readable over the battle behind.
+    cx.ui.gradient(R::new(0.0, 0.0, w, h), fade(INK, if s == Screen::Title { 0.25 } else { 0.55 }), fade(INK, 0.70));
+    if s != Screen::Title && cx.key(KeyCode::Escape) {
+        go.push(Go::Back);
+    }
+    match s {
+        Screen::Title => title(cx, store, go),
+        Screen::Setup => new_game(cx, setup, go),
+        Screen::Load => load(cx, store, go),
+        Screen::Settings => settings(cx, set, rt, go),
+        Screen::Help => help(cx, go),
+        Screen::Play => {}
+    }
+}
+
+fn title(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
+    let [w, h] = cx.ui.size;
+    let c = w / 2.0;
+    let y = h * 0.17;
+    let tw = cx.ui.width(Font::Title, 116.0, "Clay & Crown");
+    cx.ui.gradient(R::new(0.0, y - 60.0, w, 170.0), fade(INK, 0.0), fade(INK, 0.45));
+    cx.ui.gradient(R::new(0.0, y + 110.0, w, 140.0), fade(INK, 0.45), fade(INK, 0.0));
+    cx.center(Font::Title, 116.0, c + 3.0, y + 5.0, fade(INK, 0.7), "Clay & Crown");
+    cx.center(Font::Title, 116.0, c, y, BONE, "Clay & Crown");
+    cx.ui.band(R::new(c - tw / 2.0, y + 142.0, tw, 20.0), TERRA, INK);
+    cx.center(Font::Body, 27.0, c + 1.0, y + 177.0, INK, "Raise a people from the first hearth to the bronze crown");
+    cx.center(Font::Body, 27.0, c, y + 175.0, BONE, "Raise a people from the first hearth to the bronze crown");
+    let bw = 340.0;
+    let mut by = y + 252.0;
+    let newest = store.list().first().cloned();
+    let mut item = |cx: &mut Cx, label: &str| {
+        let hit = cx.button(R::new(c - bw / 2.0, by, bw, 54.0), label, false);
+        by += 66.0;
+        hit
+    };
+    if let Some(s) = &newest
+        && item(cx, "Continue")
+    {
+        go.push(Go::Load(s.path.clone()));
+    }
+    if item(cx, "New Game") {
+        go.push(Go::To(Screen::Setup));
+    }
+    if newest.is_some() && item(cx, "Load Game") {
+        store.rescan();
+        go.push(Go::To(Screen::Load));
+    }
+    if item(cx, "Settings") {
+        go.push(Go::To(Screen::Settings));
+    }
+    if item(cx, "How to Play") {
+        go.push(Go::To(Screen::Help));
+    }
+    if item(cx, "Quit") {
+        go.push(Go::Quit);
+    }
+}
+
+fn head(cx: &mut Cx, r: R, t: &str) {
+    cx.banded(r);
+    cx.text(Font::Title, 44.0, r.x + 36.0, r.y + 32.0, BONE, t);
+}
+
+fn new_game(cx: &mut Cx, s: &mut Setup, go: &mut Vec<Go>) {
+    let [w, h] = cx.ui.size;
+    let r = R::new(w / 2.0 - 620.0, h / 2.0 - 390.0, 1240.0, 780.0);
+    head(cx, r, "New Game");
+    let (x, mut y) = (r.x + 36.0, r.y + 104.0);
+    cx.text(Font::Bold, 20.0, x, y, OCHRE, "Your people");
+    y += 32.0;
+    let cw = (r.w - 72.0 - 36.0) / 4.0;
+    let unique = [UnitKind::Reedbow, UnitKind::Thornguard, UnitKind::Hammerer, UnitKind::Windrider];
+    for (i, c) in Civ::ALL.into_iter().enumerate() {
+        let q = R::new(x + i as f32 * (cw + 12.0), y, cw, 232.0);
+        let on = s.civ == c;
+        cx.spot(c.name(), q);
+        let hot = cx.hot(q);
+        cx.ui.frame(q, if on { CELL_HI } else { CELL }, if on || hot { OCHRE } else { LINE }, 6.0, if on { 2.5 } else { 1.5 });
+        cx.icon(M::Unit(unique[i]), R::new(q.x + q.w - 106.0, q.y + 6.0, 100.0, 100.0), WHITE);
+        cx.text(Font::Title, 30.0, q.x + 16.0, q.y + 14.0, BONE, c.name());
+        cx.para(17.0, q.x + 16.0, q.y + 54.0, 150.0, DIM, c.epithet());
+        let mut ty = q.y + 116.0;
+        for t in c.traits() {
+            ty = cx.para(17.0, q.x + 16.0, ty, q.w - 30.0, BONE, t) + 4.0;
+        }
+        if hot && cx.click {
+            s.civ = c;
+            cx.au.play(crate::audio::Sfx::Click);
+        }
+    }
+    y += 254.0;
+    cx.text(Font::Bold, 20.0, x, y, OCHRE, "Land");
+    y += 30.0;
+    for (i, k) in MapKind::ALL.into_iter().enumerate() {
+        if cx.button(R::new(x + i as f32 * (cw + 12.0), y, cw, 46.0), k.name(), s.map == k) {
+            s.map = k;
+        }
+    }
+    cx.text(Font::Body, 18.0, x, y + 54.0, DIM, s.map.desc());
+    y += 92.0;
+    let row = |cx: &mut Cx, x: f32, y: f32, t: &str| {
+        cx.text(Font::Bold, 20.0, x, y, OCHRE, t);
+    };
+    row(cx, x, y, "Size");
+    row(cx, x + 420.0, y, "Rivals");
+    row(cx, x + 760.0, y, "Rivals' skill");
+    y += 30.0;
+    for (i, (n, v)) in [("Small", 96), ("Medium", 128), ("Large", 176)].into_iter().enumerate() {
+        if cx.button(R::new(x + i as f32 * 128.0, y, 120.0, 46.0), n, s.size == v) {
+            s.size = v;
+        }
+    }
+    for n in 1..=5usize {
+        if cx.button(R::new(x + 420.0 + (n - 1) as f32 * 60.0, y, 52.0, 46.0), &n.to_string(), s.foes == n) {
+            s.foes = n;
+        }
+    }
+    for (i, d) in Difficulty::ALL.into_iter().enumerate() {
+        if cx.button(R::new(x + 760.0 + i as f32 * 136.0, y, 128.0, 46.0), d.name(), s.level == d) {
+            s.level = d;
+        }
+    }
+    y += 62.0;
+    if s.foes > 3 && s.size < 128 {
+        s.size = 128;
+    }
+    if cx.button(R::new(x, y, 248.0, 42.0), if s.reveal { "Map: Revealed" } else { "Map: Unexplored" }, s.reveal) {
+        s.reveal = !s.reveal;
+    }
+    let by = r.y + r.h - 78.0;
+    if cx.button(R::new(r.x + r.w - 296.0, by, 260.0, 54.0), "Begin", true) || cx.key(KeyCode::Enter) {
+        go.push(Go::Begin);
+    }
+    if cx.button(R::new(r.x + r.w - 476.0, by, 164.0, 54.0), "Back", false) {
+        go.push(Go::Back);
+    }
+}
+
+fn load(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
+    let [w, h] = cx.ui.size;
+    let r = R::new(w / 2.0 - 460.0, h / 2.0 - 380.0, 920.0, 760.0);
+    head(cx, r, "Load Game");
+    let list = store.list();
+    if list.is_empty() {
+        cx.text(Font::Body, 22.0, r.x + 36.0, r.y + 120.0, DIM, "No saved games yet. Press F5 during a game to make one.");
+    }
+    for (i, s) in list.iter().take(9).enumerate() {
+        let q = R::new(r.x + 36.0, r.y + 104.0 + i as f32 * 60.0, r.w - 72.0 - 112.0, 52.0);
+        cx.spot(&s.name, q);
+        let hot = cx.hot(q);
+        cx.ui.frame(q, if hot { CELL_HI } else { CELL }, if hot { OCHRE } else { LINE }, 5.0, 1.5);
+        cx.text(Font::Bold, 21.0, q.x + 18.0, q.y + 13.0, BONE, &s.name);
+        cx.right(Font::Body, 18.0, q.x + q.w - 18.0, q.y + 15.0, DIM, &s.age);
+        if hot && cx.click {
+            cx.au.play(crate::audio::Sfx::Click);
+            go.push(Go::Load(s.path.clone()));
+        }
+        if cx.button(R::new(q.x + q.w + 12.0, q.y, 100.0, 52.0), "Delete", false) {
+            go.push(Go::Forget(s.path.clone()));
+        }
+    }
+    if cx.button(R::new(r.x + r.w - 200.0, r.y + r.h - 78.0, 164.0, 54.0), "Back", false) {
+        go.push(Go::Back);
+    }
+}
+
+fn settings(cx: &mut Cx, s: &mut Settings, rt: bool, go: &mut Vec<Go>) {
+    let [w, h] = cx.ui.size;
+    let r = R::new(w / 2.0 - 460.0, h / 2.0 - 365.0, 920.0, 730.0);
+    head(cx, r, "Settings");
+    let (x, vx) = (r.x + 36.0, r.x + 330.0);
+    let mut y = r.y + 110.0;
+    let was = s.clone();
+    let mut row = |cx: &mut Cx, t: &str| {
+        cx.text(Font::Body, 21.0, x, y + 9.0, BONE, t);
+        y += 58.0;
+        y - 58.0
+    };
+    let yy = row(cx, "Shadows");
+    for (i, (n, v)) in [("Ray traced", Shadows::Traced), ("Shadow map", Shadows::Map), ("None", Shadows::Off)].into_iter().filter(|v| rt || v.1 != Shadows::Traced).enumerate() {
+        if cx.button(R::new(vx + i as f32 * 180.0, yy, 170.0, 44.0), n, s.shadows == v) {
+            s.shadows = v;
+        }
+    }
+    let yy = row(cx, "Edge smoothing");
+    for (i, (n, v)) in [("4x", 4), ("Off ", 1)].into_iter().enumerate() {
+        if cx.button(R::new(vx + i as f32 * 180.0, yy, 170.0, 44.0), n, s.samples == v) {
+            s.samples = v;
+        }
+    }
+    let mut pair = |cx: &mut Cx, t: &str, on: &str, off: &str, v: &mut bool| {
+        let yy = row(cx, t);
+        if cx.button(R::new(vx, yy, 170.0, 44.0), on, *v) {
+            *v = true;
+        }
+        if cx.button(R::new(vx + 180.0, yy, 170.0, 44.0), off, !*v) {
+            *v = false;
+        }
+    };
+    pair(cx, "Display", "Fullscreen", "Window", &mut s.fullscreen);
+    pair(cx, "Match screen refresh", "Yes", "No", &mut s.vsync);
+    pair(cx, "Scroll at screen edges", "On", "Off", &mut s.edge);
+    let yy = row(cx, "Interface size");
+    for (i, (n, v)) in [("Small", 0.85), ("Normal", 1.0), ("Large", 1.2)].into_iter().enumerate() {
+        if cx.button(R::new(vx + i as f32 * 180.0, yy, 170.0, 44.0), n, (s.zoom - v).abs() < 0.05) {
+            s.zoom = v;
+        }
+    }
+    let mut slide = |cx: &mut Cx, t: &str, v: &mut f32| {
+        let yy = row(cx, t);
+        cx.slider(R::new(vx, yy, 460.0, 44.0), t, v);
+        let p = format!("{:.0}%", *v * 100.0);
+        cx.text(Font::Bold, 19.0, vx + 476.0, yy + 10.0, DIM, &p);
+    };
+    slide(cx, "Scroll speed", &mut s.scroll);
+    slide(cx, "Sound effects", &mut s.sfx);
+    slide(cx, "Music", &mut s.song);
+    if *s != was {
+        go.push(Go::Apply);
+    }
+    if cx.button(R::new(r.x + r.w - 200.0, r.y + r.h - 78.0, 164.0, 54.0), "Done", false) {
+        go.push(Go::Back);
+    }
+}
+
+fn help(cx: &mut Cx, go: &mut Vec<Go>) {
+    let [w, h] = cx.ui.size;
+    let r = R::new(w / 2.0 - 640.0, h / 2.0 - 420.0, 1280.0, 840.0);
+    head(cx, r, "How to Play");
+    let (a, b) = (r.x + 36.0, r.x + 660.0);
+    let mut y = r.y + 108.0;
+    let steps = [
+        (M::Unit(UnitKind::Settler), "Put settlers to work", "Select settlers and right-click berries, trees, clay pits or metal veins. They carry goods to the nearest building that takes them."),
+        (M::Building(BuildingKind::Dwelling, false), "House your people", "Each Dwelling holds six. Keep the Hearthhall training settlers and build Dwellings before you run out of room."),
+        (M::Building(BuildingKind::Field, false), "Plant fields", "Berries and elk run out. One settler works each Field, and it is resown for timber."),
+        (M::Prop(Prop::Era(1)), "Enter a new era", "Raise two different buildings of your current era, then advance at the Hearthhall. New eras open soldiers, crafts and buildings."),
+        (M::Prop(Prop::Swords), "Fight with the right arms", "Spears stop riders. Riders run down archers. Archers wear down infantry. Blades cut through spears. Rams and stone throwers break walls."),
+        (M::Building(BuildingKind::Monument, true), "Win", "Destroy every rival, or raise a Monument in the Crown Era and defend it for eight minutes."),
+    ];
+    for (i, t, d) in steps {
+        cx.icon(i, R::new(a, y, 84.0, 84.0), WHITE);
+        cx.text(Font::Bold, 21.0, a + 100.0, y, OCHRE, t);
+        let end = cx.para(18.0, a + 100.0, y + 28.0, 490.0, BONE, d);
+        y = (y + 104.0).max(end + 18.0);
+    }
+    let mut y = r.y + 108.0;
+    for (k, d) in [
+        ("Left click, drag", "Select; double-click selects all of a kind"),
+        ("Right click", "Move, gather, attack, build, set rally point"),
+        ("Shift + order", "Queue orders; train five at once"),
+        ("Q W E R T ...", "Command buttons, by position on the grid"),
+        ("A, then click", "Attack-move with soldiers"),
+        ("Arrows, screen edge", "Move the view"),
+        ("Wheel", "Zoom"),
+        ("Middle drag", "Pull the view"),
+        ("[ and ]", "Turn the view; Home resets it"),
+        ("Ctrl + 1 to 9", "Make a group; the number recalls it"),
+        (".", "Next idle settler"),
+        ("H", "Your Hearthhall"),
+        ("Space", "Jump to the latest alarm"),
+        ("Delete", "Destroy what is selected"),
+        ("P, + and -", "Pause; change game speed"),
+        ("F5, F9", "Quick save, quick load"),
+        ("F3, F11", "Frame timings, fullscreen"),
+        ("Esc", "Cancel, or open the menu"),
+    ] {
+        cx.text(Font::Bold, 19.0, b, y, OCHRE, k);
+        cx.text(Font::Body, 19.0, b + 200.0, y, BONE, d);
+        y += 34.0;
+    }
+    if cx.button(R::new(r.x + r.w - 200.0, r.y + r.h - 74.0, 164.0, 50.0), "Back", false) {
+        go.push(Go::Back);
+    }
+}

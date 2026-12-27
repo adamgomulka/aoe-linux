@@ -1,0 +1,500 @@
+//! Plays the game through the same events a person produces and checks what happened.
+//!
+//! Needs a Vulkan device. `CC_SOFT=1` uses the processor instead; `CC_SHOTS=dir` keeps
+//! screenshots of every scene.
+
+use crate::client::game::*;
+use crate::client::store::*;
+use crate::client::*;
+use crate::render::{gpu::*, world::*};
+use cc_sim::units::{Order, Target};
+use cc_sim::*;
+use glam::vec3;
+use std::path::PathBuf;
+use wgpu::*;
+
+struct Bot {
+    c: Client,
+    out: Texture,
+    w: u32,
+    h: u32,
+    dir: PathBuf,
+}
+
+fn soft() -> bool {
+    std::env::var_os("CC_SOFT").is_some()
+}
+
+impl Bot {
+    fn new(name: &str, w: u32, h: u32, rt: bool) -> Bot {
+        let dir = std::env::temp_dir().join(format!("cc-test-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let g = Gpu::new(instance(), None, soft(), rt).expect("a Vulkan device");
+        let out = g.texture("test", w, h, g.out, TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, 1, 1);
+        Bot { c: Client::new(g, Some(dir.clone()), true), out, w, h, dir }
+    }
+    fn play(name: &str, cfg: Config) -> Bot {
+        let mut b = Bot::new(name, 1920, 1080, true);
+        b.c.start(World::new(cfg));
+        b.run(3);
+        b
+    }
+    fn run(&mut self, n: usize) {
+        for _ in 0..n {
+            self.c.frame(&view(&self.out), self.w, self.h, 1.0 / 30.0);
+        }
+        let _ = self.c.g.device.poll(PollType::Wait { submission_index: None, timeout: None });
+        let e = self.c.g.errors.lock().unwrap();
+        assert!(e.is_empty(), "graphics errors: {e:?}");
+    }
+    /// Let game time pass without drawing it all.
+    fn pass(&mut self, sec: u32) {
+        let g = self.game();
+        for _ in 0..sec * TPS {
+            let cmds: Vec<(u8, Cmd)> = g.cmds.drain(..).map(|c| (g.me, c)).collect();
+            g.w.step(&cmds);
+        }
+        self.run(2);
+    }
+    fn game(&mut self) -> &mut Game {
+        self.c.game.as_mut().expect("in a match")
+    }
+    fn to(&mut self, x: f32, y: f32) {
+        self.c.event(Ev::Move(x, y));
+        self.run(1);
+    }
+    fn button(&mut self, b: Btn, x: f32, y: f32) {
+        self.to(x, y);
+        self.c.event(Ev::Button(b, true));
+        self.run(1);
+        self.c.event(Ev::Button(b, false));
+        self.run(1);
+    }
+    fn drag(&mut self, a: [f32; 2], b: [f32; 2]) {
+        self.to(a[0], a[1]);
+        self.c.event(Ev::Button(Btn::Left, true));
+        self.run(1);
+        self.to((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0);
+        self.to(b[0], b[1]);
+        self.c.event(Ev::Button(Btn::Left, false));
+        self.run(1);
+    }
+    fn key(&mut self, k: KeyCode) {
+        self.c.event(Ev::Key(k, true));
+        self.run(1);
+        self.c.event(Ev::Key(k, false));
+        self.run(1);
+    }
+    /// Click a widget by its name.
+    fn press(&mut self, label: &str) {
+        let r = self.c.spots.iter().find(|s| s.0 == label).unwrap_or_else(|| panic!("no '{label}' among {:?}", self.c.spots.iter().map(|s| &s.0).collect::<Vec<_>>())).1;
+        let s = self.c.ui.scale;
+        self.button(Btn::Left, r.mid()[0] * s, r.mid()[1] * s);
+    }
+    fn has(&self, label: &str) -> bool {
+        self.c.spots.iter().any(|s| s.0 == label)
+    }
+    /// Pixel of a map position, after bringing it into view.
+    fn aim(&mut self, p: V2) -> (f32, f32) {
+        self.game().look_at(p);
+        self.run(40);
+        self.at(p)
+    }
+    fn at(&mut self, p: V2) -> (f32, f32) {
+        let s = self.c.ui.scale;
+        let g = self.game();
+        let (x, z) = p.to_f32();
+        let q = g.project(vec3(x, crate::scene::ground(&g.w.map, x, z) + 0.05, z)).expect("on screen");
+        (q.x * s, q.y * s)
+    }
+    fn shot(&mut self, name: &str) {
+        self.run(1);
+        let px = self.c.g.read(&self.out, 4);
+        // Never blank: some variety of colour must have been drawn.
+        let mut seen = std::collections::HashSet::new();
+        for p in px.chunks_exact(4).step_by(997) {
+            seen.insert([p[0], p[1], p[2]]);
+        }
+        assert!(seen.len() > 40, "{name} looks blank: {} colours", seen.len());
+        if let Some(d) = std::env::var_os("CC_SHOTS") {
+            let f = std::fs::File::create(PathBuf::from(d).join(format!("{name}.png"))).unwrap();
+            let mut e = png::Encoder::new(std::io::BufWriter::new(f), self.w, self.h);
+            e.set_color(png::ColorType::Rgba);
+            e.set_compression(png::Compression::Fast);
+            e.write_header().unwrap().write_image_data(&px).unwrap();
+        }
+    }
+    fn units(&mut self, k: UnitKind) -> Vec<Id> {
+        let g = self.game();
+        g.w.units.iter().filter(|u| u.owner == g.me && u.kind == k).map(|u| u.id).collect()
+    }
+    fn free_spot(&mut self, k: BuildingKind, near: V2, min: i32) -> (i32, i32) {
+        let g = self.game();
+        let s = k.def().size;
+        (min..25).flat_map(|r| cc_sim::cmd::ring(near.tx(), near.ty(), r)).find(|(x, y)| {
+            g.w.can_place(g.me, k, *x, *y).is_ok() && cc_sim::math::Rect::sized(*x, *y, s).grow(1).tiles().all(|(a, b)| g.w.map.inside(a, b) && g.w.map.buildable(a, b))
+        }).expect("room to build")
+    }
+}
+impl std::ops::Drop for Bot {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn duel(seed: u64) -> Config {
+    Config { seed, map: MapKind::Riverlands, size: 96, reveal: false, seats: vec![Seat { civ: Civ::Oshari, ai: None }, Seat { civ: Civ::Velmar, ai: Some(Difficulty::Gentle) }] }
+}
+fn home(b: &mut Bot) -> V2 {
+    let g = b.game();
+    g.w.bldgs.iter().find(|x| x.owner == g.me && x.kind == BuildingKind::Hearthhall).unwrap().rect().center()
+}
+
+#[test]
+fn menus_lead_everywhere_and_back() {
+    let mut b = Bot::new("menus", 1920, 1080, true);
+    b.run(2);
+    for _ in 0..400 {
+        if b.c.demo.is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        b.run(1);
+    }
+    assert!(b.c.demo.is_some(), "the title battle never appeared");
+    b.run(20);
+    b.shot("title");
+    assert!(!b.has("Continue"), "nothing to continue yet");
+    b.press("How to Play");
+    b.shot("help");
+    b.key(KeyCode::Escape);
+    b.press("Settings");
+    b.shot("settings");
+    b.press("Shadow map");
+    assert_eq!(b.c.r.shadows, Shadows::Map);
+    b.shot("settings-shadow-map");
+    b.press("None");
+    b.press("Off ");
+    assert_eq!((b.c.r.shadows, b.c.r.samples), (Shadows::Off, 1));
+    b.run(3);
+    b.press("Large");
+    b.run(1);
+    b.press("Music");
+    b.press("Done");
+    assert_eq!(b.c.screen, Screen::Title);
+    let kept = Store::new(Some(b.dir.clone())).settings(true);
+    assert_eq!(kept, b.c.set, "settings survive a restart");
+    b.press("Settings");
+    b.press("Normal");
+    if b.c.g.rt {
+        b.press("Ray traced");
+    }
+    b.press("4x");
+    b.press("Done");
+    b.press("New Game");
+    b.press("Kethrun");
+    b.press("Deep Wood");
+    b.press("3");
+    b.press("Fierce");
+    b.press("Large");
+    b.shot("setup");
+    b.press("Begin");
+    let g = b.game();
+    assert_eq!((g.w.cfg.map, g.w.cfg.size, g.w.players.len(), g.w.players[0].civ), (MapKind::DeepWood, 176, 4, Civ::Kethrun));
+    b.run(30);
+    b.shot("first-look");
+    b.key(KeyCode::Escape);
+    b.shot("pause");
+    let t = b.game().w.tick;
+    b.run(20);
+    assert_eq!(b.game().w.tick, t, "time stands still in the menu");
+    b.press("Save Game");
+    b.press("Settings");
+    b.press("Done");
+    assert!(b.has("Resume"), "back to the pause menu, not the title");
+    b.press("Main Menu");
+    assert!(b.c.game.is_none());
+    b.press("Load Game");
+    b.shot("load");
+    b.press("Back");
+    b.press("Continue");
+    assert_eq!(b.game().w.players.len(), 4);
+    assert!(b.game().w.tick >= t);
+}
+
+#[test]
+fn a_settlement_grows_by_mouse_and_keyboard() {
+    let mut b = Bot::play("settle", duel(5));
+    let hall = home(&mut b);
+    b.aim(hall);
+    // Sweep up the settlers.
+    b.drag([500.0, 160.0], [1400.0, 780.0]);
+    let all = b.units(UnitKind::Settler);
+    let mut sel = b.game().sel.clone();
+    sel.sort();
+    assert_eq!(sel, all, "the box takes every settler");
+    b.shot("selected");
+
+    // Berries, by right click.
+    let berry = {
+        let g = b.game();
+        g.w.map.nodes.iter().filter(|n| n.kind == NodeKind::Berry).min_by_key(|n| n.pos().dist(hall)).unwrap().pos()
+    };
+    let (x, y) = b.aim(berry);
+    b.button(Btn::Right, x, y - 6.0);
+    b.run(3);
+    let g = b.game();
+    let busy = g.w.units.iter().filter(|u| u.owner == 0 && matches!(u.order, Order::Gather { kind: NodeKind::Berry, .. })).count();
+    assert_eq!(busy, all.len(), "right-clicking berries sends settlers to pick them");
+
+    // Train with the hall's first button, queue five with Shift, cancel one.
+    b.key(KeyCode::KeyH);
+    b.run(30);
+    b.key(KeyCode::KeyQ);
+    b.run(3);
+    b.shot("hall");
+    let id = b.game().bsel.unwrap();
+    assert_eq!(b.game().w.bldgs.get(id).unwrap().queue.len(), 1);
+    b.game().w.players[0].stock = [5000, 5000, 5000, 5000];
+    b.c.event(Ev::Key(KeyCode::ShiftLeft, true));
+    b.press("Settler");
+    b.c.event(Ev::Key(KeyCode::ShiftLeft, false));
+    b.run(3);
+    assert_eq!(b.game().w.bldgs.get(id).unwrap().queue.len(), 6);
+    b.press("Queue 3");
+    b.run(3);
+    assert_eq!(b.game().w.bldgs.get(id).unwrap().queue.len(), 5);
+
+    // Rally on a tree: newcomers start chopping.
+    let tree = {
+        let g = b.game();
+        g.w.map.nodes.iter().filter(|n| n.kind == NodeKind::Tree && g.w.explored(0, n.x, n.y)).min_by_key(|n| n.pos().dist(hall)).unwrap().pos()
+    };
+    let (x, y) = b.aim(tree);
+    b.button(Btn::Right, x, y - 8.0);
+    b.run(3);
+    assert!(b.game().w.bldgs.get(id).unwrap().rally.is_some());
+    let trained = b.game().w.players[0].stats.trained;
+    b.pass(25);
+    assert_eq!(b.game().w.players[0].stats.trained, trained, "nobody is trained without a roof");
+    let (tx, ty) = b.free_spot(BuildingKind::MusterYard, hall, 5);
+    b.game().w.found(0, BuildingKind::Hearthhall, tx, ty, true);
+    b.pass(45);
+    let chopping = b.game().w.units.iter().filter(|u| u.owner == 0 && matches!(u.order, Order::Gather { kind: NodeKind::Tree, .. })).count();
+    assert!(chopping >= 1, "a rallied settler works the tree");
+
+    // Place a Dwelling with the grid keys.
+    b.game().w.players[0].stock = [5000, 5000, 5000, 5000];
+    let one = b.units(UnitKind::Settler)[0];
+    b.game().clear();
+    b.game().sel = vec![one];
+    b.run(1);
+    b.key(KeyCode::KeyQ);
+    assert_eq!(b.game().page, Page::Village);
+    b.key(KeyCode::KeyQ);
+    assert_eq!(b.game().mode, Mode::Place(BuildingKind::Dwelling));
+    let (tx, ty) = b.free_spot(BuildingKind::Dwelling, hall, 5);
+    let (x, y) = b.aim(V2 { x: (tx + 1) * ONE, y: (ty + 1) * ONE });
+    b.to(x, y);
+    b.shot("placing");
+    b.button(Btn::Left, x, y);
+    b.run(3);
+    let homes: Vec<(i32, i32)> = b.game().w.bldgs.iter().filter(|q| q.owner == 0 && q.kind == BuildingKind::Dwelling).map(|q| (q.x, q.y)).collect();
+    assert_eq!(homes, [(tx, ty)], "the building lands under the pointer");
+    assert_eq!(b.game().mode, Mode::Normal);
+    b.pass(12);
+    b.shot("building");
+    b.pass(50);
+    assert!(b.game().w.bldgs.iter().any(|q| q.kind == BuildingKind::Dwelling && q.owner == 0 && q.done), "one settler finishes a home in a minute");
+
+    // A wall, dragged.
+    b.game().clear();
+    b.game().sel = vec![one];
+    b.run(1);
+    b.key(KeyCode::KeyW);
+    b.press("Palisade");
+    let (tx, ty) = b.free_spot(BuildingKind::MusterYard, hall, 9);
+    let mid = |x: i32, y: i32| V2 { x: x * ONE + ONE / 2, y: y * ONE + ONE / 2 };
+    b.aim(mid(tx, ty));
+    let (p, q) = (b.at(mid(tx, ty)), b.at(mid(tx + 3, ty)));
+    b.to(p.0, p.1);
+    b.c.event(Ev::Button(Btn::Left, true));
+    b.run(1);
+    b.to(q.0, q.1);
+    b.shot("wall");
+    b.c.event(Ev::Button(Btn::Left, false));
+    b.run(4);
+    let wall = b.game().w.bldgs.iter().filter(|q| q.kind == BuildingKind::Palisade).count();
+    assert_eq!(wall, 4, "one post for each tile dragged over");
+}
+
+#[test]
+fn armies_obey_and_battles_look_like_battles() {
+    let mut cfg = duel(9);
+    cfg.reveal = true;
+    cfg.map = MapKind::OpenSteppe;
+    let mut b = Bot::play("army", cfg);
+    let hall = home(&mut b);
+    let field = {
+        let g = b.game();
+        let n = g.w.map.n / 2;
+        g.w.map.nearest_free(n, n, None, 30).map(|(x, y)| V2::tile(x, y)).unwrap()
+    };
+    for p in 0..2u8 {
+        b.game().w.players[p as usize].era = Era::Bronze;
+        for i in 0..36 {
+            let k = [UnitKind::Spearman, UnitKind::Bladesman, UnitKind::Archer, UnitKind::Lancer, UnitKind::Reedbow, UnitKind::Thrower][i as usize % 6];
+            let k = if p == 1 && k == UnitKind::Reedbow { UnitKind::Thornguard } else { k };
+            let at = V2 { x: field.x + (i % 9 - 4) * 900, y: field.y + (i / 9) * 900 + if p == 0 { 5 * ONE } else { -9 * ONE } };
+            b.game().w.spawn(p, k, at);
+        }
+    }
+    b.run(2);
+    b.aim(field);
+    // Double-click takes every spearman in view.
+    let spear = b.units(UnitKind::Spearman);
+    let at = b.game().w.units.get(spear[0]).unwrap().pos;
+    let (x, y) = b.at(at);
+    b.button(Btn::Left, x, y - 12.0);
+    assert_eq!(b.game().sel.len(), 1);
+    b.button(Btn::Left, x, y - 12.0);
+    assert_eq!(b.game().sel.len(), spear.len(), "double-click selects the kind");
+    // Groups.
+    b.c.event(Ev::Key(KeyCode::ControlLeft, true));
+    b.key(KeyCode::Digit1);
+    b.c.event(Ev::Key(KeyCode::ControlLeft, false));
+    b.game().clear();
+    b.key(KeyCode::Digit1);
+    assert_eq!(b.game().sel.len(), spear.len(), "a group comes back");
+    // Everyone, then attack-move.
+    let mine: Vec<Id> = b.game().w.units.iter().filter(|u| u.owner == 0 && u.kind.military()).map(|u| u.id).collect();
+    b.game().clear();
+    b.game().sel = mine.clone();
+    b.run(1);
+    b.shot("army");
+    b.key(KeyCode::KeyA);
+    assert_eq!(b.game().mode, Mode::Attack);
+    let (x, y) = b.at(V2 { x: field.x, y: field.y - 6 * ONE });
+    b.button(Btn::Left, x, y);
+    b.run(3);
+    assert!(b.game().w.units.iter().filter(|u| u.owner == 0 && matches!(u.order, Order::AttackMove { .. } | Order::Attack { .. })).count() > 30);
+    b.run(150);
+    b.shot("battle");
+    b.run(150);
+    b.shot("battle-late");
+    let lost = b.game().w.players.iter().map(|p| p.stats.losses).sum::<u32>();
+    assert!(lost > 5, "a fight has casualties, saw {lost}");
+    // Enemy buildings can be attacked by right click.
+    let foe = {
+        let g = b.game();
+        let q = g.w.bldgs.iter().find(|q| q.owner == 1 && q.kind == BuildingKind::Hearthhall).unwrap();
+        (q.id, q.rect().center())
+    };
+    let left: Vec<Id> = mine.into_iter().filter(|i| b.game().w.units.get(*i).is_some()).collect();
+    if !left.is_empty() {
+        b.game().sel = left.clone();
+        let (x, y) = b.aim(foe.1);
+        b.button(Btn::Right, x, y);
+        b.run(3);
+        assert!(b.game().w.units.iter().any(|u| u.owner == 0 && matches!(u.order, Order::Attack { target: Target::Building(t), .. } if t == foe.0)), "right-click attacks a building");
+    }
+    let _ = hall;
+}
+
+#[test]
+fn quick_save_restores_the_moment_and_the_end_is_shown() {
+    let mut b = Bot::play("save", duel(21));
+    b.pass(60);
+    b.key(KeyCode::F5);
+    let (tick, hash) = (b.game().w.tick, b.game().w.players[0].stock);
+    b.pass(30);
+    b.key(KeyCode::F9);
+    let g = b.game();
+    assert!(g.w.tick <= tick + 4 && g.w.tick + 8 >= tick, "tick {} after saving at {tick}", g.w.tick);
+    assert_eq!(g.w.players[0].stock[1], hash[1]);
+    b.pass(500);
+    b.key(KeyCode::Escape);
+    b.press("Resign");
+    b.run(4);
+    assert_eq!(b.game().outcome, Some(false));
+    let s = b.c.ui.scale;
+    b.to(900.0 * s, 640.0 * s);
+    b.shot("defeat");
+    b.press("Keep Watching");
+    b.run(5);
+    b.shot("watching");
+    b.key(KeyCode::Escape);
+    b.press("Main Menu");
+    assert_eq!(b.c.screen, Screen::Title);
+}
+
+#[test]
+fn every_land_and_shadow_mode_draws() {
+    let mut b = Bot::new("lands", 1600, 900, true);
+    for (i, map) in MapKind::ALL.into_iter().enumerate() {
+        let seats = (0..2).map(|k| Seat { civ: Civ::ALL[(i + k) % 4], ai: Some(Difficulty::Fierce) }).collect();
+        let mut w = World::new(Config { seed: 30 + i as u64, map, size: 96, reveal: true, seats });
+        for _ in 0..TPS * 60 * 20 {
+            w.step(&[]);
+        }
+        b.c.start(w);
+        // Look at the most watery place near home, to see shores and reflections.
+        let g = b.game();
+        let wet = (0..g.w.map.n * g.w.map.n).filter(|i| g.w.map.terrain[*i as usize] == Terrain::Water).map(|i| V2::tile(i % g.w.map.n, i / g.w.map.n));
+        let s = V2::tile(g.w.players[0].start.0, g.w.players[0].start.1);
+        let look = wet.min_by_key(|p| p.dist(s)).unwrap_or(s);
+        b.aim(look);
+        b.game().goal.dist = 30.0;
+        b.run(30);
+        b.shot(&format!("land-{}", map.name().replace(' ', "-").to_lowercase()));
+        if i == 0 {
+            b.c.r.shadows = Shadows::Map;
+            b.run(3);
+            b.shot("land-shadow-map");
+            b.c.r.shadows = if b.c.g.rt { Shadows::Traced } else { Shadows::Map };
+        }
+    }
+    b.key(KeyCode::F3);
+    b.run(130);
+    b.shot("timings");
+}
+
+#[test]
+fn without_ray_tracing_hardware_the_shadow_map_takes_over() {
+    let mut b = Bot::new("nort", 1280, 720, false);
+    assert!(!b.c.g.rt);
+    assert_eq!(b.c.set.shadows, Shadows::Map);
+    b.c.start(World::new(duel(3)));
+    b.run(20);
+    b.shot("no-ray-tracing");
+}
+
+#[test]
+fn odd_settings_and_damaged_saves_are_survived() {
+    let dir = std::env::temp_dir().join(format!("cc-test-{}-odd", std::process::id()));
+    std::fs::create_dir_all(dir.join("saves")).unwrap();
+    std::fs::write(dir.join("settings"), "sound = NaN\nmusic = 900\nantialiasing = 77\nnonsense\ninterface_scale = -4\nshadows = traced\n").unwrap();
+    std::fs::write(dir.join("saves/bad.ccsave"), b"CCSAVE01 this is not a world").unwrap();
+    std::fs::write(dir.join("saves/other.ccsave"), b"hello").unwrap();
+    let mut s = Store::new(Some(dir.clone()));
+    let v = s.settings(false);
+    assert_eq!((v.sfx, v.song, v.samples, v.zoom, v.shadows), (0.7, 1.0, 4, 0.7, Shadows::Map));
+    let list = s.list();
+    assert_eq!(list.len(), 2);
+    for f in list {
+        assert!(s.load(&f.path).is_err());
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn every_sound_is_audible_and_clean() {
+    let pcm = crate::audio::Audio::demo(20.0);
+    let peak = pcm.iter().map(|v| v.unsigned_abs()).max().unwrap();
+    assert!(peak > 8000 && peak < 32_100, "peak {peak}");
+    let tail = &pcm[pcm.len() - 48_000 * 2 * 15..];
+    let rms = (tail.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / tail.len() as f64).sqrt();
+    assert!((400.0..9000.0).contains(&rms), "music level {rms}");
+    let mean = tail.iter().map(|v| *v as f64).sum::<f64>() / tail.len() as f64;
+    assert!(mean.abs() < 200.0, "no constant offset, saw {mean}");
+}

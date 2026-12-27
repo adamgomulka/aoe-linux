@@ -22,6 +22,7 @@ fn light_at(frag: vec4f, w: vec3f, n: vec3f) -> vec2f {
         }
         return m;
     }
+    // Reversed depth: nearer the sun is larger, so the bias is added.
     let p = g.sun_vp * vec4f(w + n * 0.05, 1.0);
     let uv = p.xy * vec2f(0.5, -0.5) + 0.5;
     if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) || g.mood.x < 0.5 { return vec2f(1.0); }
@@ -29,7 +30,7 @@ fn light_at(frag: vec4f, w: vec3f, n: vec3f) -> vec2f {
     var s = 0.0;
     for (var y = -1; y <= 1; y++) {
         for (var x = -1; x <= 1; x++) {
-            s += textureSampleCompareLevel(t_shadow, s_cmp, uv + vec2f(f32(x), f32(y)) * t * 1.2, p.z - 0.0012);
+            s += textureSampleCompareLevel(t_shadow, s_cmp, uv + vec2f(f32(x), f32(y)) * t * 1.2, p.z + 0.0005);
         }
     }
     return vec2f(s / 9.0, 1.0);

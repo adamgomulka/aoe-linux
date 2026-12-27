@@ -191,6 +191,8 @@ struct Rt {
     used_fixed: usize,
     used_moving: usize,
     dirty: bool,
+    /// Frames until a postponed rebuild.
+    wait: Option<u32>,
 }
 struct Pipes {
     model: RenderPipeline,
@@ -222,7 +224,6 @@ pub struct World3d {
     globals: Buffer,
     mesh_buf: Buffer,
     inst: Buffer,
-    visible: Buffer,
     args: Buffer,
     verts: Buffer,
     index: Buffer,
@@ -470,7 +471,7 @@ impl World3d {
             let ml = g.layout("mirror", &[(FS, tlas()), (FS, store(true)), (FS, store(true)), (FS, store(true))]);
             let mirror_g = g.bind("mirror", &ml, vec![fixed.as_binding(), vb.as_entire_binding(), ib.as_entire_binding(), mesh_buf.as_entire_binding()]);
             mirror_l = Some(ml);
-            Rt { blas, fixed, moving, ground: None, trace_l, trace_p, mirror_g, used_fixed: 0, used_moving: 0, dirty: true }
+            Rt { blas, fixed, moving, ground: None, trace_l, trace_p, mirror_g, used_fixed: 0, used_moving: 0, dirty: true, wait: None }
         });
         let clock = g.timing.then(|| {
             let n = PASSES.len() as u32 * 2;
@@ -484,7 +485,7 @@ impl World3d {
         });
         let shadows = if g.rt { Shadows::Traced } else { Shadows::Map };
         World3d {
-            noise: noise_texture(g), counts: vec![0; nm], ids, meshes, globals, mesh_buf, inst, visible, args, verts: vb, index: ib, decals, parts,
+            noise: noise_texture(g), counts: vec![0; nm], ids, meshes, globals, mesh_buf, inst, args, verts: vb, index: ib, decals, parts,
             base_l, lit_l, denoise_l, post_l, model_g, cull_g, decal_g, part_g, base_g: None, s_rep, s_clamp, s_cmp, shadow, cull_p, denoise_p,
             pre_model, pre_ground, sun_model, sun_ground, pipes: HashMap::new(), down_p, up_p, tone_p, icon_p, targets: None, rt, clock, land: None,
             fixed: Vec::new(), fixed_dirty: false, shadows, samples: 4, grid: false, sun_dir: vec3(-0.52, 0.72, 0.46).normalize(), next_part: 0,
@@ -589,13 +590,16 @@ impl World3d {
             g.upload(&l.fog, 0, rg, l.n as u32, l.n as u32, 2);
         }
     }
-    /// Replace everything that rarely moves: trees, buildings, ground clutter.
-    pub fn set_fixed(&mut self, v: Vec<Inst>) {
+    /// Replace everything that rarely moves: trees, buildings, ground clutter. Rebuilding
+    /// the ray-tracing structure is the costly part, so changes that are not `urgent`
+    /// (a felled tree) share one rebuild every half second.
+    pub fn set_fixed(&mut self, v: Vec<Inst>, urgent: bool) {
         self.fixed = v;
         self.fixed.truncate(MAX_INST - MAX_DYN);
         self.fixed_dirty = true;
         if let Some(r) = &mut self.rt {
-            r.dirty = true;
+            r.dirty |= urgent;
+            r.wait = r.wait.or(Some(30));
         }
     }
     pub fn emit(&mut self, g: &Gpu, new: &[Particle]) {
@@ -668,9 +672,11 @@ impl World3d {
             let t = m.transpose().to_cols_array();
             TlasInstance::new(&blas[i.mesh as usize], t[..12].try_into().unwrap(), i.mesh | (i.flags & 7) << 16, 0xff, 0, AccelerationStructureInstanceFlags::empty())
         };
-        let fixed = r.dirty;
+        r.wait = r.wait.map(|n| n.saturating_sub(1));
+        let fixed = r.dirty || r.wait == Some(0);
         if fixed {
             r.dirty = false;
+            r.wait = None;
             let mut n = 0;
             if let Some(b) = &r.ground {
                 let id = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.];

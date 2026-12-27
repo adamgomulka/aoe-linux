@@ -88,7 +88,12 @@ pub fn all() -> Vec<(Id, Model)> {
         v.push((Id::Shot(s), shot(s)));
     }
     for i in 0..6 {
-        v.push((Id::Decor(i), decor(i)));
+        let mut m = decor(i);
+        if matches!(i, 0 | 1 | 4) {
+            // Thin blades take the light of the ground they stand on.
+            m.verts.iter_mut().for_each(|v| v.nrm = [0, 127, 0, v.nrm[3]]);
+        }
+        v.push((Id::Decor(i), m));
     }
     for i in 0..4 {
         v.push((Id::Load(i), load(i)));

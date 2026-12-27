@@ -4,7 +4,6 @@ use std::sync::{Arc, Mutex};
 use wgpu::*;
 
 pub struct Gpu {
-    pub instance: Instance,
     pub adapter: Adapter,
     pub device: Device,
     pub queue: Queue,
@@ -81,7 +80,7 @@ impl Gpu {
             Some(s) => s.get_capabilities(&adapter).formats.into_iter().find(|f| matches!(f, TextureFormat::Rgba8Unorm | TextureFormat::Bgra8Unorm)).ok_or("the display offers no 8-bit colour format")?,
             None => TextureFormat::Rgba8Unorm,
         };
-        Ok(Gpu { out, instance, adapter, device, queue, rt, timing, name: format!("{} ({} {})", info.name, info.driver, info.driver_info), errors })
+        Ok(Gpu { out, adapter, device, queue, rt, timing, name: format!("{} ({} {})", info.name, info.driver, info.driver_info), errors })
     }
 
     pub fn shader(&self, label: &str, parts: &[&str], rt: bool) -> ShaderModule {
@@ -151,6 +150,7 @@ impl Gpu {
         self.device.create_pipeline_layout(&PipelineLayoutDescriptor { label: None, bind_group_layouts: &g, immediate_size: 0 })
     }
     /// Read a texture back to tightly packed bytes.
+    #[cfg(test)]
     pub fn read(&self, t: &Texture, bpp: u32) -> Vec<u8> {
         let (w, h) = (t.width(), t.height());
         let row = (w * bpp).next_multiple_of(256);

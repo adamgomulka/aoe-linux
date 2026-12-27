@@ -25,8 +25,8 @@ struct DOut { @builtin(position) clip: vec4f, @location(0) uv: vec2f, @location(
     var a = 0.0;
     switch d.kind {
         case 0u: { // selection ring
-            a = smoothstep(0.80 - w, 0.80, r) * (1.0 - smoothstep(0.95, 0.95 + w, r));
-            a = max(a, (1.0 - smoothstep(0.0, 0.95, r)) * 0.10);
+            a = smoothstep(0.86 - w, 0.86, r) * (1.0 - smoothstep(0.95, 0.95 + w, r)) * 0.85;
+            a = max(a, smoothstep(0.35, 0.95, r) * (1.0 - smoothstep(0.95, 0.95 + w, r)) * 0.14);
         }
         case 1u: { // square outline with cut corners
             let q = abs(v.uv);

@@ -16,6 +16,8 @@ winit = "0.30"
 glam = { version = "0.34", features = ["bytemuck"] }
 bytemuck = { version = "1.25", features = ["derive"] }
 fontdue = "0.9"
-png = "0.18"
 pollster = "1"
 libloading = "0.9"
+
+[dev-dependencies]
+png = "0.18"
