@@ -75,7 +75,7 @@ fn title(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
     if item(cx, "Stories") {
         go.push(Go::To(Screen::Stories));
     }
-    if !saves.is_empty() && item(cx, "Load Game") {
+    if (!saves.is_empty() || !store.matches().is_empty()) && item(cx, "Load Game") {
         store.rescan();
         go.push(Go::To(Screen::Load));
     }
@@ -219,9 +219,15 @@ fn load(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
     let [w, h] = cx.ui.size;
     let r = R::new(w / 2.0 - 460.0, h / 2.0 - 380.0, 920.0, 760.0);
     head(cx, r, "Load Game");
-    let list = store.list();
+    for (i, (label, past)) in [("Saved Games", false), ("Past Matches", true)].into_iter().enumerate() {
+        if cx.button(R::new(r.x + r.w - 396.0 + i as f32 * 184.0, r.y + 36.0, 176.0, 44.0), label, store.past == past) {
+            store.past = past;
+        }
+    }
+    let past = store.past;
+    let list = if past { store.matches() } else { store.list() };
     if list.is_empty() {
-        cx.text(Font::Body, 22.0, r.x + 36.0, r.y + 120.0, DIM, "No saved games yet. Press F5 during a game to make one.");
+        cx.text(Font::Body, 22.0, r.x + 36.0, r.y + 120.0, DIM, if past { "Every match played to its end is kept here, to be watched again." } else { "No saved games yet. Press F5 during a game to make one." });
     }
     for (i, s) in list.iter().take(9).enumerate() {
         let q = R::new(r.x + 36.0, r.y + 104.0 + i as f32 * 60.0, r.w - 72.0 - 112.0, 52.0);
@@ -232,7 +238,7 @@ fn load(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
         cx.right(Font::Body, 18.0, q.x + q.w - 18.0, q.y + 15.0, DIM, if s.foreign { "from another version" } else { &s.age });
         if hot && cx.click {
             cx.au.play(crate::audio::Sfx::Click);
-            go.push(Go::Load(s.path.clone()));
+            go.push(if past { Go::Watch(s.path.clone()) } else { Go::Load(s.path.clone()) });
         }
         if cx.button(R::new(q.x + q.w + 12.0, q.y, 100.0, 52.0), "Delete", false) {
             go.push(Go::Forget(s.path.clone()));

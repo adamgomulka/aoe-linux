@@ -43,6 +43,11 @@ pub enum Go {
     Load(PathBuf),
     LoadQuick,
     Forget(PathBuf),
+    /// Put the match that has just ended with those that can be watched again.
+    Shelve,
+    /// Watch the match that has just ended, or one from the shelf.
+    Rewatch,
+    Watch(PathBuf),
 }
 
 pub struct Tip {

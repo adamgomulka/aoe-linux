@@ -104,6 +104,7 @@ impl Game {
         self.notices(cx);
         self.chosen(cx);
         self.grid(cx, go);
+        self.film_panel(cx);
         if !self.menu {
             self.coach(cx, r);
         }
@@ -748,6 +749,9 @@ impl Game {
         }
         if cx.button(R::new(q.x + q.w - 496.0, by, 228.0, 50.0), "Keep Watching", false) {
             self.watching = true;
+        }
+        if cx.button(R::new(q.x + q.w - 716.0, by, 208.0, 50.0), "Watch Again", false) {
+            go.push(Go::Rewatch);
         }
     }
 

@@ -21,7 +21,7 @@ pub const PORT: u16 = 47115;
 /// Where hosts call out that a table is laid.
 pub const CALL: u16 = 47116;
 /// Both sides must play by the same rules to the letter.
-const RULES: u64 = {
+pub const RULES: u64 = {
     let b = env!("CC_RULES").as_bytes();
     let (mut n, mut i) = (0u64, 0);
     while i < b.len() {
@@ -534,13 +534,13 @@ impl Session {
     }
 }
 
-/// Go on without the others: computer kings stand in for every other player.
-pub fn alone(w: &mut World, me: u8) {
-    for p in (0..w.peoples()).filter(|p| *p != me) {
-        if w.ais[p as usize].is_none() {
-            w.apply(p, Cmd::Regent);
-        }
+/// Go on without the others: computer kings stand in for every other player. Says for whom.
+pub fn alone(w: &mut World, me: u8) -> Vec<u8> {
+    let left: Vec<u8> = (0..w.peoples()).filter(|p| *p != me && w.ais[*p as usize].is_none()).collect();
+    for p in &left {
+        w.apply(*p, Cmd::Regent);
     }
+    left
 }
 
 /// A table somewhere on this network.

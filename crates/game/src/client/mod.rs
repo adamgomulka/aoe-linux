@@ -10,6 +10,7 @@ pub mod game;
 pub mod hud;
 mod lore;
 pub mod menu;
+pub mod reel;
 pub mod store;
 pub mod tales;
 
@@ -18,6 +19,7 @@ use crate::render::{gpu::*, ui::*, world::*};
 use cc_sim::*;
 use cx::*;
 use game::Game;
+use reel::Reel;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use store::*;
@@ -175,7 +177,21 @@ impl Client {
     }
     fn seat(&mut self, w: World, me: u8) {
         self.maps += 1;
-        self.game = Some(Game::new(w, me, self.maps));
+        let reel = Reel::begin(&w, me);
+        let mut g = Game::new(w, me, self.maps);
+        g.reel = Some(reel);
+        self.enter(g);
+    }
+    /// Watch a match from its beginning.
+    pub fn screen(&mut self, reel: Reel) {
+        self.maps += 1;
+        match Game::screening(reel, self.maps) {
+            Ok(g) => self.enter(g),
+            Err(e) => self.say(format!("Could not show this match: {e}")),
+        }
+    }
+    fn enter(&mut self, g: Game) {
+        self.game = Some(g);
         self.demo = None;
         self.demo_rx = None;
         self.screen = Screen::Play;
@@ -388,11 +404,14 @@ impl Client {
                         // Someone who opens it later plays on with computers in the other seats.
                         let r = if g.net.is_some() {
                             World::load(&g.w.save()).and_then(|mut w| {
-                                crate::net::alone(&mut w, g.me);
-                                self.store.save(&w, g.me, slot)
+                                let mut reel = g.reel.clone();
+                                for p in crate::net::alone(&mut w, g.me) {
+                                    reel.iter_mut().for_each(|r| r.abandon(w.tick, p));
+                                }
+                                self.store.save(&w, g.me, slot, reel.as_ref())
                             })
                         } else {
-                            self.store.save(&g.w, g.me, slot)
+                            self.store.save(&g.w, g.me, slot, g.reel.as_ref())
                         };
                         match (r, slot) {
                             (Err(e), _) => self.say(format!("Could not save: {e}")),
@@ -402,7 +421,13 @@ impl Client {
                     }
                 }
                 Go::Load(p) => match self.store.load(&p) {
-                    Ok(w) => self.start(w),
+                    Ok((w, reel)) => {
+                        self.start(w);
+                        // It can later be watched from its beginning, not from here.
+                        if let Some(g) = self.game.as_mut().filter(|_| reel.is_some()) {
+                            g.reel = reel;
+                        }
+                    }
                     Err(e) => {
                         self.au.play(Sfx::Deny);
                         self.say(format!("Could not load: {e}"));
@@ -411,6 +436,20 @@ impl Client {
                 Go::LoadQuick => match self.store.list().iter().find(|s| s.quick).map(|s| s.path.clone()) {
                     Some(p) => self.dispatch(vec![Go::Load(p)]),
                     None => self.say("No quick save yet. F5 makes one."),
+                },
+                Go::Shelve => {
+                    if let Some(g) = &self.game && let Some(r) = &g.reel && let Err(e) = self.store.shelve(&g.w, r) {
+                        self.say(format!("Could not keep this match: {e}"));
+                    }
+                }
+                Go::Rewatch => {
+                    if let Some(r) = self.game.as_ref().and_then(|g| g.reel.clone().or(g.film.as_ref().map(|f| f.reel.clone()))) {
+                        self.screen(r);
+                    }
+                }
+                Go::Watch(p) => match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| Reel::load(&b)) {
+                    Ok(r) => self.screen(r),
+                    Err(e) => self.say(format!("Could not show this match: {e}")),
                 },
                 Go::Forget(p) => {
                     if let Err(e) = self.store.forget(&p) {
@@ -449,7 +488,7 @@ impl Client {
                 let fresh = std::mem::take(&mut game.fresh) || fresh;
                 self.r.grid = playing && game.placing();
                 game.present(&self.g, &mut self.r, &mut self.ui, self.time, dt, fresh, live);
-                let f = Frame { cam: game.view(), dry: game.w.dryness(), dusk: game.w.dusk(), storm: game.w.storm(), flash: game.flash(), time: self.time, moving: &game.scene.moving, decals: &game.scene.decals, fog: live && !game.w.cfg.reveal && !game.watching };
+                let f = Frame { cam: game.view(), dry: game.w.dryness(), dusk: game.w.dusk(), storm: game.w.storm(), flash: game.flash(), time: self.time, moving: &game.scene.moving, decals: &game.scene.decals, fog: live && !game.open() };
                 self.r.render(&self.g, &mut enc, out, w, h, &f);
             }
             None => {

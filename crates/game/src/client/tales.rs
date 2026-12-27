@@ -174,7 +174,7 @@ impl Game {
 
     /// Whoever is speaking, one at a time.
     pub fn voices(&mut self, cx: &mut Cx) {
-        let Some(s) = self.w.story.as_ref().filter(|_| self.outcome.is_none()) else { return };
+        let Some(s) = self.w.story.as_ref().filter(|_| self.outcome.is_none() || self.film.as_ref().is_some_and(|f| !f.over)) else { return };
         let d = s.tale.def();
         // A quick pupil does not wait for yesterday's letter to be read out.
         let lesson = s.tale == Tale::LESSON;
@@ -294,6 +294,9 @@ impl Game {
         }
         if cx.button(R::new(x + tw - 660.0, by, 228.0, 50.0), "Keep Watching", false) {
             self.watching = true;
+        }
+        if cx.button(R::new(x + tw - 868.0, by, 196.0, 50.0), "Watch Again", false) {
+            go.push(Go::Rewatch);
         }
     }
 }

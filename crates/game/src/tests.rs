@@ -88,6 +88,9 @@ impl Bot {
         let g = self.game();
         for _ in 0..sec * TPS {
             let cmds: Vec<(u8, Cmd)> = g.cmds.drain(..).map(|c| (g.me, c)).collect();
+            if let Some(r) = &mut g.reel {
+                r.take(g.w.tick, &cmds);
+            }
             g.w.step(&cmds);
         }
         self.run(2);
@@ -878,6 +881,93 @@ fn stories_are_chosen_told_and_ended() {
     b.shot("stories-page-won");
 }
 
+/// A match is played with a break in the middle, kept, and watched again to the same end.
+#[test]
+fn a_match_can_be_watched_again() {
+    let mut cfg = duel(12);
+    cfg.seats = vec![Seat { civ: Civ::Egypt, ai: None }, Seat { civ: Civ::Hatti, ai: Some(Difficulty::Fierce) }];
+    let mut b = Bot::play("reel", cfg);
+    let mut marks = Vec::new();
+    for i in 0..5 {
+        // Some orders, given the way a person gives them.
+        let men = b.game().w.units.iter().filter(|u| u.owner == 0).map(|u| u.id).collect::<Vec<_>>();
+        let home = b.game().w.bldgs.iter().find(|q| q.owner == 0).unwrap().id;
+        let to = V2::tile(30 + i * 7, 40);
+        b.game().cmds.extend([Cmd::Train { building: home, kind: UnitKind::Settler }, Cmd::Move { units: men, to, attack: false, queue: false }]);
+        b.run(20);
+        b.pass(50);
+        marks.push((b.game().w.tick, b.game().w.hash()));
+        if i == 2 {
+            b.key(KeyCode::F5);
+            b.pass(20);
+            b.key(KeyCode::F9);
+            b.run(2);
+            assert_eq!(b.game().reel.as_ref().unwrap().from, 0, "the reel goes on after loading");
+        }
+    }
+    b.game().cmds.push(Cmd::Resign);
+    b.run(4);
+    assert_eq!(b.game().outcome, Some(false));
+    let end = b.game().reel.as_ref().unwrap().end;
+    b.shot("film-result");
+    b.press("Main Menu");
+    b.press("Load Game");
+    b.press("Past Matches");
+    b.run(2);
+    b.shot("film-shelf");
+    let name = b.c.store.matches()[0].name.clone();
+    assert!(name.starts_with("Egyptians, ") && name.ends_with("lost after 4 min"), "{name}");
+    b.press(&name);
+    b.run(2);
+    // The same worlds, in any order.
+    let goto = |b: &mut Bot, t: u32| {
+        b.game().paused = true;
+        b.game().wind_to(t);
+        for _ in 0..400 {
+            b.run(1);
+            if b.game().w.tick == t {
+                return;
+            }
+        }
+        panic!("never got to {t}");
+    };
+    for (t, h) in [marks[1], marks[4], marks[0], marks[3], marks[2]] {
+        goto(&mut b, t);
+        assert_eq!(b.game().w.hash(), h, "a different match at {t}");
+    }
+    // Through other eyes, and through none. What is shown does not touch the match.
+    b.press("Hittites' eyes");
+    b.run(50);
+    assert_eq!(b.game().me, 1);
+    b.shot("film-rival");
+    b.press("See everything");
+    let at = b.game().w.players[1].start;
+    b.game().look_at(V2::tile(at.0, at.1));
+    b.run(40);
+    b.shot("film-all");
+    b.press("4x");
+    b.press("Go On");
+    b.run(60);
+    let t = b.game().w.tick;
+    assert!(t > marks[2].0 + 100, "{t}");
+    goto(&mut b, marks[0].0);
+    b.press("Egyptians' eyes");
+    assert_eq!(b.game().w.hash(), marks[0].1);
+    // Nobody can give orders to the past.
+    b.game().cmds.push(Cmd::Resign);
+    goto(&mut b, end - 40);
+    b.press("Go On");
+    b.run(60);
+    let g = b.game();
+    assert_eq!((g.film.as_ref().unwrap().over, g.watching, g.w.tick), (true, false, end));
+    assert!(g.w.players[0].defeated);
+    assert!(g.film.as_ref().unwrap().reel.true_to(&g.w));
+    b.shot("film-end");
+    b.press("Watch Again");
+    assert!(b.game().w.tick < 5 && b.game().film.is_some());
+    assert_eq!(b.c.store.matches().len(), 1, "watching adds nothing to the shelf");
+}
+
 /// The voyage to Crete with everything on the way: copper, pirates, a storm in a cove, and landfall.
 #[test]
 fn a_cargo_of_copper_crosses_the_sea() {
@@ -1281,10 +1371,10 @@ fn odd_settings_and_damaged_saves_are_survived() {
     // A match from an earlier version is put aside, never written over.
     for old in [b"CCSAVE01 first", b"CCSAVE02 other"] {
         std::fs::write(dir.join("saves/Autosave.ccsave"), old).unwrap();
-        s.save(&World::new(duel(3)), 0, Slot::Auto).unwrap();
+        s.save(&World::new(duel(3)), 0, Slot::Auto, None).unwrap();
         assert!(s.load(&dir.join("saves/Autosave.ccsave")).is_ok());
     }
-    s.save(&World::new(duel(3)), 0, Slot::Auto).unwrap();
+    s.save(&World::new(duel(3)), 0, Slot::Auto, None).unwrap();
     assert_eq!(std::fs::read(dir.join("saves/Autosave, earlier version.ccsave")).unwrap(), b"CCSAVE01 first");
     assert_eq!(std::fs::read(dir.join("saves/Autosave, earlier version (2).ccsave")).unwrap(), b"CCSAVE02 other");
     assert_eq!(s.list().len(), 5);
@@ -1555,6 +1645,21 @@ fn two_play_together() {
     guest.run(30);
     assert!(guest.game().w.tick > t);
     guest.shot("together-alone");
+    // The whole of it can be watched again: the orders of both, and the hour the host left.
+    guest.game().cmds.push(Cmd::Resign);
+    guest.run(6);
+    guest.press("Watch Again");
+    let end = guest.game().film.as_ref().unwrap().reel.end;
+    assert!(end > t && guest.game().w.tick < 5);
+    guest.game().wind_to(end);
+    for _ in 0..200 {
+        guest.run(1);
+        if guest.game().w.tick == end {
+            break;
+        }
+    }
+    let g = guest.game();
+    assert!(g.w.tick == end && g.film.as_ref().unwrap().reel.true_to(&g.w), "it went another way");
 }
 
 /// The first lesson from the title page to the end, taken by someone who knows nothing about the

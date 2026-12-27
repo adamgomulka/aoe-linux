@@ -227,6 +227,17 @@ whose work it follows. Select anything during a match and press F2 to read about
 | F3, F11 | Frame timings, fullscreen |
 | Esc | Cancel, or open the menu |
 
+### Watch it again
+
+![A match being watched again, with the time bar and the choice of eyes](docs/again.jpg)
+
+**Watch Again** on the page of results shows the whole match from its beginning. So does **Past
+Matches** on the Load Game page, which keeps the last 20 you played to the end, stories and matches
+with others included. Click the time bar to go to any moment, watch at half to eight times the
+speed, and look through the eyes of any people or see everything at once. A match loaded from a save
+is shown whole as well. `,` and `.` go back and on by half a minute. What is kept is the land at
+the start and every order since, so a match can be shown only by the version that played it.
+
 ### Options
 
 ```
@@ -237,6 +248,7 @@ clay-and-crown sound FILE.wav           write every effect and a minute of music
 
 Settings are kept in `~/.config/clay-and-crown/settings`, and saves in
 `~/.local/share/clay-and-crown/saves`. The game also saves by itself every three minutes.
+Past matches are in `matches` beside them.
 A save opens only in the version that wrote it. Later versions list it but leave it alone.
 
 ## Hardware
@@ -275,7 +287,7 @@ draws on the processor, which works but is far too slow to play.
 | `crates/sim/src/fall.rs` | The collapse |
 | `crates/sim/src/story/` | The stories and the first lesson |
 | `docs/history.md` | What each part of the game rests on |
-| `crates/game/src/client` | Menus, heads-up display, orders, saves, the lesson's hints, the Archive |
+| `crates/game/src/client` | Menus, heads-up display, orders, saves, past matches, the lesson's hints, the Archive |
 | `crates/game/src/render` | Vulkan renderer (wgpu) and models built in code |
 | `crates/game/src/net.rs` | Matches over a network |
 | `crates/game/src/audio.rs` | Synthesised effects and music |

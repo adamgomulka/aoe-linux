@@ -1,5 +1,7 @@
 //! Settings and saved games on disk.
 
+use super::reel::{REEL_TAG, Reel};
+use crate::net::RULES;
 use crate::render::world::Shadows;
 use cc_sim::{Difficulty, Tale, World};
 use cc_sim::world::SAVE_TAG;
@@ -38,18 +40,25 @@ pub struct Store {
     /// Stories won, and how hard each was.
     tales: PathBuf,
     saves: PathBuf,
+    /// Matches played to the end.
+    shelf: PathBuf,
     cache: Option<Vec<std::rc::Rc<Saved>>>,
+    played: Option<Vec<std::rc::Rc<Saved>>>,
+    /// The page of saves shows past matches instead.
+    pub past: bool,
 }
+/// How many matches are kept to be watched again.
+const SHELF: usize = 20;
 
 impl Store {
     pub fn new(dir: Option<PathBuf>) -> Store {
         let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_else(|| ".".into()));
         let xdg = |k: &str, d: &str| std::env::var_os(k).map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(d)).join("clay-and-crown");
         let (c, s) = match dir {
-            Some(d) => (d.clone(), d.join("saves")),
-            None => (xdg("XDG_CONFIG_HOME", ".config"), xdg("XDG_DATA_HOME", ".local/share").join("saves")),
+            Some(d) => (d.clone(), d),
+            None => (xdg("XDG_CONFIG_HOME", ".config"), xdg("XDG_DATA_HOME", ".local/share")),
         };
-        Store { config: c.join("settings"), tales: c.join("stories"), saves: s, cache: None }
+        Store { config: c.join("settings"), tales: c.join("stories"), saves: s.join("saves"), shelf: s.join("matches"), cache: None, played: None, past: false }
     }
     /// Unknown or damaged lines are ignored rather than fatal.
     pub fn settings(&self, rt: bool) -> Settings {
@@ -82,24 +91,13 @@ impl Store {
         );
         put(&self.config, t.as_bytes())
     }
-    pub fn save(&mut self, w: &World, me: u8, slot: Slot) -> Result<(), String> {
+    pub fn save(&mut self, w: &World, me: u8, slot: Slot, reel: Option<&Reel>) -> Result<(), String> {
         self.cache = None;
         let name = match slot {
             Slot::Quick => "Quick save".to_string(),
             Slot::Auto => "Autosave".to_string(),
             Slot::New => {
-                let what = match &w.story {
-                    Some(s) => s.tale.def().name.to_string(),
-                    None => format!("{}, {}", w.players[me as usize].civ.name(), w.map.kind.name()),
-                };
-                let base = format!("{what}, {} min", w.tick / cc_sim::TPS / 60);
-                let mut n = base.clone();
-                let mut i = 2;
-                while self.saves.join(format!("{n}.ccsave")).exists() {
-                    n = format!("{base} ({i})");
-                    i += 1;
-                }
-                n
+                fresh(&self.saves, &format!("{}, {} min", title(w, me), w.tick / cc_sim::TPS / 60), "ccsave")
             }
         };
         let p = self.saves.join(format!("{name}.ccsave"));
@@ -110,7 +108,19 @@ impl Store {
                 std::fs::rename(&p, to).map_err(|e| e.to_string())?;
             }
         }
-        put(&p, &w.save())
+        put(&p, &Reel::pack(w, reel))
+    }
+    /// Keep a finished match, and let go of the oldest when there are many.
+    pub fn shelve(&mut self, w: &World, r: &Reel) -> Result<(), String> {
+        self.played = None;
+        let how = if r.won == Some(true) { "won" } else { "lost" };
+        let name = fresh(&self.shelf, &format!("{}, {how} after {} min", title(w, r.me), w.tick / cc_sim::TPS / 60), "ccmatch");
+        put(&self.shelf.join(format!("{name}.ccmatch")), &r.save())?;
+        for old in self.matches().iter().skip(SHELF) {
+            std::fs::remove_file(&old.path).map_err(|e| e.to_string())?;
+        }
+        self.played = None;
+        Ok(())
     }
     /// The hardest this story has been won at.
     pub fn told(&self, t: Tale) -> Option<Difficulty> {
@@ -126,46 +136,71 @@ impl Store {
         });
         put(&self.tales, list.collect::<String>().as_bytes())
     }
-    pub fn load(&self, p: &Path) -> Result<World, String> {
-        World::load(&std::fs::read(p).map_err(|e| e.to_string())?)
+    pub fn load(&self, p: &Path) -> Result<(World, Option<Reel>), String> {
+        let b = std::fs::read(p).map_err(|e| e.to_string())?;
+        let w = World::load(&b)?;
+        let r = Reel::unpack(&b, &w);
+        Ok((w, r))
     }
     pub fn forget(&mut self, p: &Path) -> Result<(), String> {
-        self.cache = None;
+        self.rescan();
         std::fs::remove_file(p).map_err(|e| e.to_string())
     }
     /// Newest first.
     pub fn list(&mut self) -> Vec<std::rc::Rc<Saved>> {
-        if let Some(c) = &self.cache {
-            return c.clone();
-        }
-        let mut v: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(&self.saves).into_iter().flatten().flatten()
-            .filter(|e| e.path().extension().is_some_and(|x| x == "ccsave"))
-            .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
-        v.sort_by(|a, b| b.cmp(a));
-        let v: Vec<_> = v.into_iter().map(|(t, path)| {
-            let s = SystemTime::now().duration_since(t).map(|d| d.as_secs()).unwrap_or(0);
-            let one = |n: u64, u: &str| format!("{n} {u}{} ago", if n == 1 { "" } else { "s" });
-            let age = match s {
-                0..60 => "just now".to_string(),
-                60..3600 => one(s / 60, "minute"),
-                3600..86400 => one(s / 3600, "hour"),
-                _ => one(s / 86400, "day"),
-            };
-            let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-            std::rc::Rc::new(Saved { quick: name == "Quick save", foreign: foreign(&path), path, name, age })
-        }).collect();
-        self.cache = Some(v.clone());
-        v
+        self.cache.get_or_insert_with(|| files(&self.saves, "ccsave", foreign)).clone()
+    }
+    /// Matches that can be watched again, newest first.
+    pub fn matches(&mut self) -> Vec<std::rc::Rc<Saved>> {
+        self.played.get_or_insert_with(|| files(&self.shelf, "ccmatch", other_rules)).clone()
     }
     pub fn rescan(&mut self) {
-        self.cache = None;
+        (self.cache, self.played) = (None, None);
     }
+}
+
+/// What a match is called.
+fn title(w: &World, me: u8) -> String {
+    match &w.story {
+        Some(s) => s.tale.def().name.to_string(),
+        None => format!("{}, {}", w.players[me as usize].civ.name(), w.map.kind.name()),
+    }
+}
+/// This name, or one like it that is not taken.
+fn fresh(dir: &Path, base: &str, ext: &str) -> String {
+    let free = |n: &String| !dir.join(format!("{n}.{ext}")).exists();
+    std::iter::once(base.to_string()).chain((2..).map(|i| format!("{base} ({i})"))).find(free).unwrap()
+}
+/// What is in a folder, newest first.
+fn files(dir: &Path, ext: &str, foreign: fn(&Path) -> bool) -> Vec<std::rc::Rc<Saved>> {
+    let mut v: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(dir).into_iter().flatten().flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == ext))
+        .filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
+    v.sort_by(|a, b| b.cmp(a));
+    v.into_iter().map(|(t, path)| {
+        let s = SystemTime::now().duration_since(t).map(|d| d.as_secs()).unwrap_or(0);
+        let one = |n: u64, u: &str| format!("{n} {u}{} ago", if n == 1 { "" } else { "s" });
+        let age = match s {
+            0..60 => "just now".to_string(),
+            60..3600 => one(s / 60, "minute"),
+            3600..86400 => one(s / 3600, "hour"),
+            _ => one(s / 86400, "day"),
+        };
+        let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        std::rc::Rc::new(Saved { quick: name == "Quick save", foreign: foreign(&path), path, name, age })
+    }).collect()
 }
 
 /// A save this version cannot open.
 fn foreign(p: &Path) -> bool {
     let mut b = [0; SAVE_TAG.len()];
     std::fs::File::open(p).is_ok_and(|mut f| f.read_exact(&mut b).is_err() || b != *SAVE_TAG)
+}
+
+/// A match played by rules that are no longer these.
+fn other_rules(p: &Path) -> bool {
+    let mut b = [0; 16];
+    std::fs::File::open(p).is_ok_and(|mut f| f.read_exact(&mut b).is_err() || b[..8] != *REEL_TAG || b[8..] != RULES.to_le_bytes())
 }
 
 /// Write beside the target, then swap, so a crash never leaves half a file.

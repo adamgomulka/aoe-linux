@@ -2,6 +2,7 @@
 
 use super::archive::Entry;
 use super::cx::*;
+use super::reel::{Film, Reel};
 use super::store::{Settings, Slot};
 use super::{Io, KeyCode, Screen};
 use crate::audio::{Audio, Sfx};
@@ -171,6 +172,11 @@ pub struct Game {
     pub net: Option<Session>,
     /// Since when the next turn has been missing.
     held: Option<f32>,
+    /// Everything ordered so far, and whether it has been put on the shelf.
+    pub reel: Option<Reel>,
+    kept: bool,
+    /// A match being watched again.
+    pub film: Option<Film>,
 }
 
 fn seg_dist(p: Vec2, a: Vec2, b: Vec2) -> f32 {
@@ -194,7 +200,7 @@ impl Game {
             w, me, serial, fresh: true, scene: Scene::new(n), cam, goal: cam, sel: vec![], bsel: None, nsel: None, groups: Default::default(), mode: Mode::Normal, page: Page::Root,
             cmds: vec![], acc: 0.0, speed: 1.0, paused: false, menu: false, notes: vec![], marks: vec![], pings: vec![], floats: vec![], envoy: None, letters: vec![], letter_at: None, greeted: 0, drag: None, last_click: (-9.0, None),
             last_group: (0, -9.0), sell: Res::Food, watching: false, outcome: None, idle_i: 0, mini_drag: false, over: false, screen: [1920.0, 1080.0], hover: Hit::Ground,
-            ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, hungry: -99.0, shake: 0.0, bolt: (-99.0, false), tour: 0.0, heard, voice: None, noted: false, advice: None, net: None, held: None,
+            ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, hungry: -99.0, shake: 0.0, bolt: (-99.0, false), tour: 0.0, heard, voice: None, noted: false, advice: None, net: None, held: None, reel: None, kept: false, film: None,
         }
     }
     pub fn placing(&self) -> bool {
@@ -268,7 +274,7 @@ impl Game {
         vec3(x, level(&self.w.map, u.kind, x, z), z)
     }
     pub fn sees(&self, u: &Unit) -> bool {
-        u.owner == self.me || self.watching || self.w.visible(self.me, u.pos)
+        u.owner == self.me || self.open() || self.w.visible(self.me, u.pos)
     }
     /// What is under a screen point, and the ground there.
     pub fn pick(&self, m: [f32; 2], r: &World3d) -> (Hit, V2) {
@@ -424,13 +430,24 @@ impl Game {
         self.now = now;
         self.meet();
         // A match with others does not stop because someone opens a menu.
-        if self.paused || self.menu && self.net.is_none() {
+        if self.wind() || self.still() {
             return;
         }
         let hurry = self.net.as_ref().map_or(1.0, |n| n.hurry());
         self.acc += (dt * TPS as f32 * self.speed * hurry).min(6.0 * hurry);
         while self.acc >= 1.0 {
             let me = self.me;
+            if self.film.is_some() {
+                self.acc -= 1.0;
+                self.cmds.clear();
+                if !self.play_on() {
+                    self.acc = 0.0;
+                    break;
+                }
+                self.scene.react(&self.w, me, &self.cam, r, now, au);
+                self.hear(au);
+                continue;
+            }
             let cmds: Vec<(u8, Cmd)> = match &mut self.net {
                 None => self.cmds.drain(..).map(|c| (me, c)).collect(),
                 Some(n) => match n.turn(&mut self.cmds, &self.w) {
@@ -446,6 +463,9 @@ impl Game {
             self.held = None;
             self.acc -= 1.0;
             let t = std::time::Instant::now();
+            if let Some(r) = &mut self.reel {
+                r.take(self.w.tick, &cmds);
+            }
             self.w.step(&cmds);
             self.tick_ms += (t.elapsed().as_secs_f32() * 1000.0 - self.tick_ms) * 0.05;
             if let Some(n) = &mut self.net {
@@ -468,6 +488,19 @@ impl Game {
     pub fn flash(&self) -> f32 {
         let t = self.now - self.bolt.0;
         if (0.0..1.5).contains(&t) { (t * 9.0).min(1.0) * (-t * 4.0).exp() * self.w.storm() } else { 0.0 }
+    }
+    /// Nothing said before now is said again.
+    pub fn caught_up(&mut self) {
+        self.heard = self.w.story.as_ref().map_or(0, |s| s.said.len());
+        self.voice = None;
+        self.pings.clear();
+        self.floats.clear();
+        self.notes.clear();
+        self.acc = 0.0;
+    }
+    /// This is no victory of today.
+    pub fn shown(&mut self) {
+        (self.noted, self.kept) = (true, true);
     }
     /// Is time standing still?
     pub fn still(&self) -> bool {
@@ -498,7 +531,9 @@ impl Game {
         if let Some(w) = n.poll(&self.w) {
             self.w = w;
             self.scene = Scene::new(self.w.map.n);
-            self.serial ^= 1 << 40;
+            self.serial = self.serial.wrapping_add(1 << 40);
+            // What came before did not go the way the others saw it.
+            self.reel = Some(Reel::begin(&self.w, self.me));
         }
         let was = self.paused;
         (self.paused, self.speed) = (n.paused(), n.speed());
@@ -515,7 +550,11 @@ impl Game {
         if over {
             self.net = None;
             self.paused = false;
-            net::alone(&mut self.w, self.me);
+            for p in net::alone(&mut self.w, self.me) {
+                if let Some(r) = &mut self.reel {
+                    r.abandon(self.w.tick, p);
+                }
+            }
             self.note("The host has left. Regents rule for the others, and you play on alone.", BAD);
         }
     }
@@ -580,6 +619,9 @@ impl Game {
             if let Some(won) = end {
                 self.outcome = Some(won);
                 self.clear();
+                if let Some(r) = &mut self.reel {
+                    r.close(&self.w, won);
+                }
                 au.play(if won { Sfx::Win } else { Sfx::Lose });
             }
         }
@@ -657,6 +699,10 @@ impl Game {
                 go.push(Go::Won(s.tale, s.level));
             }
         }
+        if self.outcome.is_some() && !self.kept && self.reel.is_some() {
+            self.kept = true;
+            go.push(Go::Shelve);
+        }
         if ended && self.w.story.is_some() {
             self.epilogue(cx, go);
         } else if ended {
@@ -675,7 +721,7 @@ impl Game {
     }
 
     fn tidy(&mut self) {
-        let (w, me, watching) = (&self.w, self.me, self.watching);
+        let (w, me, watching) = (&self.w, self.me, self.open());
         self.sel.retain(|i| w.units.get(*i).is_some_and(|u| u.owner == me || watching || w.visible(me, u.pos)));
         if self.bsel.is_some_and(|b| w.bldgs.get(b).is_none()) {
             self.bsel = None;
@@ -753,7 +799,7 @@ impl Game {
         let down = cx.key(KeyCode::Minus) || cx.key(KeyCode::NumpadSubtract);
         if up || down {
             let i = SPEEDS.iter().position(|s| *s == self.speed).unwrap_or(1);
-            let to = SPEEDS[if up { (i + 1).min(4) } else { i.saturating_sub(1) }];
+            let to = self.pace(up).unwrap_or(SPEEDS[if up { (i + 1).min(4) } else { i.saturating_sub(1) }]);
             match &mut self.net {
                 Some(Session::Guest(_)) => self.note("Only the host sets the speed", DIM),
                 Some(Session::Host(h)) => h.pace(h.paused, to),
@@ -768,7 +814,7 @@ impl Game {
         {
             self.look_at(p.0);
         }
-        if cx.key(KeyCode::Period) {
+        if cx.key(KeyCode::Period) && self.film.is_none() {
             self.next_idle(cx);
         }
         if cx.key(KeyCode::KeyB) && live && self.w.doors_open() {
@@ -1404,7 +1450,7 @@ impl Game {
     #[allow(clippy::too_many_arguments)]
     pub fn present(&mut self, g: &Gpu, r: &mut World3d, ui: &mut Ui, now: f32, dt: f32, fresh: bool, live: bool) {
         let me = self.me;
-        if self.watching && !self.w.cfg.reveal {
+        if self.watching && self.film.is_none() && !self.w.cfg.reveal {
             // The match is over for this player: show everything.
             self.w.cfg.reveal = true;
             self.w.players[me as usize].sight.fill(2);
