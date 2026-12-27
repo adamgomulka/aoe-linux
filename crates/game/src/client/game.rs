@@ -60,6 +60,8 @@ pub enum Act {
     Venture(u8),
     Stop,
     Train(UnitKind),
+    /// New units stay by the building again.
+    Unrally,
     Learn(Tech),
     Advance,
     Sell(Res),
@@ -683,6 +685,10 @@ impl Game {
             _ => {}
         }
     }
+    /// The last page is open, with what came of it all.
+    pub fn ended(&self) -> bool {
+        self.outcome.is_some() && !self.watching
+    }
     /// The camera, unsteady for a moment after an earthquake.
     pub fn view(&self) -> Camera {
         let s = self.shake * self.shake * 0.16 * (self.cam.dist / 26.0).max(0.5);
@@ -695,7 +701,7 @@ impl Game {
         self.now = cx.time;
         self.write(cx);
         self.shake = (self.shake - dt * 0.5).max(0.0);
-        let ended = self.outcome.is_some() && !self.watching;
+        let ended = self.ended();
         let modal = self.menu || ended;
         self.camera(cx, io, set, dt, modal);
         self.advance(dt, r, cx.au, cx.time);
@@ -1124,7 +1130,12 @@ impl Game {
         if units.is_empty() {
             if let Some(b) = self.building().filter(|b| b.owner == self.me && b.done && (b.kind.trains().next().is_some())) {
                 let building = b.id;
-                self.cmds.push(Cmd::Rally { building, to: at });
+                // A click on the building itself calls new units back to its door.
+                if hit == Hit::Building(building) {
+                    self.cmds.push(Cmd::Unrally { building });
+                } else {
+                    self.cmds.push(Cmd::Rally { building, to: at });
+                }
                 self.mark(at, OCHRE);
                 cx.au.play(Sfx::Order);
             }
@@ -1400,6 +1411,9 @@ impl Game {
                 c.block = self.w.can_research(me, t).err().map(no_text);
                 v.push(c);
             }
+            if b.rally.is_some() {
+                v.push(cell(11, M::Prop(Prop::Flag), "Clear rally point", "New units stay by this building again. A right click on the building does the same.", Act::Unrally));
+            }
             if self.w.can_shelter(me, b.id) {
                 let mut c = if self.alarmed() {
                     cell(12, M::Prop(Prop::Horn), "All clear", "Everyone out of every building and back to work. The key B does the same from anywhere.", Act::Alarm)
@@ -1492,6 +1506,7 @@ impl Game {
                     self.cmds.push(Cmd::Train { building, kind });
                 }
             }
+            Act::Unrally => self.cmds.push(Cmd::Unrally { building }),
             Act::Learn(tech) => self.cmds.push(Cmd::Research { building, tech }),
             Act::Advance => self.cmds.push(Cmd::Advance { building }),
             Act::Sell(r) => self.sell = r,

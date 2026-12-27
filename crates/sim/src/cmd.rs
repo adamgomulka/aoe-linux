@@ -61,6 +61,8 @@ pub enum Cmd {
     Regent,
     /// Close the roads to a rival's merchants, together with one's brother.
     Embargo { on: u8 },
+    /// New units stay by the building again.
+    Unrally { building: Id },
 }
 
 /// Tiles of a straight wall between two points, connected orthogonally.
@@ -260,6 +262,11 @@ impl World {
                 let node = if self.map.inside(to.tx(), to.ty()) { self.map.node_at[self.map.at(to.tx(), to.ty())] } else { return };
                 if let Some(b) = self.bldgs.get_mut(building).filter(|b| b.owner == p) {
                     b.rally = Some((to, node));
+                }
+            }
+            Cmd::Unrally { building } => {
+                if let Some(b) = self.bldgs.get_mut(building).filter(|b| b.owner == p) {
+                    b.rally = None;
                 }
             }
             Cmd::Trade { sell, buy } => {

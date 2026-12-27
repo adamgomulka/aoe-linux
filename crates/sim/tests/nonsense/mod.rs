@@ -23,7 +23,7 @@ pub fn order(w: &World, rng: &mut Rng, seats: i32) -> (u8, Cmd) {
     let unit = UnitKind::ALL[num(30) as usize % UnitKind::ALL.len()];
     let res = |n: i32| Res::ALL[n as usize % 4];
     let queue = num(2) == 1;
-    (p, match num(32).rem_euclid(32) {
+    (p, match num(33).rem_euclid(33) {
         0 => Cmd::Move { units, to, attack: queue, queue },
         1 => Cmd::Attack { units, target: units::Target::Unit(one), queue },
         2 => Cmd::Attack { units, target: units::Target::Building(b), queue },
@@ -55,6 +55,7 @@ pub fn order(w: &World, rng: &mut Rng, seats: i32) -> (u8, Cmd) {
         28 => Cmd::Shelter { units, building: b, queue },
         29 => Cmd::Alarm,
         30 => Cmd::Embargo { on: num(seats) as u8 },
+        31 => Cmd::Unrally { building: b },
         _ => Cmd::AllClear { building: queue.then_some(b) },
     })
 }

@@ -236,7 +236,7 @@ whose work it follows. Select anything during a match and press F2 to read about
 | Input | Action |
 |---|---|
 | Left click, drag | Select; double-click selects all of a kind; Ctrl + drag takes the king too |
-| Right click | Move, gather, attack, build, board, land, set the rally point |
+| Right click | Move, gather, attack, build, board, land, set the rally point; on the building itself, clear it |
 | Shift + order | Queue orders; train five at once |
 | Q W E R T, A S D F G, Z X C V | Command buttons, by position on the grid |
 | A, then click | Attack-move with soldiers |
@@ -273,6 +273,10 @@ Delete. The F-keys work with fn held, and each has a stand-in that needs none:
 
 A Magic Mouse gives a right click once *Secondary click* is on in System Settings, under Mouse.
 Command + Q saves the match before it quits, and *Continue* on the title page takes it up again.
+
+During a match the pointer stays inside the window or the screen, so that pushing it against an edge
+always moves the view, also with several monitors. Any menu (Esc) lets it go, and so does switching to
+another program. *Settings → Keep pointer in the game* turns this off. On a Mac it needs macOS 13.2 or later.
 
 ### Watch it again
 

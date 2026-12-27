@@ -252,7 +252,7 @@ fn load(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
 
 fn settings(cx: &mut Cx, s: &mut Settings, rt: bool, go: &mut Vec<Go>) {
     let [w, h] = cx.ui.size;
-    let r = R::new(w / 2.0 - 460.0, h / 2.0 - 394.0, 920.0, 788.0);
+    let r = R::new(w / 2.0 - 460.0, h / 2.0 - 423.0, 920.0, 846.0);
     head(cx, r, "Settings");
     let (x, vx) = (r.x + 36.0, r.x + 330.0);
     let mut y = r.y + 110.0;
@@ -292,6 +292,7 @@ fn settings(cx: &mut Cx, s: &mut Settings, rt: bool, go: &mut Vec<Go>) {
     pair(cx, "Display", "Fullscreen", "Window", &mut s.fullscreen);
     pair(cx, "Match screen refresh", "Yes", "No", &mut s.vsync);
     pair(cx, "Scroll at screen edges", "On", "Off", &mut s.edge);
+    pair(cx, "Keep pointer in the game", "Yes ", "No ", &mut s.hold);
     let yy = row(cx, "Interface size");
     for (i, (n, v)) in [("Small", 0.85), ("Normal", 1.0), ("Large", 1.2)].into_iter().enumerate() {
         if cx.button(R::new(vx + i as f32 * 180.0, yy, 170.0, 44.0), n, (s.zoom - v).abs() < 0.05) {

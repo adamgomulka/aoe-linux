@@ -146,6 +146,29 @@ fn illegal_commands_change_nothing() {
     assert!(mine(&w, UnitKind::Settler).iter().all(|s| w.units.get(*s).unwrap().order == Order::Idle));
 }
 
+#[test]
+fn a_rally_point_can_be_cleared_by_its_owner() {
+    let mut w = quiet(7);
+    let (h, start) = (hall(&w, 0), w.players[0].start);
+    let to = V2::tile(start.0 + 12, start.1);
+    let mut old = mine(&w, UnitKind::Settler);
+    w.players[0].stock = [900; 4];
+    w.found(0, BuildingKind::Palace, start.0 - 6, start.1 - 6, true);
+    let mut train = |w: &mut World, before: Cmd| {
+        w.step(&[(0, before), (1, Cmd::Unrally { building: h }), (0, Cmd::Train { building: h, kind: UnitKind::Settler })]);
+        let had = w.players[0].stats.trained;
+        while w.players[0].stats.trained == had {
+            w.step(&[]);
+        }
+        let new = mine(w, UnitKind::Settler).into_iter().find(|i| !old.contains(i)).unwrap();
+        old.push(new);
+        w.units.get(new).unwrap().order
+    };
+    // The rival's order to clear it is not heard.
+    assert!(matches!(train(&mut w, Cmd::Rally { building: h, to }), Order::Move { .. }));
+    assert_eq!(train(&mut w, Cmd::Unrally { building: h }), Order::Idle);
+}
+
 /// Pit two groups against each other in the open and report survivors.
 fn duel(a: (UnitKind, usize), b: (UnitKind, usize)) -> (usize, usize) {
     let mut w = quiet(11);

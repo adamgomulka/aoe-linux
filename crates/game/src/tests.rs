@@ -328,6 +328,24 @@ fn a_settlement_grows_by_mouse_and_keyboard() {
     b.button(Btn::Right, x, y - 8.0);
     b.run(3);
     assert!(b.game().w.bldgs.get(id).unwrap().rally.is_some());
+    // It can be cleared, by a right click on the building or by its button, and set anew.
+    for by_button in [false, true] {
+        assert!(b.has("Clear rally point"));
+        b.shot("rally");
+        if by_button {
+            b.press("Clear rally point");
+        } else {
+            let (x, y) = b.aim(hall);
+            b.button(Btn::Right, x, y);
+        }
+        b.run(3);
+        assert_eq!((b.game().w.bldgs.get(id).unwrap().rally, b.game().bsel), (None, Some(id)), "by button: {by_button}");
+        assert!(!b.has("Clear rally point"));
+        let (x, y) = b.aim(tree);
+        b.button(Btn::Right, x, y - 8.0);
+        b.run(3);
+        assert!(b.game().w.bldgs.get(id).unwrap().rally.is_some());
+    }
     let trained = b.game().w.players[0].stats.trained;
     b.pass(25);
     assert_eq!(b.game().w.players[0].stats.trained, trained, "nobody is trained without a roof");
@@ -2116,6 +2134,37 @@ fn the_land_can_be_pulled_without_a_middle_button() {
         assert_eq!(b.game().goal.at, still, "let go");
     }
     assert!(went[0].length() > 3.0 && went[0].distance(went[1]) < 0.2, "{went:?}");
+}
+
+/// The pointer stays at the edges of the window while they move the view, and nowhere else.
+#[test]
+fn the_pointer_is_held_only_during_play() {
+    let mut b = Bot::new("hold", 1920, 1080, false);
+    b.run(2);
+    assert!(!b.c.holds(), "free on the title page");
+    b.c.start(World::new(duel(5)));
+    b.run(2);
+    assert!(b.c.holds());
+    b.key(KeyCode::Escape);
+    assert!(!b.c.holds(), "free in the menu");
+    b.press("Settings");
+    assert!(!b.c.holds());
+    b.key(KeyCode::Escape);
+    b.press("Resume");
+    b.run(1);
+    assert!(b.c.holds());
+    b.c.event(Ev::Focus(false));
+    assert!(!b.c.holds(), "free for other programs");
+    b.c.event(Ev::Focus(true));
+    assert!(b.c.holds());
+    b.game().outcome = Some(true);
+    assert!(!b.c.holds(), "free once it is over");
+    b.game().watching = true;
+    assert!(b.c.holds(), "looking around afterwards");
+    b.c.set.hold = false;
+    assert!(!b.c.holds());
+    b.c.store.save_settings(&b.c.set).unwrap();
+    assert!(!b.c.store.settings(false).hold, "the choice is kept");
 }
 
 /// Everything within reach of someone whose keyboard has no Home, no forward Delete, and an fn key
