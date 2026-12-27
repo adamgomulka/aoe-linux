@@ -25,6 +25,8 @@ const MAX_TLAS_DYN: u32 = 4_096;
 const MAX_DECAL: usize = 1024;
 const MAX_PART: usize = 8192;
 const BLOOM: u32 = 6;
+/// Pixels of land that the graphics of an M1 fill in time: a quarter of the screen of a 24-inch iMac.
+const MODEST: f32 = 2240.0 * 1260.0;
 pub const ICON: u32 = 160;
 pub const ICON_COLS: u32 = 12;
 pub const PASSES: [&str; 6] = ["cull", "prepass", "trace", "denoise", "scene", "post"];
@@ -197,6 +199,9 @@ struct Rt {
     anew: bool,
     /// Frames until the next rebuild.
     wait: Option<u32>,
+    /// The list of fixed things was built at least once. The water is bound to it even while no
+    /// rays are traced, and the card takes no list that never was.
+    known: bool,
 }
 struct Pipes {
     model: RenderPipeline,
@@ -272,6 +277,11 @@ pub struct World3d {
     fixed_new: Vec<std::ops::Range<usize>>,
     pub shadows: Shadows,
     pub samples: u32,
+    /// Share of the screen's width and height at which the land is drawn, before it is stretched
+    /// to fit. The interface always has every pixel. Nothing leaves the choice to the game.
+    pub detail: Option<f32>,
+    /// The size that came to in the last frame.
+    pub grain: [u32; 2],
     pub grid: bool,
     pub sun_dir: Vec3,
     next_part: usize,
@@ -511,7 +521,7 @@ impl World3d {
             let ml = g.layout("mirror", &[(FS, tlas()), (FS, store(true)), (FS, store(true)), (FS, store(true))]);
             let mirror_g = g.bind("mirror", &ml, vec![fixed.as_binding(), vb.as_entire_binding(), ib.as_entire_binding(), mesh_buf.as_entire_binding()]);
             mirror_l = Some(ml);
-            Rt { blas, fixed, moving, ground: None, trace_l, trace_p, mirror_g, used_fixed: 0, used_moving: 0, stale: Vec::new(), anew: true, wait: Some(0) }
+            Rt { blas, fixed, moving, ground: None, trace_l, trace_p, mirror_g, used_fixed: 0, used_moving: 0, stale: Vec::new(), anew: true, wait: Some(0), known: false }
         });
         let clock = g.timing.then(|| {
             let n = PASSES.len() as u32 * 2;
@@ -528,7 +538,7 @@ impl World3d {
             noise: noise_texture(g), counts: vec![0; nm], ids, views, meshes, globals, mesh_buf, inst, args, verts: vb, index: ib, decals, parts,
             base_l, lit_l, denoise_l, post_l, model_g, cull_g, decal_g, part_g, base_g: None, s_rep, s_clamp, s_cmp, shadow, cull_p, denoise_p,
             pre_model, pre_ground, sun_model, sun_ground, pipes: HashMap::new(), down_p, up_p, tone_p, icon_p, targets: None, rt, clock, land: None,
-            fixed: Vec::new(), solid: 0, fixed_counts: vec![0; nm], fixed_new: Vec::new(), shadows, samples: 4, grid: false, sun_dir: vec3(-0.52, 0.72, 0.46).normalize(), next_part: 0,
+            fixed: Vec::new(), solid: 0, fixed_counts: vec![0; nm], fixed_new: Vec::new(), shadows, samples: 4, detail: None, grain: [0; 2], grid: false, sun_dir: vec3(-0.52, 0.72, 0.46).normalize(), next_part: 0,
             drawn: 0, ms: [0.0; 6], model_l, mirror_l, decal_l,
         }
     }
@@ -789,11 +799,22 @@ impl World3d {
         [fixed, true]
     }
 
+    /// The size to draw the land at for a screen of this size.
+    fn fit(&self, w: u32, h: u32) -> (u32, u32) {
+        let auto = if cfg!(target_os = "macos") { (MODEST / (w as f32 * h as f32)).sqrt() } else { 1.0 };
+        let s = self.detail.unwrap_or(auto).clamp(0.25, 1.0);
+        let part = |n: u32| ((n as f32 * s).round() as u32).max(1);
+        (part(w), part(h))
+    }
+
     pub fn render(&mut self, g: &Gpu, enc: &mut CommandEncoder, out: &TextureView, w: u32, h: u32, f: &Frame) {
         if self.land.is_none() {
             return;
         }
         self.collect_times(g);
+        let aspect = w as f32 / h as f32;
+        let (w, h) = self.fit(w, h);
+        self.grain = [w, h];
         self.resize(g, w, h);
         self.pipes(g, self.samples);
         if self.shadows == Shadows::Traced && self.rt.is_none() {
@@ -802,8 +823,11 @@ impl World3d {
         let traced = self.shadows == Shadows::Traced;
         let total = self.upload_instances(g, f.moving);
         self.drawn = total;
-        let build = if traced { self.fill_tlas(f.moving, &f.cam) } else { [false; 2] };
-        let vp = f.cam.vp(w as f32 / h as f32);
+        let mut build = if traced { self.fill_tlas(f.moving, &f.cam) } else { [false; 2] };
+        if let Some(r) = &mut self.rt {
+            build[0] |= !std::mem::replace(&mut r.known, true);
+        }
+        let vp = f.cam.vp(aspect);
         let eye = f.cam.eye();
         // Shadow-map frustum follows the view centre, snapped to texels to stop crawling.
         let half = f.cam.dist * 0.95 + 6.0;

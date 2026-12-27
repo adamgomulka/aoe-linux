@@ -8,6 +8,7 @@ pub mod cx;
 pub mod friends;
 pub mod game;
 pub mod hud;
+pub mod keys;
 mod lore;
 pub mod menu;
 pub mod reel;
@@ -136,6 +137,13 @@ pub struct Io {
     pub queue: Vec<Ev>,
 }
 
+impl Io {
+    /// Command on a Mac. Elsewhere that key belongs to the desktop.
+    fn command(&self) -> bool {
+        keys::MAC && (self.down.contains(&KeyCode::SuperLeft) || self.down.contains(&KeyCode::SuperRight))
+    }
+}
+
 impl Client {
     /// `dir` overrides where settings and saves live; `mute` skips opening a sound device.
     pub fn new(g: Gpu, dir: Option<PathBuf>, mute: bool) -> Client {
@@ -146,6 +154,7 @@ impl Client {
         let set = store.settings(g.rt);
         r.shadows = set.shadows;
         r.samples = set.samples;
+        r.detail = set.detail;
         let au = Audio::new(mute);
         au.volume(set.sfx, set.song);
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
@@ -176,7 +185,11 @@ impl Client {
             }
             Ev::Wheel(_) | Ev::Letter(_) => {}
         }
-        self.io.queue.push(e);
+        self.io.queue.push(match e {
+            Ev::Key(k, true) if self.io.command() => Ev::Key(keys::chord(k), true),
+            Ev::Letter(_) if self.io.command() => return,
+            e => e,
+        });
     }
 
     pub fn start(&mut self, w: World) {
@@ -277,7 +290,7 @@ impl Client {
         let mut cx = Cx {
             g: &self.g, ui: &mut self.ui, au: &mut self.au, spots: &mut self.spots, m: [self.io.mouse[0] / s, self.io.mouse[1] / s],
             click: false, rclick: false, up: false, held: self.io.held, wheel: 0.0, keys: Vec::new(), typed: String::new(),
-            shift: has(KeyCode::ShiftLeft, KeyCode::ShiftRight), ctrl: has(KeyCode::ControlLeft, KeyCode::ControlRight), alt: has(KeyCode::AltLeft, KeyCode::AltRight),
+            shift: has(KeyCode::ShiftLeft, KeyCode::ShiftRight), ctrl: has(KeyCode::ControlLeft, KeyCode::ControlRight) || self.io.command(), alt: has(KeyCode::AltLeft, KeyCode::AltRight),
             over: false, mute: false, tip: None, time: self.time,
         };
         for e in &evs {
@@ -321,7 +334,7 @@ impl Client {
                 KeyCode::F3 => self.timings = !self.timings,
                 KeyCode::F8 if self.screen == Screen::Play => {
                     self.bare = !self.bare;
-                    self.notice = self.bare.then(|| ("F8 brings everything back, F12 takes a picture".into(), self.time));
+                    self.notice = self.bare.then(|| (format!("{} brings everything back, {} takes a picture", keys::name(KeyCode::F8), keys::name(KeyCode::F12)), self.time));
                 }
                 KeyCode::F11 => {
                     self.set.fullscreen = !self.set.fullscreen;
@@ -362,6 +375,14 @@ impl Client {
         std::thread::spawn(move || {
             let _ = tx.send(store::paint(&to, w, h, &px));
         });
+    }
+
+    /// The program is about to end, whatever is going on. A match keeps its place.
+    #[cfg(target_os = "macos")]
+    pub fn close(&mut self) {
+        if self.game.as_ref().is_some_and(|g| g.outcome.is_none() && g.film.is_none()) {
+            self.dispatch(vec![Go::Save(Slot::Auto)]);
+        }
     }
 
     /// A match with others has begun.
@@ -434,6 +455,7 @@ impl Client {
                     }
                     self.r.shadows = self.set.shadows;
                     self.r.samples = self.set.samples;
+                    self.r.detail = self.set.detail;
                     self.au.volume(self.set.sfx, self.set.song);
                     self.wants.push(Want::Fullscreen(self.set.fullscreen));
                     self.wants.push(Want::Vsync(self.set.vsync));
@@ -477,7 +499,7 @@ impl Client {
                 },
                 Go::LoadQuick => match self.store.list().iter().find(|s| s.quick).map(|s| s.path.clone()) {
                     Some(p) => self.dispatch(vec![Go::Load(p)]),
-                    None => self.say("No quick save yet. F5 makes one."),
+                    None => self.say(format!("No quick save yet. {} makes one.", keys::name(KeyCode::F5))),
                 },
                 Go::Shelve => {
                     if let Some(g) = &self.game && let Some(r) = &g.reel && let Err(e) = self.store.shelve(&g.w, r) {

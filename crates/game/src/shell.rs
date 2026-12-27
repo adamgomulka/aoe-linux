@@ -2,7 +2,7 @@
 
 use crate::client::*;
 use crate::render::gpu::*;
-use crate::render::world::PASSES;
+use crate::render::world::{PASSES, Shadows};
 use cc_sim::*;
 use std::sync::Arc;
 use std::time::Instant;
@@ -11,6 +11,9 @@ use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, OwnedDisplayHandle};
 use winit::keyboard::PhysicalKey;
+#[cfg(target_os = "macos")]
+use winit::platform::macos::WindowAttributesExtMacOS;
+#[cfg(target_os = "linux")]
 use winit::platform::wayland::WindowAttributesExtWayland;
 use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use winit::window::{Fullscreen, Window, WindowId};
@@ -19,6 +22,8 @@ use winit::window::{Fullscreen, Window, WindowId};
 pub struct Options {
     pub window: bool,
     pub rt: bool,
+    /// Trace rays in the benchmark even where the game would not by itself.
+    pub traced: bool,
     pub software: bool,
     pub mute: bool,
 }
@@ -55,12 +60,17 @@ fn present_mode(vsync: bool, wayland: bool, have: &[PresentMode]) -> PresentMode
 
 impl Live {
     fn open(el: &ActiveEventLoop, opt: Options, display: OwnedDisplayHandle) -> Result<Live, String> {
+        let look = Window::default_attributes().with_title("Clay & Crown").with_inner_size(winit::dpi::LogicalSize::new(1600, 900));
         // The name ties the window to its desktop entry and icon, on Wayland and X11 alike.
-        let look = Window::default_attributes().with_title("Clay & Crown").with_inner_size(winit::dpi::LogicalSize::new(1600, 900)).with_name("clay-and-crown", "clay-and-crown");
+        #[cfg(target_os = "linux")]
+        let look = look.with_name("clay-and-crown", "clay-and-crown");
+        // Without this the menu bar drops down over the game whenever the pointer scrolls the view up.
+        #[cfg(target_os = "macos")]
+        let look = look.with_borderless_game(true);
         let window = Arc::new(el.create_window(look).map_err(|e| format!("cannot open a window: {e}"))?);
         let wayland = display.display_handle().is_ok_and(|h| matches!(h.as_raw(), RawDisplayHandle::Wayland(_)));
         let mut d = InstanceDescriptor::new_with_display_handle(Box::new(display));
-        d.backends = Backends::VULKAN;
+        d.backends = BACKEND;
         let instance = Instance::new(d);
         let surface = instance.create_surface(window.clone()).map_err(|e| format!("cannot draw to the window: {e}"))?;
         let g = Gpu::new(instance, Some(&surface), opt.software, opt.rt)?;
@@ -157,6 +167,13 @@ impl ApplicationHandler for Shell {
             }
         }
     }
+    /// Command and Q lie close to keys the game is played with.
+    #[cfg(target_os = "macos")]
+    fn exiting(&mut self, _: &ActiveEventLoop) {
+        if let Some(l) = &mut self.live {
+            l.client.close();
+        }
+    }
     /// A window out of sight is never asked to draw, but others at the table still wait for it.
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let Some(l) = self.live.as_mut().filter(|l| l.client.in_company()) else { return el.set_control_flow(ControlFlow::Wait) };
@@ -193,6 +210,8 @@ impl ApplicationHandler for Shell {
             }
             WindowEvent::MouseWheel { delta, .. } => l.client.event(Ev::Wheel(match delta {
                 MouseScrollDelta::LineDelta(_, y) => y,
+                // A Mac gives points times the scale of the screen; a finger moves the same either way.
+                MouseScrollDelta::PixelDelta(p) if keys::MAC => (p.y / l.window.scale_factor()) as f32 / 60.0,
                 MouseScrollDelta::PixelDelta(p) => p.y as f32 / 60.0,
             })),
             WindowEvent::KeyboardInput { event, .. } => {
@@ -211,7 +230,7 @@ impl ApplicationHandler for Shell {
 }
 
 pub fn play(opt: Options) -> Result<(), String> {
-    let el = EventLoop::new().map_err(|e| format!("cannot reach a Wayland or X11 display: {e}"))?;
+    let el = EventLoop::new().map_err(|e| format!("cannot reach {}: {e}", if keys::MAC { "the window server" } else { "a Wayland or X11 display" }))?;
     el.set_control_flow(ControlFlow::Wait);
     let mut s = Shell { opt, live: None, failed: None, display: el.owned_display_handle() };
     el.run_app(&mut s).map_err(|e| e.to_string())?;
@@ -219,11 +238,15 @@ pub fn play(opt: Options) -> Result<(), String> {
 }
 
 /// Six grown computer players, everything visible, at the zoom that shows the most.
-pub fn bench(opt: Options, w: u32, h: u32) -> Result<(), String> {
+pub fn bench(opt: Options, w: u32, h: u32, percent: Option<f32>) -> Result<(), String> {
     let g = Gpu::new(instance(), None, opt.software, opt.rt)?;
-    println!("{}\n{w}x{h}, ray tracing {}", g.name, if g.rt { "on" } else { "off" });
     let dir = std::env::temp_dir().join(format!("clay-and-crown-bench-{}", std::process::id()));
     let mut c = Client::new(g, Some(dir), true);
+    // Every pixel unless told otherwise, so that figures can be compared.
+    c.r.detail = Some(percent.map_or(1.0, |p| p / 100.0));
+    if opt.traced && c.g.rt {
+        c.r.shadows = Shadows::Traced;
+    }
     let seats = (0..6).map(|i| Seat { civ: Civ::ALL[i % 8], ai: Some(Difficulty::Fierce) }).collect();
     let mut world = World::new(Config { seed: 11, map: MapKind::DeepWood, size: 176, seats, reveal: true, collapse: false });
     let t = Instant::now();
@@ -233,6 +256,7 @@ pub fn bench(opt: Options, w: u32, h: u32) -> Result<(), String> {
     }
     println!("rules: {ticks} steps in {:.1} s, {:.3} ms each, {} units, {} buildings", t.elapsed().as_secs_f32(), t.elapsed().as_secs_f32() * 1000.0 / ticks as f32, world.units.len(), world.bldgs.len());
     c.start(world);
+    println!("{}, {w}x{h}, land at {:.0}%, shadows {:?}", c.g.name, c.r.detail.unwrap_or(1.0) * 100.0, c.r.shadows);
     let out = c.g.texture("bench", w, h, c.g.out, TextureUsages::RENDER_ATTACHMENT, 1, 1);
     let v = view(&out);
     for (name, dist) in [("close", 14.0), ("normal", 26.0), ("farthest", 52.0)] {

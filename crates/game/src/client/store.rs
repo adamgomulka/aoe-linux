@@ -16,6 +16,8 @@ const SEAL: &[u8; 8] = b"CCSEALED";
 pub struct Settings {
     pub shadows: Shadows,
     pub samples: u32,
+    /// Share of the screen's lines the land is drawn with, or whatever the game thinks best.
+    pub detail: Option<f32>,
     pub vsync: bool,
     pub fullscreen: bool,
     pub zoom: f32,
@@ -61,13 +63,19 @@ impl Store {
         let xdg = |k: &str, d: &str| std::env::var_os(k).map(PathBuf::from).filter(|p| p.is_absolute()).unwrap_or_else(|| home.join(d)).join("clay-and-crown");
         let (c, s, album) = match dir {
             Some(d) => (d.clone(), d.clone(), d.join("pictures")),
+            None if cfg!(target_os = "macos") => {
+                let d = home.join("Library/Application Support/Clay & Crown");
+                (d.clone(), d, home.join("Pictures/Clay & Crown"))
+            }
             None => (xdg("XDG_CONFIG_HOME", ".config"), xdg("XDG_DATA_HOME", ".local/share"), home.join("Pictures/Clay & Crown")),
         };
         Store { config: c.join("settings"), tales: c.join("stories"), saves: s.join("saves"), shelf: s.join("matches"), album, cache: None, played: None, past: false }
     }
     /// Unknown or damaged lines are ignored rather than fatal.
     pub fn settings(&self, rt: bool) -> Settings {
-        let mut s = Settings { shadows: if rt { Shadows::Traced } else { Shadows::Map }, samples: 4, vsync: true, fullscreen: true, zoom: 1.0, sfx: 0.7, song: 0.5, edge: true, scroll: 0.5 };
+        // A Mac can trace rays, but an M1 takes seven times as long over a frame that way.
+        let traced = rt && !cfg!(target_os = "macos");
+        let mut s = Settings { shadows: if traced { Shadows::Traced } else { Shadows::Map }, samples: 4, detail: None, vsync: true, fullscreen: true, zoom: 1.0, sfx: 0.7, song: 0.5, edge: true, scroll: 0.5 };
         let text = std::fs::read_to_string(&self.config).unwrap_or_default();
         for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
             let (k, v) = (k.trim(), v.trim());
@@ -76,6 +84,7 @@ impl Store {
             match k {
                 "shadows" => s.shadows = match v { "off" => Shadows::Off, "map" => Shadows::Map, "traced" if rt => Shadows::Traced, _ => s.shadows },
                 "antialiasing" => s.samples = if v == "1" { 1 } else { 4 },
+                "render_scale" => s.detail = f.map(|f| f.clamp(0.25, 1.0)),
                 "vsync" => s.vsync = b,
                 "fullscreen" => s.fullscreen = b,
                 "edge_scroll" => s.edge = b,
@@ -90,8 +99,9 @@ impl Store {
     }
     pub fn save_settings(&self, s: &Settings) -> Result<(), String> {
         let sh = match s.shadows { Shadows::Off => "off", Shadows::Map => "map", Shadows::Traced => "traced" };
+        let detail = s.detail.map_or("auto".to_string(), |d| format!("{d:.2}"));
         let t = format!(
-            "shadows = {sh}\nantialiasing = {}\nvsync = {}\nfullscreen = {}\nedge_scroll = {}\ninterface_scale = {:.2}\nsound = {:.2}\nmusic = {:.2}\nscroll_speed = {:.2}\n",
+            "shadows = {sh}\nantialiasing = {}\nrender_scale = {detail}\nvsync = {}\nfullscreen = {}\nedge_scroll = {}\ninterface_scale = {:.2}\nsound = {:.2}\nmusic = {:.2}\nscroll_speed = {:.2}\n",
             s.samples, s.vsync, s.fullscreen, s.edge, s.zoom, s.sfx, s.song, s.scroll
         );
         put(&self.config, t.as_bytes())

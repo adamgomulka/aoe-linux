@@ -1,10 +1,13 @@
 //! Sound. Every effect and all music is synthesised here; nothing is sampled.
 //!
 //! Output goes through libasound, opened at run time so building needs no headers and a
-//! machine without audio simply stays silent.
+//! machine without audio simply stays silent. On a Mac it goes to an audio queue of the system's.
+
+#[cfg_attr(target_os = "macos", path = "audio/queue.rs")]
+#[cfg_attr(not(target_os = "macos"), path = "audio/alsa.rs")]
+mod out;
 
 use cc_sim::Rng;
-use std::ffi::{CString, c_char, c_int, c_long, c_uint, c_ulong, c_void};
 use std::sync::{Arc, Mutex};
 
 const RATE: usize = 48_000;
@@ -429,6 +432,8 @@ pub struct Audio {
     bank: Vec<Arc<Vec<f32>>>,
     rng: Rng,
     pub live: bool,
+    /// Plays for as long as it is kept.
+    _out: Option<out::Out>,
 }
 
 impl Audio {
@@ -437,17 +442,8 @@ impl Audio {
         use rayon::prelude::*;
         let bank = if silent { Vec::new() } else { ALL.par_iter().map(|s| Arc::new(make(*s))).collect() };
         let mix = Arc::new(Mutex::new(Mix { voices: Vec::new(), music: Music::new(0xD00D), sfx: 0.7, song: 0.5, stop: false, wind: Wind::new() }));
-        let live = !silent && match Pcm::open() {
-            Ok(p) => {
-                let m = mix.clone();
-                std::thread::Builder::new().name("audio".into()).spawn(move || p.run(m)).is_ok()
-            }
-            Err(e) => {
-                eprintln!("sound disabled: {e}");
-                false
-            }
-        };
-        Audio { mix, bank, rng: Rng(9), live }
+        let out = (!silent).then(|| out::open(mix.clone())).and_then(|o| o.inspect_err(|e| eprintln!("sound disabled: {e}")).ok());
+        Audio { live: out.is_some(), mix, bank, rng: Rng(9), _out: out }
     }
     pub fn volume(&self, sfx: f32, song: f32) {
         let mut m = self.mix.lock().unwrap();
@@ -509,69 +505,6 @@ impl Audio {
 impl Drop for Audio {
     fn drop(&mut self) {
         self.mix.lock().unwrap().stop = true;
-    }
-}
-
-type WriteFn = unsafe extern "C" fn(*mut c_void, *const c_void, c_ulong) -> c_long;
-type RecoverFn = unsafe extern "C" fn(*mut c_void, c_int, c_int) -> c_int;
-struct Pcm {
-    _lib: libloading::Library,
-    h: *mut c_void,
-    write: WriteFn,
-    recover: RecoverFn,
-}
-// SAFETY: the handle is used by exactly one thread after construction.
-unsafe impl Send for Pcm {}
-
-impl Pcm {
-    fn open() -> Result<Pcm, String> {
-        // SAFETY: signatures match alsa-lib's stable C ABI (pcm.h), and the library is
-        // kept loaded for as long as its function pointers are used.
-        unsafe {
-            let lib = libloading::Library::new("libasound.so.2").map_err(|e| e.to_string())?;
-            let open: libloading::Symbol<unsafe extern "C" fn(*mut *mut c_void, *const c_char, c_int, c_int) -> c_int> = lib.get(b"snd_pcm_open").map_err(|e| e.to_string())?;
-            let set: libloading::Symbol<unsafe extern "C" fn(*mut c_void, c_int, c_int, c_uint, c_uint, c_int, c_uint) -> c_int> = lib.get(b"snd_pcm_set_params").map_err(|e| e.to_string())?;
-            let write: WriteFn = *lib.get(b"snd_pcm_writei").map_err(|e| e.to_string())?;
-            let recover: RecoverFn = *lib.get(b"snd_pcm_recover").map_err(|e| e.to_string())?;
-            let mut h = std::ptr::null_mut();
-            let name = CString::new("default").unwrap();
-            let r = open(&mut h, name.as_ptr(), 0, 0);
-            if r < 0 {
-                return Err(format!("no output device (alsa {r})"));
-            }
-            // S16_LE, interleaved, stereo, resampling allowed, 60 ms of buffer.
-            let r = set(h, 2, 3, 2, RATE as c_uint, 1, 60_000);
-            if r < 0 {
-                return Err(format!("output format refused (alsa {r})"));
-            }
-            Ok(Pcm { _lib: lib, h, write, recover })
-        }
-    }
-    fn run(self, mix: Arc<Mutex<Mix>>) {
-        let mut buf = vec![0i16; BLOCK * 2];
-        loop {
-            {
-                let mut m = mix.lock().unwrap();
-                if m.stop {
-                    return;
-                }
-                m.fill(&mut buf);
-            }
-            let mut at = 0;
-            while at < BLOCK {
-                // SAFETY: `buf` holds BLOCK stereo frames and `at` < BLOCK.
-                let n = unsafe { (self.write)(self.h, buf.as_ptr().add(at * 2).cast(), (BLOCK - at) as c_ulong) };
-                if n < 0 {
-                    // SAFETY: valid handle; `n` is the error writei just returned.
-                    if unsafe { (self.recover)(self.h, n as c_int, 1) } < 0 {
-                        eprintln!("sound stopped (alsa {n})");
-                        return;
-                    }
-                } else {
-                    at += n as usize;
-                }
-            }
-        }
     }
 }
 

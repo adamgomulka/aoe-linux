@@ -853,6 +853,7 @@ pub fn timings(cx: &mut Cx, r: &World3d, g: &Gpu, ms: &[f32; 120], cpu: f32, gam
     for (n, v) in PASSES.iter().zip(r.ms) {
         l.push(format!("   {n} {v:.2}"));
     }
+    l.push(format!("land drawn at {} x {}", r.grain[0], r.grain[1]));
     l.push(format!("{} models   {} units", r.drawn, game.map(|g| g.w.units.len()).unwrap_or(0)));
     let w = l.iter().map(|t| cx.ui.width(Font::Body, 16.0, t)).fold(0.0, f32::max) + 28.0;
     cx.ui.fill(R::new(12.0, 70.0, w, 16.0 + l.len() as f32 * 21.0), fade(INK, 0.82), 4.0);
