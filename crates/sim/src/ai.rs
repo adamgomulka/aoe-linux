@@ -236,7 +236,10 @@ impl Ai {
 
     /// Known fish that boats from a harbour here could work.
     fn fish_near(&self, w: &World, at: V2, r: i32) -> i32 {
-        w.map.nodes.iter().filter(|n| n.kind == NodeKind::Fish && n.amount > 0 && w.explored(self.me, n.x, n.y) && n.pos().dist(at) < r * ONE).count() as i32
+        self.shoals(w).filter(|s| s.dist(at) < r * ONE).count() as i32
+    }
+    fn shoals(&self, w: &World) -> impl Iterator<Item = V2> {
+        w.map.nodes.iter().filter(|n| n.kind == NodeKind::Fish && n.amount > 0 && w.explored(self.me, n.x, n.y)).map(|n| n.pos())
     }
 
     /// The best known stretch of shore for a harbour, looked for now and then.
@@ -253,19 +256,20 @@ impl Ai {
         let (sx, sy) = w.players[self.me as usize].start;
         let home = Self::ground(w, self.me);
         let widest = w.map.sea_size.iter().copied().max().unwrap_or(0);
+        let shoals: Vec<V2> = self.shoals(w).collect();
         let mut best: Option<(i32, (i32, i32))> = None;
         for d in 3..40 {
             for (x, y) in ring(sx, sy, d) {
                 let (x, y) = (x - 1, y - 1);
-                if w.can_place(self.me, BuildingKind::Harbour, x, y).is_err() {
+                let r = Rect::sized(x, y, BuildingKind::Harbour.def().size);
+                if !w.map.fits(BuildingKind::Harbour, r) || w.can_place(self.me, BuildingKind::Harbour, x, y).is_err() {
                     continue;
                 }
-                let r = Rect::sized(x, y, BuildingKind::Harbour.def().size);
                 let sea = r.grow(1).tiles().map(|(a, b)| w.map.sea_size_at(a, b)).max().unwrap_or(0);
                 if !w.map.touches(r, home) || overseas && sea * 2 < widest {
                     continue;
                 }
-                let score = d - 2 * self.fish_near(w, r.center(), 14).min(8);
+                let score = d - 2 * (shoals.iter().filter(|s| s.dist(r.center()) < 14 * ONE).count() as i32).min(8);
                 if best.is_none_or(|b| score < b.0) {
                     best = Some((score, (x, y)));
                 }
@@ -600,7 +604,7 @@ impl Ai {
             let turn = (self.me as usize * 5 + w.bldgs.len() * 3) % spots.len();
             spots.rotate_left(turn);
             for (x, y) in spots {
-                if w.can_place(self.me, k, x, y).is_err() || !w.map.touches(Rect::sized(x, y, s), ground) {
+                if !w.map.fits(k, Rect::sized(x, y, s)) || w.can_place(self.me, k, x, y).is_err() || !w.map.touches(Rect::sized(x, y, s), ground) {
                     continue;
                 }
                 let clear = Rect::sized(x, y, s).grow(gap).tiles().all(|(a, b)| {
@@ -634,7 +638,9 @@ impl Ai {
         let all = press.iter().sum::<i32>().max(1);
         let share = press.map(|s| s * 100 / all);
         let mut on = v.on;
-        let assign = |u: Id, on: &mut [i32; 4], out: &mut Vec<Cmd>| {
+        // What was looked for around the town and not found there.
+        let mut gone: Vec<(NodeKind, u16)> = Vec::new();
+        let mut assign = |u: Id, on: &mut [i32; 4], out: &mut Vec<Cmd>| {
             let Some(unit) = w.units.get(u) else { return };
             let mut order: Vec<usize> = (0..4).collect();
             // Most under-served first, leaning toward an empty store.
@@ -663,7 +669,14 @@ impl Ai {
                 }
                 for k in kinds {
                     let from = if w.nearest_node(*k, unit.pos, c, 6, 0).is_some() { unit.pos } else { home };
-                    if let Some(i) = w.nearest_node(*k, from, c, 38, u.idx() as i32 % 3) {
+                    if from == home && gone.contains(&(*k, c)) {
+                        continue;
+                    }
+                    let found = w.nearest_node(*k, from, c, 38, u.idx() as i32 % 3);
+                    if found.is_none() {
+                        gone.push((*k, c));
+                    }
+                    if let Some(i) = found {
                         let nd = &w.map.nodes[i as usize];
                         if w.explored(self.me, nd.x, nd.y) {
                             on[r] += 1;
@@ -724,8 +737,10 @@ impl Ai {
         self.wave.extend(ashore);
         // Defence comes first: everyone at home answers a raid.
         let mut threat: Option<(i32, V2, bool)> = None;
-        for u in w.units.iter().filter(|u| w.foes(me, u.owner) && w.visible(me, u.pos)) {
-            let near = w.bldgs.iter().filter(|b| b.owner == me).map(|b| b.rect().dist(u.pos)).min().unwrap_or(i32::MAX);
+        let town: Vec<Rect> = w.bldgs.iter().filter(|b| b.owner == me).map(|b| b.rect()).collect();
+        let land = town.iter().copied().reduce(Rect::join).map(|r| r.grow(9));
+        for u in w.units.iter().filter(|u| land.is_some_and(|l| l.has(u.pos.tx(), u.pos.ty())) && w.foes(me, u.owner) && w.visible(me, u.pos)) {
+            let near = town.iter().map(|b| b.dist(u.pos)).min().unwrap_or(i32::MAX);
             let far = if u.kind.military() { 9 } else { 4 };
             if near < far * ONE && threat.is_none_or(|t| near < t.0) {
                 threat = Some((near, u.pos, u.kind.sea()));
@@ -926,10 +941,11 @@ impl Ai {
         let me = self.me;
         let mine: Vec<V2> = w.units.iter().filter(|u| u.owner == me && u.kind.sea() && !u.kind.military()).map(|u| u.pos)
             .chain(w.bldgs.iter().filter(|b| b.owner == me).map(|b| b.rect().center())).collect();
+        let waters = mine.iter().map(|p| Rect::sized(p.tx(), p.ty(), 1)).reduce(Rect::join).map(|r| r.grow(10));
         let foe = w.units.iter()
-            .filter(|u| w.foes(me, u.owner) && w.visible(me, u.pos) && w.engages(lead, Rect::sized(u.pos.tx(), u.pos.ty(), 1)))
+            .filter(|u| waters.is_some_and(|l| l.has(u.pos.tx(), u.pos.ty())) && w.foes(me, u.owner) && w.visible(me, u.pos))
             .filter_map(|u| mine.iter().map(|m| m.dist(u.pos)).min().map(|d| (d, u.id, u.pos)))
-            .filter(|f| f.0 < 10 * ONE)
+            .filter(|f| f.0 < 10 * ONE && w.engages(lead, Rect::sized(f.2.tx(), f.2.ty(), 1)))
             .min_by_key(|f| (f.0, f.1));
         if let Some((_, _, at)) = foe {
             out.push(Cmd::Move { units: free, to: at, attack: true, queue: false });

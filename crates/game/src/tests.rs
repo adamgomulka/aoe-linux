@@ -1069,6 +1069,47 @@ fn quick_save_restores_the_moment_and_the_end_is_shown() {
 }
 
 /// Every page of the Archive opens, fits, and has something standing beside it.
+/// Trees and buildings are changed in place as they come and go. The picture must be the one
+/// that laying everything out afresh would give, shadows and all.
+#[test]
+fn small_changes_add_up() {
+    let mut b = Bot::play("changes", Config {
+        seed: 5, map: MapKind::DeepWood, size: 96, reveal: true, collapse: false,
+        seats: vec![Seat { civ: Civ::Hatti, ai: Some(Difficulty::Fierce) }, Seat { civ: Civ::Egypt, ai: Some(Difficulty::Fierce) }],
+    });
+    let at = home(&mut b);
+    b.aim(at);
+    b.game().goal.dist = 30.0;
+    let trees = |g: &Game| g.w.map.nodes.iter().filter(|n| n.kind == NodeKind::Tree && n.amount > 0).count();
+    let (wood, town) = (trees(b.game()), b.game().w.bldgs.len());
+    for i in 0..72 {
+        b.pass(10);
+        if i == 50 {
+            let g = b.game();
+            let lost: Vec<Id> = g.w.bldgs.iter().filter(|x| x.kind == BuildingKind::Dwelling && x.done).map(|x| x.id).take(3).collect();
+            assert!(!lost.is_empty());
+            lost.into_iter().for_each(|x| g.w.bldgs.get_mut(x).unwrap().hp = 0);
+        }
+    }
+    b.run(60);
+    let now = (trees(b.game()), b.game().w.bldgs.len());
+    assert!(now.0 + 10 < wood && now.1 > town + 12, "{wood} trees and {town} buildings became {now:?}");
+    let still = |b: &mut Bot| {
+        for _ in 0..40 {
+            b.c.frame(&view(&b.out), b.w, b.h, 0.0);
+        }
+        b.c.g.read(&b.out, 4)
+    };
+    b.game().scene.look_again();
+    let mended = still(&mut b);
+    b.game().fresh = true;
+    let afresh = still(&mut b);
+    keep("changes-mended", b.w, b.h, &mended);
+    keep("changes-afresh", b.w, b.h, &afresh);
+    let off = mended.chunks_exact(4).zip(afresh.chunks_exact(4)).filter(|(p, q)| p.iter().zip(*q).any(|(a, b)| a.abs_diff(*b) > 2)).count();
+    assert!(off < 20, "{off} pixels differ");
+}
+
 #[test]
 fn everything_can_be_looked_up() {
     use crate::client::archive::{Entry, SHELVES, shelf};

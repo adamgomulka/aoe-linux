@@ -369,36 +369,60 @@ impl Map {
     }
 }
 
-/// Flood-fill labels, from 1, over open tiles. Returns the size of each region.
+/// Number the regions of open tiles that hang together, from 1 in reading order. Returns the
+/// size of each. Works on whole runs of open tiles, for it follows every wall and felled tree.
 fn label(n: i32, out: &mut Vec<u16>, open: impl Fn(usize) -> bool) -> Vec<u32> {
+    fn root(up: &mut [u32], mut i: u32) -> u32 {
+        while up[i as usize] != i {
+            up[i as usize] = up[up[i as usize] as usize];
+            i = up[i as usize];
+        }
+        i
+    }
+    let n = n as usize;
     out.clear();
-    out.resize((n * n) as usize, 0);
-    let mut sizes = vec![0u32];
-    let mut stack = Vec::new();
-    for s in 0..(n * n) as usize {
-        if out[s] != 0 || !open(s) {
-            continue;
-        }
-        if sizes.len() < u16::MAX as usize {
-            sizes.push(0);
-        }
-        let l = sizes.len() - 1;
-        out[s] = l as u16;
-        stack.push(s as i32);
-        while let Some(c) = stack.pop() {
-            sizes[l] += 1;
-            let (x, y) = (c % n, c / n);
-            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                let (nx, ny) = (x + dx, y + dy);
-                if nx >= 0 && ny >= 0 && nx < n && ny < n {
-                    let i = (ny * n + nx) as usize;
-                    if out[i] == 0 && open(i) {
-                        out[i] = l as u16;
-                        stack.push(i as i32);
-                    }
-                }
+    out.resize(n * n, 0);
+    // Runs as (first tile, end), and for each an earlier run of its region or itself.
+    let (mut runs, mut up): (Vec<(usize, usize)>, Vec<u32>) = (Vec::new(), Vec::new());
+    let mut above = 0..0;
+    for y in 0..n {
+        let (begin, end) = (runs.len(), (y + 1) * n);
+        let mut i = y * n;
+        while i < end {
+            if !open(i) {
+                i += 1;
+                continue;
+            }
+            let a = i;
+            while i < end && open(i) {
+                i += 1;
+            }
+            let me = up.len() as u32;
+            runs.push((a, i));
+            up.push(me);
+            // Runs of the row above that end before this one begins are done with.
+            while !above.is_empty() && runs[above.start].1 + n <= a {
+                above.start += 1;
+            }
+            for k in above.clone().take_while(|k| runs[*k].0 + n < i) {
+                let (p, q) = (root(&mut up, k as u32), root(&mut up, me));
+                up[p.max(q) as usize] = p.min(q);
             }
         }
+        above = begin..runs.len();
+    }
+    let (mut sizes, mut names) = (vec![0u32], vec![0u16; runs.len()]);
+    for (k, (a, b)) in runs.iter().enumerate() {
+        // The first run of a region is its root, so it comes before all others.
+        let r = root(&mut up, k as u32) as usize;
+        if r == k {
+            if sizes.len() < u16::MAX as usize {
+                sizes.push(0);
+            }
+            names[k] = (sizes.len() - 1) as u16;
+        }
+        sizes[names[r] as usize] += (b - a) as u32;
+        out[*a..*b].fill(names[r]);
     }
     sizes
 }
@@ -942,4 +966,43 @@ fn connect(m: &mut Map) {
     m.comp_ok = false;
     // Fords may have changed what can be sailed.
     m.sail.clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Regions must be told apart, numbered and measured as a plain flood fill would.
+    #[test]
+    fn regions_are_what_can_be_walked() {
+        let mut dice = Rng(3);
+        for round in 0..200 {
+            let n = dice.range(1, 40);
+            let thick = dice.range(5, 95);
+            let open: Vec<bool> = (0..n * n).map(|_| dice.below(100) < thick).collect();
+            let (mut want, mut sizes) = (vec![0u16; (n * n) as usize], vec![0u32]);
+            for s in 0..n * n {
+                if want[s as usize] != 0 || !open[s as usize] {
+                    continue;
+                }
+                let (l, mut todo) = (sizes.len() as u16, vec![s]);
+                sizes.push(0);
+                want[s as usize] = l;
+                while let Some(c) = todo.pop() {
+                    sizes[l as usize] += 1;
+                    let (x, y) = (c % n, c / n);
+                    for (x, y) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+                        let i = (y * n + x) as usize;
+                        if x >= 0 && y >= 0 && x < n && y < n && open[i] && want[i] == 0 {
+                            want[i] = l;
+                            todo.push(i as i32);
+                        }
+                    }
+                }
+            }
+            let mut got = vec![9; 7];
+            assert_eq!(label(n, &mut got, |i| open[i]), sizes, "round {round}");
+            assert_eq!(got, want, "round {round}");
+        }
+    }
 }

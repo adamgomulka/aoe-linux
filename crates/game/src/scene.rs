@@ -41,6 +41,10 @@ struct Ruin {
     t: f32,
 }
 
+/// Room for ground cover, trees and stones; the rest of the list is for buildings.
+const MAX_FIXED: usize = 54_000;
+const EMPTY: Inst = Inst { pos: [0.0; 3], yaw: 0.0, mesh: 0, flags: 7, phase: 0.0, scale: 0.0, progress: 1.0, tint: 0, pitch: 0.0, fade: 0.0 };
+
 pub struct Scene {
     vis: Vec<Option<Vis>>,
     corpses: Vec<Corpse>,
@@ -54,6 +58,10 @@ pub struct Scene {
     town: u64,
     wild: u64,
     worn: Vec<u8>,
+    /// Ground cover with its tile, and whether it shows.
+    cover: Vec<(u32, Inst, bool)>,
+    /// How each tree, bush and stone of the map stands: 0 gone, 1 there, 2 a stump.
+    stand: Vec<u8>,
     rng: Rng,
     clock: f32,
     mini_at: f32,
@@ -90,7 +98,7 @@ impl Scene {
     pub fn new(n: i32) -> Scene {
         Scene {
             vis: Vec::new(), corpses: Vec::new(), felled: Vec::new(), ruins: Vec::new(), sunk: Vec::new(), moving: Vec::new(), decals: Vec::new(), parts: Vec::new(),
-            fog: vec![0; (n * n * 2) as usize], town: 0, wild: 0, worn: Vec::new(), rng: Rng(4), clock: 0.0, mini_at: 0.0, heat: 0.0,
+            fog: vec![0; (n * n * 2) as usize], town: 0, wild: 0, worn: Vec::new(), cover: Vec::new(), stand: Vec::new(), rng: Rng(4), clock: 0.0, mini_at: 0.0, heat: 0.0,
         }
     }
 
@@ -122,16 +130,17 @@ impl Scene {
         }
         (self.town, self.wild) = (town, wild);
         let m = &w.map;
-        let mut v: Vec<Inst> = Vec::with_capacity(24_000);
         if built {
             self.worn.clear();
             self.worn.resize((m.n * m.n) as usize, 0);
         }
+        // What comes and goes is laid out anew each time, after all that keeps its place.
+        let mut tail: Vec<Inst> = Vec::new();
         let homes = w.bldgs.iter().filter(|b| b.done && w.seen_building(me, b)).map(|b| (b.kind, b.owner, b.x, b.y));
         let gone = w.ghosts.iter().filter(|q| q.who >> me & 1 != 0).map(|q| (q.kind, q.owner, q.x, q.y));
         for (kind, owner, x, y) in homes.chain(gone) {
             let s = kind.def().size;
-            v.push(building_inst(r, w, kind, owner, x as f32 + s as f32 / 2.0, y as f32 + s as f32 / 2.0, 1.0));
+            tail.push(building_inst(r, w, kind, owner, x as f32 + s as f32 / 2.0, y as f32 + s as f32 / 2.0, 1.0));
             if built && !matches!(kind, BuildingKind::Field | BuildingKind::Palisade) {
                 for (grow, amount) in [(0, 255u8), (1, 170)] {
                     for (tx, ty) in cc_sim::math::Rect::sized(x, y, s).grow(grow).tiles().filter(|t| m.inside(t.0, t.1)) {
@@ -141,31 +150,81 @@ impl Scene {
                 }
             }
         }
-        let r_ = &*r;
-        v.par_extend(m.nodes.par_iter().filter_map(|nd| {
-            let (fx, fz) = (nd.x as f32 + 0.5, nd.y as f32 + 0.5);
-            let h = hash(nd.x, nd.y, 3);
-            let jit = |k: u32| (unit_f(h.rotate_left(k)) - 0.5) * 0.42;
-            if nd.kind == NodeKind::Tree {
-                let (var, yaw, scale, tint) = Self::tree_look(nd.x, nd.y);
-                let (x, z) = (fx + jit(9), fz + jit(21));
-                let pos = [x, ground(m, x, z), z];
-                if nd.amount > 0 {
-                    return Some(Inst { pos, yaw, mesh: r_.mesh(M::Node(NodeKind::Tree, var)), scale, tint, ..Default::default() });
-                }
-                let clear = m.bld_at[m.at(nd.x, nd.y)] == map::NONE;
-                return clear.then(|| Inst { pos, yaw, mesh: r_.mesh(M::Stump), scale: scale * 0.9, ..Default::default() });
-            }
-            let var = if nd.kind == NodeKind::Carcass { 0 } else { (h % 2) as u8 };
-            let y = if nd.kind == NodeKind::Fish { WATER } else { ground(m, fx, fz) };
-            (nd.amount > 0).then(|| Inst { pos: [fx, y, fz], yaw: unit_f(h) * TAU, mesh: r_.mesh(M::Node(nd.kind, var)), scale: 1.02, ..Default::default() })
-        }));
-        // Loose ground cover, thinner on big maps to stay within the instance budget.
-        let thin = (128.0 * 128.0) / (m.n * m.n) as f32;
+        if built {
+            r.set_splat(g, m, &self.worn);
+        }
         let worn = &self.worn;
-        v.par_extend((0..m.n * m.n).into_par_iter().flat_map_iter(|i| {
+        let shows = |tile: u32| m.bld_at[tile as usize] == map::NONE && worn[tile as usize] <= 200;
+        let how = |nd: &map::Node| match nd.kind {
+            _ if nd.amount > 0 => 1,
+            NodeKind::Tree if m.bld_at[m.at(nd.x, nd.y)] == map::NONE => 2,
+            _ => 0,
+        };
+        if force {
+            self.cover = Self::strew(r, m);
+            self.cover.truncate(MAX_FIXED.saturating_sub(m.nodes.len()));
+            self.cover.iter_mut().for_each(|c| c.2 = shows(c.0));
+            self.stand = m.nodes.iter().map(how).collect();
+            let r_ = &*r;
+            let mut v: Vec<Inst> = self.cover.iter().map(|c| if c.2 { c.1 } else { EMPTY }).collect();
+            v.par_extend(m.nodes.par_iter().zip(&self.stand).map(|(nd, s)| Self::node_inst(r_, m, nd, *s)));
+            v.extend(tail);
+            r.set_fixed(self.cover.len(), v);
+            return;
+        }
+        let mut changes: Vec<(u32, Inst)> = Vec::new();
+        for (k, c) in self.cover.iter_mut().enumerate() {
+            if c.2 != shows(c.0) {
+                c.2 = !c.2;
+                changes.push((k as u32, if c.2 { c.1 } else { EMPTY }));
+            }
+        }
+        let first = self.cover.len();
+        for (k, (nd, was)) in m.nodes.iter().zip(&mut self.stand).enumerate() {
+            let now = how(nd);
+            if now != *was {
+                *was = now;
+                changes.push(((first + k) as u32, Self::node_inst(r, m, nd, now)));
+            }
+        }
+        // Game brought down since the match began.
+        tail.extend(m.nodes[self.stand.len()..].iter().map(|nd| Self::node_inst(r, m, nd, how(nd))));
+        r.mend_fixed(&changes, first + self.stand.len(), &tail, built);
+    }
+
+    /// Look over everything that rarely moves at the next picture.
+    #[cfg(test)]
+    pub fn look_again(&mut self) {
+        self.town = 0;
+    }
+
+    fn node_inst(r: &World3d, m: &Map, nd: &map::Node, how: u8) -> Inst {
+        if how == 0 {
+            return EMPTY;
+        }
+        let (fx, fz) = (nd.x as f32 + 0.5, nd.y as f32 + 0.5);
+        let h = hash(nd.x, nd.y, 3);
+        if nd.kind == NodeKind::Tree {
+            let jit = |k: u32| (unit_f(h.rotate_left(k)) - 0.5) * 0.42;
+            let (var, yaw, scale, tint) = Self::tree_look(nd.x, nd.y);
+            let (x, z) = (fx + jit(9), fz + jit(21));
+            let pos = [x, ground(m, x, z), z];
+            return if how == 1 {
+                Inst { pos, yaw, mesh: r.mesh(M::Node(NodeKind::Tree, var)), scale, tint, ..Default::default() }
+            } else {
+                Inst { pos, yaw, mesh: r.mesh(M::Stump), scale: scale * 0.9, ..Default::default() }
+            };
+        }
+        let var = if nd.kind == NodeKind::Carcass { 0 } else { (h % 2) as u8 };
+        let y = if nd.kind == NodeKind::Fish { WATER } else { ground(m, fx, fz) };
+        Inst { pos: [fx, y, fz], yaw: unit_f(h) * TAU, mesh: r.mesh(M::Node(nd.kind, var)), scale: 1.02, ..Default::default() }
+    }
+
+    /// Loose ground cover, thinner on big maps to stay within the instance budget.
+    fn strew(r: &World3d, m: &Map) -> Vec<(u32, Inst, bool)> {
+        let thin = (128.0 * 128.0) / (m.n * m.n) as f32;
+        (0..m.n * m.n).into_par_iter().flat_map_iter(|i| {
             let (x, y, i) = (i % m.n, i / m.n, i as usize);
-            let open = m.bld_at[i] == map::NONE && worn[i] <= 200;
             let base = match m.terrain[i] {
                 Terrain::Grass => 1.15,
                 Terrain::Meadow => 1.7,
@@ -174,7 +233,7 @@ impl Scene {
                 Terrain::Shallow => 0.5,
                 Terrain::Water => 0.0,
             } * thin.min(1.0);
-            (0..if open { 2u32 } else { 0 }).filter_map(move |k| {
+            (0..2u32).filter_map(move |k| {
                 let h = hash(x, y, 10 + k);
                 if unit_f(h) > base * 0.5 {
                     return None;
@@ -192,13 +251,9 @@ impl Scene {
                 if kind == 4 && gy < WATER - 0.22 {
                     return None;
                 }
-                Some(Inst { pos: [fx, gy, fz], yaw: unit_f(h.rotate_left(41)) * TAU, mesh: r_.mesh(M::Decor(kind)), scale: 0.8 + 0.6 * unit_f(h.rotate_left(50)), ..Default::default() })
+                Some((i as u32, Inst { pos: [fx, gy, fz], yaw: unit_f(h.rotate_left(41)) * TAU, mesh: r.mesh(M::Decor(kind)), scale: 0.8 + 0.6 * unit_f(h.rotate_left(50)), ..Default::default() }, true))
             })
-        }));
-        if built {
-            r.set_splat(g, m, &self.worn);
-        }
-        r.set_fixed(v, built);
+        }).collect()
     }
 
     pub fn puff(&mut self, at: Vec3, n: usize, color: [f32; 4], size: f32, speed: f32, life: f32, up: f32, fall: f32, now: f32) {

@@ -248,16 +248,16 @@ The game is tuned for a 12-core Haswell Xeon with a GeForce RTX 3070 on a 4K scr
   `.cargo/config.toml` for an older processor.
 
 Measured with `clay-and-crown bench` at 3840×2160 with ray tracing on, six computer
-players, 395 units and 269 buildings:
+players, 516 units and 320 buildings:
 
 | View | Median frame | 99th percentile |
 |---|---|---|
-| Close | 10.9 ms (92 frames/s) | 16.5 ms |
-| Normal | 11.0 ms (91 frames/s) | 23.4 ms |
-| Farthest | 11.0 ms (91 frames/s) | 17.4 ms |
+| Close | 10.5 ms (95 frames/s) | 16.0 ms |
+| Normal | 10.8 ms (92 frames/s) | 15.4 ms |
+| Farthest | 11.0 ms (91 frames/s) | 14.1 ms |
 
-One step of the rules takes 0.5 ms on average, against a budget of 50 ms. The slowest frames
-are those where a building is finished during a busy step. The benchmark waits for the card
+One step of the rules takes 0.4 ms on average, against a budget of 50 ms. The slowest frames
+are those that also run a step late in a big match. The benchmark waits for the card
 after each frame, which the game itself does not, so play is a little smoother than this.
 
 Cards without ray tracing use a shadow map instead, chosen automatically. `--software`

@@ -191,8 +191,11 @@ struct Rt {
     mirror_g: BindGroup,
     used_fixed: usize,
     used_moving: usize,
-    dirty: bool,
-    /// Frames until a postponed rebuild.
+    /// Places in the list of fixed things whose instances are out of date.
+    stale: Vec<u32>,
+    /// All of them are.
+    anew: bool,
+    /// Frames until the next rebuild.
     wait: Option<u32>,
 }
 struct Pipes {
@@ -261,8 +264,12 @@ pub struct World3d {
     rt: Option<Rt>,
     clock: Option<Clock>,
     land: Option<Land>,
+    /// Everything that rarely moves: ground cover, then from `solid` on what casts shadows.
     fixed: Vec<Inst>,
-    fixed_dirty: bool,
+    solid: usize,
+    fixed_counts: Vec<u32>,
+    /// Places in `fixed` that the card has not seen yet; a gap in the list is cheaper to fill.
+    fixed_new: Vec<std::ops::Range<usize>>,
     pub shadows: Shadows,
     pub samples: u32,
     pub grid: bool,
@@ -501,7 +508,7 @@ impl World3d {
             let ml = g.layout("mirror", &[(FS, tlas()), (FS, store(true)), (FS, store(true)), (FS, store(true))]);
             let mirror_g = g.bind("mirror", &ml, vec![fixed.as_binding(), vb.as_entire_binding(), ib.as_entire_binding(), mesh_buf.as_entire_binding()]);
             mirror_l = Some(ml);
-            Rt { blas, fixed, moving, ground: None, trace_l, trace_p, mirror_g, used_fixed: 0, used_moving: 0, dirty: true, wait: None }
+            Rt { blas, fixed, moving, ground: None, trace_l, trace_p, mirror_g, used_fixed: 0, used_moving: 0, stale: Vec::new(), anew: true, wait: Some(0) }
         });
         let clock = g.timing.then(|| {
             let n = PASSES.len() as u32 * 2;
@@ -518,7 +525,7 @@ impl World3d {
             noise: noise_texture(g), counts: vec![0; nm], ids, views, meshes, globals, mesh_buf, inst, args, verts: vb, index: ib, decals, parts,
             base_l, lit_l, denoise_l, post_l, model_g, cull_g, decal_g, part_g, base_g: None, s_rep, s_clamp, s_cmp, shadow, cull_p, denoise_p,
             pre_model, pre_ground, sun_model, sun_ground, pipes: HashMap::new(), down_p, up_p, tone_p, icon_p, targets: None, rt, clock, land: None,
-            fixed: Vec::new(), fixed_dirty: false, shadows, samples: 4, grid: false, sun_dir: vec3(-0.52, 0.72, 0.46).normalize(), next_part: 0,
+            fixed: Vec::new(), solid: 0, fixed_counts: vec![0; nm], fixed_new: Vec::new(), shadows, samples: 4, grid: false, sun_dir: vec3(-0.52, 0.72, 0.46).normalize(), next_part: 0,
             drawn: 0, ms: [0.0; 6], model_l, mirror_l, decal_l,
         }
     }
@@ -594,7 +601,7 @@ impl World3d {
             enc.build_acceleration_structures([&e], std::iter::empty());
             g.queue.submit([enc.finish()]);
             rt.ground = Some(b);
-            rt.dirty = true;
+            (rt.anew, rt.wait) = (true, Some(0));
         }
         self.land = Some(Land { verts, index, n_index: idx.len() as u32, n: n as f32, splat, fog });
         self.set_splat(g, map, &vec![0; n * n]);
@@ -620,16 +627,44 @@ impl World3d {
             g.upload(&l.fog, 0, rg, l.n as u32, l.n as u32, 2);
         }
     }
-    /// Replace everything that rarely moves: trees, buildings, ground clutter. Rebuilding
-    /// the ray-tracing structure is the costly part, so changes that are not `urgent`
-    /// (a felled tree) share one rebuild every half second.
-    pub fn set_fixed(&mut self, v: Vec<Inst>, urgent: bool) {
+    /// Lay out everything that rarely moves: `cover` places of ground clutter, then what casts
+    /// shadows (trees, stones, buildings). A scale of nought leaves a place empty.
+    pub fn set_fixed(&mut self, cover: usize, mut v: Vec<Inst>) {
+        v.truncate(MAX_INST - MAX_DYN);
+        self.solid = cover;
+        self.fixed_new.clear();
+        self.fixed_new.push(0..v.len());
         self.fixed = v;
-        self.fixed.truncate(MAX_INST - MAX_DYN);
-        self.fixed_dirty = true;
         if let Some(r) = &mut self.rt {
-            r.dirty |= urgent;
-            r.wait = r.wait.or(Some(30));
+            r.stale.clear();
+            (r.anew, r.wait) = (true, Some(0));
+        }
+    }
+    /// Change single places, and put `tail` in from place `at` to the end. Rebuilding the
+    /// ray-tracing structure is the costly part, so it falls to the next frame, and changes
+    /// that are not `urgent` (a felled tree) share one rebuild every half second.
+    pub fn mend_fixed(&mut self, changes: &[(u32, Inst)], at: usize, tail: &[Inst], urgent: bool) {
+        let (at, was) = (at.min(self.fixed.len()), self.fixed.len());
+        for (k, i) in changes.iter().filter(|c| (c.0 as usize) < at) {
+            let k = *k as usize;
+            self.fixed[k] = *i;
+            match self.fixed_new.last_mut() {
+                Some(q) if q.end <= k && k < q.end + 24 => q.end = k + 1,
+                _ => self.fixed_new.push(k..k + 1),
+            }
+        }
+        self.fixed.truncate(at);
+        self.fixed.extend_from_slice(&tail[..tail.len().min(MAX_INST - MAX_DYN - at)]);
+        self.fixed_new.push(at..self.fixed.len());
+        if let Some(r) = &mut self.rt {
+            r.stale.extend(changes.iter().map(|c| c.0).filter(|k| *k as usize >= self.solid));
+            r.stale.extend(at as u32..was.max(self.fixed.len()) as u32);
+            // Nobody reads the list while shadows are drawn another way.
+            if r.stale.len() > MAX_TLAS_STATIC as usize {
+                r.stale.clear();
+                r.anew = true;
+            }
+            r.wait = Some(r.wait.unwrap_or(30).min(if urgent { 1 } else { 30 }));
         }
     }
     pub fn emit(&mut self, g: &Gpu, new: &[Particle]) {
@@ -671,16 +706,21 @@ impl World3d {
     fn upload_instances(&mut self, g: &Gpu, moving: &[Inst]) -> usize {
         let moving = &moving[..moving.len().min(MAX_DYN)];
         let nf = self.fixed.len();
-        if self.fixed_dirty {
-            g.queue.write_buffer(&self.inst, 0, bytemuck::cast_slice(&self.fixed));
-            self.fixed_dirty = false;
+        if !self.fixed_new.is_empty() {
+            for q in self.fixed_new.drain(..).filter(|q| !q.is_empty()) {
+                g.queue.write_buffer(&self.inst, (q.start * size_of::<Inst>()) as u64, bytemuck::cast_slice(&self.fixed[q]));
+            }
+            self.fixed_counts.fill(0);
+            for i in &self.fixed {
+                self.fixed_counts[i.mesh as usize] += 1;
+            }
         }
         if !moving.is_empty() {
             g.queue.write_buffer(&self.inst, (nf * size_of::<Inst>()) as u64, bytemuck::cast_slice(moving));
         }
         // Reserve room in the visible list for the worst case of each mesh.
-        self.counts.fill(0);
-        for i in self.fixed.iter().chain(moving) {
+        self.counts.copy_from_slice(&self.fixed_counts);
+        for i in moving {
             self.counts[i.mesh as usize] += 1;
         }
         let mut slot = 0;
@@ -702,28 +742,25 @@ impl World3d {
             let t = m.transpose().to_cols_array();
             TlasInstance::new(&blas[i.mesh as usize], t[..12].try_into().unwrap(), i.mesh | (i.flags & 7) << 16, 0xff, 0, AccelerationStructureInstanceFlags::empty())
         };
-        r.wait = r.wait.map(|n| n.saturating_sub(1));
-        let fixed = r.dirty || r.wait == Some(0);
+        let fixed = r.wait == Some(0);
+        r.wait = r.wait.and_then(|n| n.checked_sub(1));
         if fixed {
-            r.dirty = false;
-            r.wait = None;
-            let mut n = 0;
             if let Some(b) = &r.ground {
                 let id = [1., 0., 0., 0., 0., 1., 0., 0., 0., 0., 1., 0.];
                 r.fixed[0] = Some(TlasInstance::new(b, id, 0xffff, 0xfe, 0, AccelerationStructureInstanceFlags::empty()));
-                n = 1;
             }
-            // Grass tufts and flowers are too small to be worth a ray.
-            for i in self.fixed.iter().filter(|i| self.meshes[i.mesh as usize].max_dist == 0.0 && i.scale > 0.0) {
+            // Ground cover is too small to be worth a ray; the rest keep their places after the ground's.
+            let used = (self.fixed.len() - self.solid.min(self.fixed.len())).min(MAX_TLAS_STATIC as usize - 1);
+            if r.anew {
+                r.stale = (self.solid as u32..(self.solid + used.max(r.used_fixed)) as u32).collect();
+            }
+            for k in r.stale.drain(..) {
+                let n = k as usize - self.solid + 1;
                 if n < MAX_TLAS_STATIC as usize {
-                    r.fixed[n] = Some(make(i, &r.blas));
-                    n += 1;
+                    r.fixed[n] = self.fixed.get(k as usize).filter(|i| i.scale > 0.0).map(|i| make(i, &r.blas));
                 }
             }
-            for k in n..r.used_fixed {
-                r.fixed[k] = None;
-            }
-            r.used_fixed = n;
+            (r.anew, r.used_fixed) = (false, used);
         }
         let reach = cam.dist * 1.6 + 8.0;
         let mut n = 0;
@@ -942,6 +979,7 @@ impl World3d {
         // A dummy 1x1 world supplies the shared bindings.
         let tiny = cc_sim::map::generate(cc_sim::MapKind::OpenSteppe, 64, 1, 1);
         let keep = (self.samples, self.shadows, std::mem::take(&mut self.fixed));
+        self.fixed_counts.fill(0);
         self.samples = 4;
         self.set_map(g, &tiny);
         self.resize(g, w, h);
@@ -1018,7 +1056,8 @@ impl World3d {
         }
         g.queue.submit([enc.finish()]);
         (self.samples, self.shadows, self.fixed) = keep;
-        self.fixed_dirty = true;
+        self.fixed_new.clear();
+        self.fixed_new.push(0..self.fixed.len());
         self.targets = None;
         self.land = None;
         self.base_g = None;

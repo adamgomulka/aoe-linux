@@ -550,18 +550,9 @@ impl World {
 
 /// Tiles at Chebyshev distance r.
 pub fn ring(cx: i32, cy: i32, r: i32) -> impl Iterator<Item = (i32, i32)> {
-    let side = (2 * r).max(1);
-    (0..if r == 0 { 1 } else { 8 * r }).map(move |i| {
-        if r == 0 {
-            return (cx, cy);
-        }
-        let (e, k) = (i / side, i % side);
-        match e {
-            0 => (cx - r + k, cy - r),
-            1 => (cx + r, cy - r + k),
-            2 => (cx + r - k, cy + r),
-            _ => (cx - r, cy + r - k),
-        }
+    (0..if r == 0 { 1 } else { 4 }).flat_map(move |side| {
+        let (x, y, dx, dy) = [(cx - r, cy - r, 1, 0), (cx + r, cy - r, 0, 1), (cx + r, cy + r, -1, 0), (cx - r, cy + r, 0, -1)][side];
+        (0..(2 * r).max(1)).map(move |k| (x + k * dx, y + k * dy))
     })
 }
 
