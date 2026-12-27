@@ -87,7 +87,7 @@ pub enum Dmg {
     Pierce,
     Siege,
 }
-#[derive(Copy, Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum ShotKind {
     Arrow,
     Pebble,

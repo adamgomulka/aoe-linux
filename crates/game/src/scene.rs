@@ -1,0 +1,505 @@
+//! Turns the simulation into things to draw: interpolation, animation, effects.
+
+use crate::audio::{Audio, Sfx};
+use crate::render::gpu::Gpu;
+use crate::render::models::Id as M;
+use crate::render::world::*;
+use cc_sim::units::{Pose, Unit};
+use cc_sim::*;
+use glam::{Vec3, vec3};
+
+#[derive(Copy, Clone)]
+struct Vis {
+    id: Id,
+    yaw: f32,
+    stride: f32,
+    seen: bool,
+}
+struct Corpse {
+    inst: Inst,
+    t: f32,
+}
+struct Felled {
+    pos: Vec3,
+    mesh: u32,
+    yaw: f32,
+    scale: f32,
+    tint: u32,
+    t: f32,
+}
+struct Ruin {
+    x: f32,
+    z: f32,
+    size: u8,
+    t: f32,
+}
+
+pub struct Scene {
+    vis: Vec<Option<Vis>>,
+    corpses: Vec<Corpse>,
+    felled: Vec<Felled>,
+    ruins: Vec<Ruin>,
+    pub moving: Vec<Inst>,
+    pub decals: Vec<Decal>,
+    parts: Vec<Particle>,
+    fog: Vec<u8>,
+    stamp: u64,
+    rng: Rng,
+    clock: f32,
+    mini_at: f32,
+    /// Recent fighting near the camera, for the music.
+    pub heat: f32,
+}
+
+fn hash(x: i32, y: i32, k: u32) -> u64 {
+    Rng((x as u32 as u64) << 32 | (y as u32 as u64) ^ (k as u64) << 20).next()
+}
+fn unit_f(h: u64) -> f32 {
+    (h >> 40) as f32 / (1u64 << 24) as f32
+}
+pub fn ground(map: &Map, x: f32, z: f32) -> f32 {
+    map.height_f(x, z)
+}
+/// Walkers wade rather than sink.
+pub fn footing(map: &Map, x: f32, z: f32) -> f32 {
+    ground(map, x, z).max(WATER - 0.24)
+}
+pub fn yaw_of(v: V2) -> f32 {
+    (v.x as f32).atan2(v.y as f32)
+}
+
+impl Scene {
+    pub fn new(n: i32) -> Scene {
+        Scene {
+            vis: Vec::new(), corpses: Vec::new(), felled: Vec::new(), ruins: Vec::new(), moving: Vec::new(), decals: Vec::new(), parts: Vec::new(),
+            fog: vec![0; (n * n * 2) as usize], stamp: 0, rng: Rng(4), clock: 0.0, mini_at: 0.0, heat: 0.0,
+        }
+    }
+
+    fn tree_look(x: i32, y: i32) -> (u8, f32, f32, u32) {
+        let h = hash(x, y, 1);
+        // Species keep to their own patches of forest.
+        let patch = hash(x / 9, y / 9, 2) % 5;
+        let v = if h % 5 < 3 { patch } else { h / 7 % 5 } as u8;
+        let s = 1.0 + 0.45 * unit_f(h.rotate_left(17));
+        let warm = (unit_f(h.rotate_left(31)) - 0.5) * 50.0;
+        let tint = 0xff00_0000 | ((132.0 + warm) as u32) << 16 | 128 << 8 | ((118.0 - warm * 0.4) as u32);
+        (v, unit_f(h.rotate_left(7)) * 6.28, s, tint)
+    }
+
+    /// Rebuild the slow-changing instances when anything in them changed.
+    pub fn refresh_fixed(&mut self, g: &Gpu, r: &mut World3d, w: &World, me: u8, force: bool) {
+        let mut st = 1u64;
+        let mut mixin = |v: u64| st = (st ^ v).wrapping_mul(0x0100_0000_01b3).rotate_left(5);
+        for b in w.bldgs.iter() {
+            if b.done && w.seen_building(me, b) {
+                mixin(b.id.0 as u64);
+            }
+        }
+        mixin(w.map.nodes.iter().filter(|n| n.amount > 0).count() as u64);
+        w.players.iter().for_each(|p| mixin(p.era as u64));
+        w.ghosts.iter().for_each(|x| mixin((x.x * 512 + x.y) as u64 * (x.who >> me & 1) as u64));
+        mixin(w.map.nodes.len() as u64);
+        if st == self.stamp && !force {
+            return;
+        }
+        self.stamp = st;
+        let m = &w.map;
+        let mut v: Vec<Inst> = Vec::with_capacity(24_000);
+        let mut worn = vec![0u8; (m.n * m.n) as usize];
+        let mut lay = |x: i32, y: i32, s: i32, amount: u8, grow: i32| {
+            for (tx, ty) in cc_sim::math::Rect::sized(x, y, s).grow(grow).tiles() {
+                if m.inside(tx, ty) {
+                    let i = m.at(tx, ty);
+                    worn[i] = worn[i].max(amount);
+                }
+            }
+        };
+        let mut put = |kind: BuildingKind, owner: u8, x: i32, y: i32| {
+            let s = kind.def().size;
+            let c = (x as f32 + s as f32 / 2.0, y as f32 + s as f32 / 2.0);
+            v.push(building_inst(r, w, kind, owner, c.0, c.1, 1.0));
+            if !matches!(kind, BuildingKind::Field | BuildingKind::Palisade) {
+                lay(x, y, s, 255, 0);
+                lay(x, y, s, 170, 1);
+            }
+        };
+        for b in w.bldgs.iter().filter(|b| b.done && w.seen_building(me, b)) {
+            put(b.kind, b.owner, b.x, b.y);
+        }
+        for q in w.ghosts.iter().filter(|q| q.who >> me & 1 != 0) {
+            put(q.kind, q.owner, q.x, q.y);
+        }
+        for nd in &m.nodes {
+            let (fx, fz) = (nd.x as f32 + 0.5, nd.y as f32 + 0.5);
+            let h = hash(nd.x, nd.y, 3);
+            let jit = |k: u32| (unit_f(h.rotate_left(k)) - 0.5) * 0.42;
+            if nd.kind == NodeKind::Tree {
+                let (var, yaw, scale, tint) = Self::tree_look(nd.x, nd.y);
+                let (x, z) = (fx + jit(9), fz + jit(21));
+                if nd.amount > 0 {
+                    v.push(Inst { pos: [x, ground(m, x, z), z], yaw, mesh: r.mesh(M::Node(NodeKind::Tree, var)), scale, tint, ..Default::default() });
+                } else if m.bld_at[m.at(nd.x, nd.y)] == map::NONE {
+                    v.push(Inst { pos: [x, ground(m, x, z), z], yaw, mesh: r.mesh(M::Stump), scale: scale * 0.9, ..Default::default() });
+                }
+            } else if nd.amount > 0 {
+                let var = if nd.kind == NodeKind::Carcass { 0 } else { (h % 2) as u8 };
+                v.push(Inst { pos: [fx, ground(m, fx, fz), fz], yaw: unit_f(h) * 6.28, mesh: r.mesh(M::Node(nd.kind, var)), scale: 1.02, ..Default::default() });
+            }
+        }
+        // Loose ground cover, thinner on big maps to stay within the instance budget.
+        let thin = (128.0 * 128.0) / (m.n * m.n) as f32;
+        for y in 0..m.n {
+            for x in 0..m.n {
+                let i = m.at(x, y);
+                if m.bld_at[i] != map::NONE || worn[i] > 200 {
+                    continue;
+                }
+                let base = match m.terrain[i] {
+                    Terrain::Grass => 1.15,
+                    Terrain::Meadow => 1.7,
+                    Terrain::Dirt => 0.4,
+                    Terrain::Sand => 0.45,
+                    Terrain::Shallow => 0.5,
+                    Terrain::Water => 0.0,
+                } * thin.min(1.0);
+                for k in 0..2u32 {
+                    let h = hash(x, y, 10 + k);
+                    if unit_f(h) > base * 0.5 {
+                        continue;
+                    }
+                    let q = h % 100;
+                    let kind = match m.terrain[i] {
+                        Terrain::Sand => if q < 45 { 3 } else { 1 },
+                        Terrain::Shallow => 4,
+                        Terrain::Dirt => if q < 40 { 3 } else { 1 },
+                        Terrain::Meadow => if q < 22 { 2 } else if q < 27 { 5 } else { 0 },
+                        _ => if q < 6 { 2 } else if q < 9 { 5 } else if q < 12 { 3 } else if q < 40 { 1 } else { 0 },
+                    };
+                    let (fx, fz) = (x as f32 + unit_f(h.rotate_left(13)), y as f32 + unit_f(h.rotate_left(29)));
+                    let gy = ground(m, fx, fz);
+                    if kind == 4 && gy < WATER - 0.22 {
+                        continue;
+                    }
+                    v.push(Inst { pos: [fx, gy, fz], yaw: unit_f(h.rotate_left(41)) * 6.28, mesh: r.mesh(M::Decor(kind)), scale: 0.8 + 0.6 * unit_f(h.rotate_left(50)), ..Default::default() });
+                }
+            }
+        }
+        r.set_splat(g, m, &worn);
+        r.set_fixed(v);
+    }
+
+    pub fn puff(&mut self, at: Vec3, n: usize, color: [f32; 4], size: f32, speed: f32, life: f32, up: f32, fall: f32, now: f32) {
+        for _ in 0..n {
+            let a = self.rng.unit() * 6.283;
+            let s = speed * (0.4 + 0.6 * self.rng.unit());
+            let j = 0.75 + 0.5 * self.rng.unit();
+            self.parts.push(Particle {
+                pos: (at + vec3(a.cos(), 0.0, a.sin()) * size * 0.8).to_array(), born: now - 0.001, vel: [a.cos() * s, up * (0.5 + self.rng.unit()), a.sin() * s],
+                life: life * j, color, size: size * j, grow: size * 0.7, drag: 2.2, fall,
+            });
+        }
+    }
+
+    /// Sounds and effects for what just happened.
+    pub fn react(&mut self, w: &World, me: u8, cam: &Camera, r: &World3d, now: f32, audio: &mut Audio) {
+        let place = |p: V2| {
+            let (x, z) = p.to_f32();
+            let d = vec3(x - cam.at.x, 0.0, z - cam.at.z);
+            let (s, c) = cam.yaw.sin_cos();
+            let side = d.x * c - d.z * s;
+            let near = (1.0 - d.length() / (cam.dist * 1.1 + 6.0)).clamp(0.0, 1.0);
+            let zoom = (22.0 / cam.dist).clamp(0.45, 1.0);
+            ((0.5 + side / cam.dist * 0.7).clamp(0.05, 0.95), near.sqrt() * zoom)
+        };
+        const DUST: [f32; 4] = [0.50, 0.40, 0.28, 0.35];
+        for e in &w.events {
+            let at3 = |p: V2, up: f32| {
+                let (x, z) = p.to_f32();
+                vec3(x, ground(&w.map, x, z) + up, z)
+            };
+            let sees = |p: V2| w.visible(me, p);
+            let mut snd = |s: Sfx, p: V2, v: f32| {
+                let (pan, vol) = place(p);
+                audio.play_at(s, pan, vol * v);
+            };
+            match e {
+                Event::Hit { at, blade } if sees(*at) => {
+                    snd(if *blade { Sfx::Clash } else { Sfx::Thud }, *at, 0.45);
+                    self.puff(at3(*at, 0.5), 2, [2.4, 1.7, 0.8, 0.7], 0.03, 1.4, 0.22, 1.2, 5.0, now);
+                    self.heat = (self.heat + 0.05).min(1.0);
+                }
+                Event::Loose { kind, at } if sees(*at) => snd(if *kind == ShotKind::Boulder { Sfx::Heave } else { Sfx::Loose }, *at, 0.4),
+                Event::Land { kind, at } if sees(*at) => {
+                    if *kind == ShotKind::Boulder {
+                        snd(Sfx::Crash, *at, 0.9);
+                        self.puff(at3(*at, 0.1), 16, DUST, 0.20, 2.6, 1.1, 1.6, 0.6, now);
+                    } else {
+                        snd(Sfx::Stick, *at, 0.35);
+                    }
+                    self.heat = (self.heat + 0.03).min(1.0);
+                }
+                Event::Work { at, pose } if sees(*at) => {
+                    let (s, c) = match pose {
+                        Pose::Chop => (Sfx::Chop, [0.52, 0.36, 0.18, 0.9]),
+                        Pose::Dig => (Sfx::Dig, [0.42, 0.33, 0.26, 0.5]),
+                        _ => (Sfx::Hammer, [0.55, 0.45, 0.32, 0.4]),
+                    };
+                    snd(s, *at, 0.4);
+                    self.puff(at3(*at, 0.4), 3, c, 0.035, 0.9, 0.45, 1.1, 4.5, now);
+                }
+                Event::Died { kind, owner, at, face } if sees(*at) || *owner == me => {
+                    snd(Sfx::Fall, *at, 0.5);
+                    let (x, z) = at.to_f32();
+                    if *kind != UnitKind::Elk {
+                        self.corpses.push(Corpse { inst: Inst { pos: [x, footing(&w.map, x, z), z], yaw: yaw_of(*face), mesh: r.mesh(M::Unit(*kind)), flags: *owner as u32 | 7 << 8, scale: 0.9, ..Default::default() }, t: 0.0 });
+                    }
+                    self.puff(at3(*at, 0.2), 4, DUST, 0.12, 0.7, 0.7, 0.4, 0.0, now);
+                }
+                Event::Fell { kind, at, .. } if sees(*at) => {
+                    let s = kind.def().size;
+                    snd(if s > 1 { Sfx::Collapse } else { Sfx::Thud }, *at, 1.0);
+                    self.puff(at3(*at, 0.2), 14 * s as usize, DUST, 0.16 * s as f32 + 0.12, 1.1 * s as f32, 2.2, 1.2, 0.0, now);
+                    let (x, z) = at.to_f32();
+                    if *kind != BuildingKind::Field {
+                        self.ruins.push(Ruin { x, z, size: s.clamp(1, 4) as u8, t: 0.0 });
+                    }
+                }
+                Event::Built { at, kind, owner } if sees(*at) => {
+                    if *owner == me && *kind != BuildingKind::Palisade {
+                        audio.play_at(Sfx::Built, 0.5, 0.6);
+                    }
+                    self.puff(at3(*at, 0.1), 6 * kind.def().size as usize, DUST, 0.14, 1.5, 0.9, 0.5, 0.0, now);
+                }
+                Event::Founded { at, .. } if sees(*at) => self.puff(at3(*at, 0.05), 5, DUST, 0.12, 0.9, 0.6, 0.3, 0.0, now),
+                Event::Trained { owner, .. } if *owner == me => audio.play_at(Sfx::Ready, 0.5, 0.5),
+                Event::Learned { owner, .. } if *owner == me => audio.play_at(Sfx::Learned, 0.5, 0.7),
+                Event::NewEra { owner, .. } if *owner == me => audio.play(Sfx::Era),
+                Event::Alarm { owner, .. } if *owner == me => audio.play_at(Sfx::Alarm, 0.5, 0.6),
+                Event::NodeGone { node } => {
+                    let n = &w.map.nodes[*node as usize];
+                    if n.kind == NodeKind::Tree && sees(n.pos()) {
+                        let (var, yaw, scale, tint) = Self::tree_look(n.x, n.y);
+                        self.felled.push(Felled { pos: at3(n.pos(), 0.0), mesh: r.mesh(M::Node(NodeKind::Tree, var)), yaw, scale, tint, t: 0.0 });
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn unit_inst(&mut self, r: &World3d, w: &World, u: &Unit, alpha: f32, dt: f32) {
+        let i = u.id.idx();
+        if self.vis.len() <= i {
+            self.vis.resize(i + 1, None);
+        }
+        let (ax, az) = u.was.to_f32();
+        let (bx, bz) = u.pos.to_f32();
+        let (x, z) = (ax + (bx - ax) * alpha, az + (bz - az) * alpha);
+        let want = yaw_of(u.face);
+        let mut v = match self.vis[i] {
+            Some(v) if v.id == u.id && v.seen => v,
+            _ => Vis { id: u.id, yaw: want, stride: (u.id.0 % 7) as f32 * 0.14, seen: true },
+        };
+        let mut d = want - v.yaw;
+        d -= (d / std::f32::consts::TAU).round() * std::f32::consts::TAU;
+        v.yaw += d * (1.0 - (-dt * 13.0).exp());
+        let def = u.kind.def();
+        let mounted = def.class == Class::Rider || u.kind == UnitKind::Elk;
+        let speed = ((bx - ax).powi(2) + (bz - az).powi(2)).sqrt() * TPS as f32;
+        v.stride = (v.stride + speed * dt * if mounted { 0.85 } else { 1.25 }).fract();
+        self.vis[i] = Some(v);
+        let t = w.tick as f32 + alpha;
+        let (anim, phase) = match u.pose {
+            Pose::Stand => (0, (u.id.0 % 97) as f32 / 97.0),
+            Pose::Walk => (1, v.stride),
+            Pose::Fight => (2, ((u.swing as f32 + alpha) / def.reload as f32).min(1.0)),
+            Pose::Chop => (3, ((t + i as f32) / 28.0 + 0.72).fract()),
+            Pose::Dig => (4, ((t + i as f32) / 28.0 + 0.72).fract()),
+            Pose::Pick => (5, ((t + i as f32 * 3.0) / 34.0).fract()),
+            Pose::Hammer => (6, ((t + u.id.0 as f32) / 24.0 + 0.65).fract()),
+        };
+        let y = footing(&w.map, x, z);
+        let owner = if u.owner == GAIA { 6 } else { u.owner as u32 };
+        let big = if def.class == Class::Siege { 1.05 } else { 0.9 };
+        let inst = Inst { pos: [x, y, z], yaw: v.yaw, mesh: r.mesh(M::Unit(u.kind)), flags: owner | anim << 8, phase, scale: big, ..Default::default() };
+        self.moving.push(inst);
+        if u.carry > 0 && u.kind == UnitKind::Settler {
+            self.moving.push(Inst { mesh: r.mesh(M::Load(u.carry_res as u8)), flags: owner, phase: 0.0, ..inst });
+        }
+        // Hooves raise dust.
+        if mounted && u.pose == Pose::Walk && self.rng.unit() < dt * 5.0 && y > WATER {
+            let now = self.clock;
+            self.puff(vec3(x, y + 0.05, z), 1, [0.50, 0.40, 0.28, 0.22], 0.10, 0.3, 0.7, 0.3, 0.0, now);
+        }
+    }
+
+    /// Everything that moves this frame.
+    pub fn build(&mut self, r: &World3d, w: &World, me: u8, alpha: f32, dt: f32, now: f32) {
+        self.moving.clear();
+        self.heat *= (-dt * 0.25).exp();
+        self.clock = now;
+        for v in self.vis.iter_mut().flatten() {
+            v.seen = v.seen && w.units.get(v.id).is_some();
+        }
+        for u in w.units.iter() {
+            if u.owner == me || w.visible(me, u.pos) {
+                self.unit_inst(r, w, u, alpha, dt);
+            } else if let Some(Some(v)) = self.vis.get_mut(u.id.idx()) {
+                v.seen = false;
+            }
+        }
+        for b in w.bldgs.iter().filter(|b| !b.done && w.seen_building(me, b)) {
+            let s = b.kind.def().size;
+            let c = b.rect().center().to_f32();
+            let p = b.progress();
+            self.moving.push(building_inst(r, w, b.kind, b.owner, c.0, c.1, p));
+            if b.kind != BuildingKind::Field {
+                self.moving.push(Inst { pos: [c.0, ground(&w.map, c.0, c.1), c.1], mesh: r.mesh(M::Scaffold(s.clamp(1, 4) as u8)), scale: 1.0, ..Default::default() });
+            }
+        }
+        for b in w.bldgs.iter().filter(|b| b.done && w.building_visible(me, b)) {
+            let (x, z) = b.rect().center().to_f32();
+            let y = ground(&w.map, x, z);
+            let hurt = b.hp as f32 / b.max_hp as f32;
+            let s = b.kind.def().size as f32;
+            let roll = self.rng.unit();
+            if hurt < 0.6 && b.kind != BuildingKind::Field && roll < dt * (9.0 - hurt * 10.0) * s.min(3.0) {
+                let p = vec3(x + (self.rng.unit() - 0.5) * s * 0.7, y + 0.5 + self.rng.unit() * 0.6, z + (self.rng.unit() - 0.5) * s * 0.7);
+                self.puff(p, 1, [0.10, 0.09, 0.09, 0.5], 0.20, 0.12, 2.6, 1.0, -0.15, now);
+                if hurt < 0.35 {
+                    self.puff(p, 2, [5.0, 1.7, 0.35, 0.8], 0.11, 0.10, 0.55, 1.0, -0.4, now);
+                }
+            } else if roll < dt * 1.6 {
+                match b.kind {
+                    BuildingKind::Hearthhall => self.puff(vec3(x, y + 2.75, z), 1, [0.60, 0.57, 0.54, 0.20], 0.16, 0.05, 3.6, 0.55, -0.06, now),
+                    BuildingKind::Smithy => self.puff(vec3(x + 0.72, y + 1.9, z - 0.55), 1, [0.22, 0.20, 0.19, 0.35], 0.13, 0.05, 3.0, 0.6, -0.08, now),
+                    _ => {}
+                }
+            }
+        }
+        let t = w.tick as f32 + alpha;
+        for s in &w.shots {
+            let (ax, az) = s.from.to_f32();
+            let (bx, bz) = s.to.to_f32();
+            if !w.visible(me, s.to) && !w.visible(me, s.from) {
+                continue;
+            }
+            let k = ((t - s.born as f32) / (s.lands - s.born) as f32).clamp(0.0, 1.0);
+            let len = ((bx - ax).powi(2) + (bz - az).powi(2)).sqrt();
+            let (h0, h1) = (ground(&w.map, ax, az) + if s.blow.from.is_none() { 2.2 } else { 0.62 }, ground(&w.map, bx, bz) + 0.4);
+            let arc = len * if s.kind == ShotKind::Boulder { 0.32 } else { 0.10 };
+            let (x, z) = (ax + (bx - ax) * k, az + (bz - az) * k);
+            let y = h0 + (h1 - h0) * k + arc * 4.0 * k * (1.0 - k);
+            let slope = ((h1 - h0) + arc * 4.0 * (1.0 - 2.0 * k)) / len.max(0.1);
+            self.moving.push(Inst { pos: [x, y, z], yaw: (bx - ax).atan2(bz - az), pitch: -slope.atan(), mesh: r.mesh(M::Shot(s.kind)), scale: 1.15, ..Default::default() });
+        }
+        for c in &mut self.corpses {
+            c.t += dt;
+            c.inst.phase = c.t * 1.9;
+            c.inst.fade = (1.0 - (c.t - 9.0) / 2.0).clamp(0.0, 1.0);
+            self.moving.push(c.inst);
+        }
+        self.corpses.retain(|c| c.t < 11.0);
+        for f in &mut self.felled {
+            f.t += dt;
+            let k = (f.t / 1.1).min(1.0);
+            self.moving.push(Inst { pos: f.pos.to_array(), yaw: f.yaw, pitch: 1.5 * k * k, mesh: f.mesh, scale: f.scale, tint: f.tint, fade: (1.0 - (f.t - 1.6) / 0.8).clamp(0.0, 1.0), ..Default::default() });
+        }
+        self.felled.retain(|f| f.t < 2.4);
+        for q in &mut self.ruins {
+            q.t += dt;
+            self.moving.push(Inst { pos: [q.x, ground(&w.map, q.x, q.z), q.z], mesh: r.mesh(M::Rubble(q.size)), fade: (1.0 - (q.t - 38.0) / 4.0).clamp(0.0, 1.0), ..Default::default() });
+        }
+        self.ruins.retain(|q| q.t < 42.0);
+    }
+
+    pub fn flush(&mut self, g: &Gpu, r: &mut World3d) {
+        r.emit(g, &self.parts);
+        self.parts.clear();
+    }
+
+    /// Ease the fog texture toward what is visible.
+    pub fn fog(&mut self, g: &Gpu, r: &World3d, w: &World, me: u8, dt: f32) {
+        let step = ((dt * 620.0) as i32).clamp(1, 255);
+        let mut changed = false;
+        for (px, s) in self.fog.chunks_exact_mut(2).zip(&w.players[me as usize].sight) {
+            for (c, on) in [(0, *s == 2), (1, *s > 0)] {
+                let want = if on { 255i32 } else { 0 };
+                let v = px[c] as i32;
+                if v != want {
+                    px[c] = (v + (want - v).clamp(-step, step)) as u8;
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            r.set_fog(g, &self.fog);
+        }
+    }
+    pub fn snap_fog(&mut self) {
+        // Next update lands on the final values at once.
+        self.fog.fill(0);
+    }
+
+    pub fn minimap(&mut self, w: &World, me: u8, now: f32) -> Option<Vec<u8>> {
+        if (now - self.mini_at).abs() < 0.2 {
+            return None;
+        }
+        self.mini_at = now;
+        let m = &w.map;
+        let sight = &w.players[me as usize].sight;
+        let mut px: Vec<u8> = Vec::with_capacity((m.n * m.n * 4) as usize);
+        for i in 0..(m.n * m.n) as usize {
+            let c = match m.terrain[i] {
+                Terrain::Grass => [104, 112, 52],
+                Terrain::Meadow => [78, 108, 48],
+                Terrain::Dirt => [136, 104, 70],
+                Terrain::Sand => [184, 158, 110],
+                Terrain::Shallow => [84, 140, 140],
+                Terrain::Water => [36, 84, 108],
+            };
+            let c = match m.node_at[i] {
+                map::NONE => c,
+                k => match m.nodes[k as usize].kind {
+                    NodeKind::Tree => [48, 74, 36],
+                    NodeKind::Berry | NodeKind::Carcass => [190, 60, 70],
+                    NodeKind::ClayPit => [206, 118, 66],
+                    NodeKind::Vein => [80, 200, 170],
+                },
+            };
+            let (n, d) = match sight[i] {
+                0 => (0, 1),
+                1 => (5, 10),
+                _ => (1, 1),
+            };
+            px.extend([(c[0] * n / d + 10) as u8, (c[1] * n / d + 8) as u8, (c[2] * n / d + 9) as u8, 255]);
+        }
+        let mut dot = |x: i32, y: i32, c: [u8; 3]| {
+            if m.inside(x, y) {
+                px[m.at(x, y) * 4..][..3].copy_from_slice(&c);
+            }
+        };
+        for b in w.bldgs.iter().filter(|b| w.seen_building(me, b)) {
+            for (x, y) in b.rect().tiles() {
+                dot(x, y, team_rgb(b.owner));
+            }
+        }
+        for u in w.units.iter().filter(|u| u.owner != GAIA && (u.owner == me || w.visible(me, u.pos))) {
+            let c = team_rgb(u.owner).map(|v| v.saturating_add(40));
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                dot(u.pos.tx() + dx, u.pos.ty() + dy, c);
+            }
+        }
+        Some(px)
+    }
+}
+
+pub fn team_rgb(p: u8) -> [u8; 3] {
+    [[222, 92, 58], [70, 140, 214], [72, 184, 152], [236, 188, 62], [172, 100, 190], [220, 222, 216]][p as usize % 6]
+}
+
+pub fn building_inst(r: &World3d, w: &World, kind: BuildingKind, owner: u8, x: f32, z: f32, progress: f32) -> Inst {
+    let late = w.players[owner as usize].era >= Era::Bronze;
+    Inst { pos: [x, ground(&w.map, x, z), z], mesh: r.mesh(M::Building(kind, late)), flags: owner as u32, progress, ..Default::default() }
+}

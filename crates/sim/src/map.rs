@@ -14,7 +14,7 @@ pub enum Terrain {
     Water,
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 pub enum NodeKind {
     Tree,
     Berry,
