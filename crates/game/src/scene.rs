@@ -267,7 +267,7 @@ impl Scene {
                     snd(Sfx::Fall, *at, 0.5);
                     let (x, z) = at.to_f32();
                     if *kind != UnitKind::Gazelle {
-                        self.corpses.push(Corpse { inst: Inst { pos: [x, footing(&w.map, x, z), z], yaw: yaw_of(*face), mesh: r.mesh(M::Unit(*kind)), flags: tint_of(w, *owner) | 7 << 8, scale: 0.9, ..Default::default() }, t: 0.0 });
+                        self.corpses.push(Corpse { inst: Inst { pos: [x, footing(&w.map, x, z), z], yaw: yaw_of(*face), mesh: r.mesh(M::of(*kind, civ_of(w, *owner))), flags: tint_of(w, *owner) | 7 << 8, scale: 0.9, ..Default::default() }, t: 0.0 });
                     }
                     self.puff(at3(*at, 0.2), 4, DUST, 0.12, 0.7, 0.7, 0.4, 0.0, now);
                 }
@@ -358,7 +358,7 @@ impl Scene {
         let y = level(&w.map, u.kind, x, z) + swell;
         let owner = tint_of(w, u.owner);
         let big = match def.class { Class::Siege => 1.05, Class::Ship => 1.0, _ => 0.9 };
-        let look = if u.kind == UnitKind::ChariotWarrior && u.pose == Pose::Fight { M::Afoot } else { M::Unit(u.kind) };
+        let look = if u.kind == UnitKind::ChariotWarrior && u.pose == Pose::Fight { M::Afoot } else { M::of(u.kind, civ_of(w, u.owner)) };
         let inst = Inst { pos: [x, y, z], yaw: v.yaw, mesh: r.mesh(look), flags: owner | anim << 8, phase, scale: big, pitch: swell * 1.6, ..Default::default() };
         self.moving.push(inst);
         if sea && speed > 0.2 && self.rng.unit() < dt * 14.0 {
@@ -544,6 +544,10 @@ impl Scene {
     }
 }
 
+/// The people of a player. Raiders and beasts have none.
+pub fn civ_of(w: &World, owner: u8) -> Option<Civ> {
+    (owner < w.peoples()).then(|| w.players[owner as usize].civ)
+}
 /// Row of the palette in common.wgsl: the wild come sixth and the raiders last.
 pub fn tint_of(w: &World, owner: u8) -> u32 {
     if owner == GAIA { 6 } else if owner == w.raiders() { 7 } else { owner as u32 }

@@ -24,7 +24,7 @@ Two more are used to check and correct them:
   all antiquity, written before much of the climate evidence. Its account of a Dorian
   invasion is not followed: Cline finds no evidence for one [C2, prologue].
 
-Twelve more settle particular points:
+Thirteen more settle particular points:
 
 - R. H. Beal, *The Organisation of the Hittite Military* (Heidelberg, 1992), cited by page:
   **[BE]**.
@@ -40,6 +40,10 @@ Twelve more settle particular points:
   Oriental Research* 357 (2010): **[MO]**.
 - J. Neumann and S. Parpola, "Climatic Change and the Eleventh-Tenth-Century Eclipse of
   Assyria and Babylonia", *Journal of Near Eastern Studies* 46 (1987): **[NP]**.
+- E. D. Oren (ed.), *The Sea Peoples and Their World: A Reassessment* (University Museum,
+  Philadelphia, 2000), cited by page: **[O]**. Its authors do not all agree. Those used most are
+  I. Singer (pp. 21-33), D. O'Connor (pp. 85-102), S. Wachsmann (pp. 103-143), P. Betancourt
+  (pp. 297-303) and L. Vagnetti (pp. 305-326).
 - J. N. Postgate, "The Land of Assur and the Yoke of Assur", *World Archaeology* 23 (1992):
   **[PO]**.
 - W. Powell and others, "Tin from Uluburun shipwreck shows small-scale commodity exchange
@@ -93,6 +97,16 @@ Simplified: each strength stands for one thing a people was known for. None was 
 - **Three-man Chariot**: long robes in bands of blue, yellow and red, as Egyptian reliefs paint
   them. They probably stand for scale armour, and scales were found at the Hittite capital [BE,
   p. 150]. Their horses wore it too [BE, p. 152].
+- **Royal Guard of Egypt**: Sherden, in a horned helmet with a disc between the horns, with a
+  round shield and a long sword. Ramses II fought the Sherden and began to take them into his
+  forces [O, p. 85], and at Qadesh they were his bodyguard [SA]. Attested. A knob or disc seems to
+  be the mark of the Sherden, though perhaps not always [O, p. 85]. The horned men on the ships at
+  Medinet Habu have none, so the raiders in the game have none either. Other peoples have a guard
+  in scale armour, which is simplified.
+- **Sea Peoples** wear one of two dresses, and the headdress is what tells them apart: a horned
+  helmet for the Sherden and perhaps the Shekelesh, a tall cap of feathers or reeds for the
+  Peleset, Tjekker, Denyen and Weshesh. Both have round shields, swords and spears, often body
+  armour, and never a bow [O, p. 85]. Attested.
 - **Chariot crews**: two for most peoples, three for the Hittites. Attested. See *War on land*
   for what they did.
 - **Houses** are of mud brick with flat roofs, as across most of the region. Simplified: every
@@ -108,7 +122,9 @@ Simplified: each strength stands for one thing a people was known for. None was 
   likely in several armies, but they counted for little beside the chariots [BE, pp. 190-198].
 - **Chariots shoot.** A driver and a bowman are attested for Egypt, and the bow was the
   chariot's weapon across the Near East [LC; BE]. The game gives this crew to every people
-  outside the Aegean. For Cyprus that is an assumption.
+  outside the Aegean. For Cyprus that is an assumption. In the 12th century, at least, the
+  island took a chariot with railed sides from the Aegean, along with greaves and new swords [O,
+  p. 260].
 - **Around the Aegean warriors ride to the fight.** Littauer and Crouwel find no bows or quivers
   on the chariots of Late Bronze Age Greece, and argue that nobody could use a thrusting spear
   from one at speed. To them the men with spear, shield and greaves on the vases were foot
@@ -168,6 +184,18 @@ game a people fields a hundred or two.
   father had conquered the island and set it a tribute of gold and copper [C1, ch. 3; B, ch. 41;
   G]. Attested. Whether he fought Cypriots or invaders who had taken Cyprus is left open [G].
 - **Loose-footed sails** are shown on both sides' ships in the same relief. Attested.
+- **The raiders' ship** follows Wachsmann. The relief shows five of them, all drawn after one
+  model. He takes it for a galley of the Mycenaean kind: open along the sides where the rowers
+  sat, with a light screen above, a deck down the middle and a raised castle at either end [O, pp.
+  105-121]. The bird's head at both ends is otherwise known from the Urnfield peoples of central
+  Europe, so he thinks at least one crew came from there [O, pp. 121-123].
+- **Did it have oars?** Debated. The relief shows none. O'Connor concludes that these ships only
+  sailed [O, pp. 85, 99]. Wachsmann answers that raiders who struck and fled had to be able to
+  row [O, p. 105]. In the game no oars are drawn, but the ships are quick.
+- **Raiders kept clear of battle.** The letters from Ugarit speak of 7 ships and of 20. They
+  burned a town and were gone before an army came. In the great sea fight they lost because their
+  javelins could not reach the Egyptian archers [O, pp. 105-108]. In the game, too, nobody
+  shoots from their ships. Simplified: here the raiders stay and fight, and throw no javelins.
 - **Merchantmen** follow the Uluburun wreck of about 1300 BC: ten tons of Cypriot copper, one
   of tin, and goods from at least seven lands [C1, ch. 3]. That was enough bronze for the
   swords of almost 5,000 soldiers [P].
@@ -206,13 +234,25 @@ What the sources say:
 - **Raiders in two waves**, in 1207 BC (Shardana, Shekelesh, Eqwesh, Lukka and Teresh) and
   1177 BC (Peleset, Tjekker, Shekelesh, Danuna and Weshesh). Egyptian pictures show feathered
   headdresses, skullcaps and horned helmets. Where they came from is unknown [C1, prologue].
+  At Medinet Habu everyone in the battle on land wears feathers. Of the five ships, three have
+  feathered crews and two horned ones, never mixed [O, p. 97]. The game's second wave is made
+  up in much the same way.
+- **The Sherden were not strangers.** They served in Egyptian garrisons in the 14th century, long
+  before the raids. The king of Byblos had some then, and later Ugarit did too [O, pp. 24, 305].
+  The likeness of their name to Sardinia proves little: hardly any weapons of the time are known
+  from the island [O, ch. 16].
 - **A migration or a raid?** Cline has the Sea Peoples come by land and sea, some with their
   families [C1, prologue]. Drews argues that there was no such migration. To him the ships
   carried raiders out to sack a city in the Nile Delta, and the families in oxcarts at Medinet
-  Habu are people of the Levant fleeing the army Ramses III sent to punish them [D]. Debated.
+  Habu are people of the Levant fleeing the army Ramses III sent to punish them [D]. Cifola sees
+  many small clashes, which the Egyptians told as two great battles. O'Connor thinks the reliefs
+  can be trusted further than that, and that the invasion was planned [O, pp. 94-97]. Debated.
 - **Famine.** A Hittite king pressed Ugarit for grain as a matter of life or death, and
   Egypt shipped grain to Hatti and Ugarit [C1, ch. 5]. One shipment was of 450 tons [B, ch.
-  38].
+  38]. At Emar on the Euphrates years were named after the price of grain: a shekel of silver
+  bought three measures, then two, then one. In the last of those years a horde besieged the
+  town, which fell about 1185 BC. Singer thinks Aramaeans likelier there than Sea Peoples [O, pp.
+  24-25].
 - **Assyria and Babylonia** held on for another century, then met the same troubles from another
   side. A chronicle has famine in Assyria in 1082 BC so bad that people ate each other, while
   Aramaeans took the roads and towns. The harvest failed again about 1080. Between 1068 and 1047
@@ -220,6 +260,11 @@ What the sources say:
   Tiglath-Pileser I had beaten 20,000 Mushki who came down from the north [B, ch. 41]. Postgate
   also blames the Aramaeans for the loss of Assyria's provinces. Poor rain may have worked twice
   over, by weakening its farms and by driving them north for pasture [PO].
+- **Hatti** ended with two men calling themselves Great King, one at the capital and one in the
+  south [O, p. 26].
+- **The Mycenaean palaces** ran a tight economy of farming and trade. Betancourt suggests that a
+  few bad harvests in one region could bring it down, and that war and migration came after [O,
+  pp. 297-301].
 - **Ugarit fell** about 1190 to 1185 BC. Its letter about enemy ships may belong to the
   earlier wave, and was not found in a kiln as was long said [C1, ch. 4].
 - **Earthquakes** may have struck over a span of years, not in one blow [C1, ch. 3 to 5].
@@ -239,9 +284,12 @@ What the game makes of it:
 | Sea Peoples come twice, the second time by land and sea | Debated | The common reading of Ramses III's account. Some doubt that an invasion of that kind took place [KM; D] |
 | Sea Peoples strike six of the eight peoples | Simplified | They are recorded on some coasts only |
 | Mushki, Aramaeans and Sutians strike Assyria and Babylonia overland | Attested | About a century later than the Sea Peoples. Simplified: here it all happens at once. On the Broken Isles, which have no way in by land, they get the Sea Peoples too |
-| Feathered crowns, round shields, long swords | Attested | One of several kinds of dress in the pictures, used here for all Sea Peoples |
+| Feathered crowns or horned helmets, round shields, long swords | Attested | At Medinet Habu. Simplified: both kinds fight alike, all carry swords, and the whole first wave wears horns because the Sherden were in it. What the Eqwesh, Lukka and Teresh wore is not settled |
+| No archers among the Sea Peoples | Attested | They are never shown with a bow [O, p. 85] |
+| Archers among the overland raiders | Simplified | Nothing found either way |
 | Long robes, beards and bound hair on overland raiders | Simplified | No picture of Aramaeans or Mushki of this period was found. The dress is how Egyptians drew their eastern neighbours |
-| Ships with a bird's head at each end | Attested | At Medinet Habu |
+| Ships with a bird's head at each end, one people to a crew | Attested | At Medinet Habu |
+| Raiders come without carts or chariots | Simplified | The battle on land shows both, with women and children in the carts [O, p. 95] |
 | Each town shakes at its own time | Debated | A run of earthquakes, not one, if they came at all |
 | The hungry revolt | Debated | Suggested for some palaces, proved for few |
 | The strongest people left standing wins | Simplified | |
@@ -262,7 +310,8 @@ Simplified: the game treats all Canaanites as level 1. Ugarit itself was destroy
 ## Still open
 
 - How many fought at Qadesh.
-- What each raiding people wore. The pictures and the names do not match up neatly.
+- What the Eqwesh, Lukka and Teresh wore, and whether the Shekelesh wore horns.
+- Whether the raiders' ships had oars, and where their crews came from.
 - The six lands are types of country, not real places.
 - Dress and arms of Kassite Babylonia and Middle Assyria, which are thinly recorded.
 - Siege tunnels: a text for Assyria itself in this period. The Hittites have one.

@@ -1,7 +1,7 @@
 //! Every model in the game, built from code.
 
 use super::mesh::*;
-use cc_sim::{BuildingKind, NodeKind, ShotKind, Tech, UnitKind};
+use cc_sim::{BuildingKind, Civ, NodeKind, ShotKind, Tech, UnitKind};
 use glam::{Vec4, Mat4, Vec3, vec3};
 use std::f32::consts::FRAC_PI_2;
 
@@ -40,6 +40,8 @@ pub enum Id {
     Unit(UnitKind),
     /// A Chariot Warrior who has stepped down to fight.
     Afoot,
+    /// Egypt's Royal Guard: Sherden taken into the king's service.
+    Sherden,
     /// Early or late architecture.
     Building(BuildingKind, bool),
     Scaffold(u8),
@@ -70,6 +72,16 @@ pub enum Prop {
     Era(u8),
 }
 
+impl Id {
+    /// How a unit looks among this people. Raiders belong to none.
+    pub fn of(k: UnitKind, civ: Option<Civ>) -> Id {
+        match (k, civ) {
+            (UnitKind::RoyalGuard, Some(Civ::Egypt)) => Id::Sherden,
+            _ => Id::Unit(k),
+        }
+    }
+}
+
 /// All models in a fixed order; the position is the GPU mesh index.
 pub fn all() -> Vec<(Id, Model)> {
     let mut v: Vec<(Id, Model)> = Vec::new();
@@ -79,6 +91,9 @@ pub fn all() -> Vec<(Id, Model)> {
     let mut m = Model::default();
     aegean_chariot(&mut m, true);
     v.push((Id::Afoot, m));
+    let mut m = Model::default();
+    sherden(&mut m, true);
+    v.push((Id::Sherden, m));
     for b in BuildingKind::ALL {
         for late in [false, true] {
             v.push((Id::Building(b, late), building(b, late)));
@@ -327,6 +342,113 @@ fn aegean_chariot(m0: &mut Model, afoot: bool) {
         });
     }
 }
+/// Stiff feathers, or reeds, standing up from a band.
+fn feathers(m: &mut Model, n: usize) {
+    m.cube(vec3(0.0, 0.825, 0.0), 0.215, 0.055, 0.215, BRONZE);
+    for i in 0..n {
+        let (s, c) = (i as f32 / n as f32 * std::f32::consts::TAU).sin_cos();
+        m.spike(vec3(s * 0.095, 0.875, c * 0.095), vec3(s * 0.140, 1.045, c * 0.140), 0.032, 0.022, if i % 2 == 0 { p(0xd9cba4) } else { p(0x8d3f2b) });
+    }
+}
+/// A pointed cap with two short horns that curve up from the brow, and for the king's guard a disc between them.
+fn horns(m: &mut Model, disc: bool) {
+    m.lathe(vec3(0.0, 0.80, 0.0), &[(0.140, 0.0), (0.134, 0.05), (0.096, 0.115), (0.012, 0.175)], 10, BRONZE);
+    m.lathe(vec3(0.0, 0.795, 0.0), &[(0.146, 0.0), (0.146, 0.022)], 10, p(0x8a5c38));
+    for s in [-1.0f32, 1.0] {
+        let pts = [vec3(s * 0.100, 0.875, 0.02), vec3(s * 0.165, 0.915, 0.025), vec3(s * 0.185, 0.985, 0.025), vec3(s * 0.160, 1.060, 0.020)];
+        for (i, r) in [0.028, 0.023, 0.016].into_iter().enumerate() {
+            m.spike(pts[i], pts[i + 1], r, r * if i == 2 { 0.15 } else { 0.76 }, TUSK);
+        }
+    }
+    if disc {
+        m.rod(vec3(0.0, 0.95, 0.0), vec3(0.0, 1.035, 0.0), 0.011, GOLD);
+        m.ball(vec3(0.0, 1.075, 0.0), vec3(0.050, 0.050, 0.020), 9, GOLD);
+    }
+}
+/// Body armour in bands that dip towards the middle, as the reliefs draw it.
+fn corselet(m: &mut Model, a: Paint, b: Paint) {
+    m.part(part::BODY);
+    for i in 0..5 {
+        let (y, c) = (0.485 + 0.036 * i as f32, if i % 2 == 0 { a } else { b });
+        for s in [-1.0f32, 1.0] {
+            m.rod(vec3(s * (0.118 + 0.007 * i as f32), y, 0.082), vec3(0.0, y - 0.045, 0.096), 0.014, c);
+            m.rod(vec3(s * (0.118 + 0.007 * i as f32), y, -0.082), vec3(0.0, y, -0.092), 0.014, c);
+        }
+    }
+}
+/// A Sherden, as a raider or as one of the Pharaoh's own guard.
+fn sherden(m0: &mut Model, guard: bool) {
+    let (kilt, hem, bands) = if guard { (LINEN, TEAMC, (PALE, GOLD)) } else { (p(0xc2a878), p(0x6b3a2a), (p(0x8f5a38), BRONZE)) };
+    let l = Look { tunic: if guard { TEAMC } else { p(0x9a7a56) }, trim: if guard { GOLD } else { TEAMC }, legs: SKIN, skin: SKIN };
+    body(m0, &l, 0.0, false);
+    corselet(m0, bands.0, bands.1);
+    m0.taper(vec3(0.0, 0.17, 0.0), (0.150, 0.115), (0.118, 0.090), 0.22, kilt);
+    m0.taper(vec3(0.0, 0.165, 0.0), (0.154, 0.119), (0.149, 0.114), 0.030, hem);
+    head(m0, SKIN, 0.0, None);
+    horns(m0.part(part::HEAD), guard);
+    arm(m0, false, &l, 0.0, |m, h| round_shield(m, h + vec3(-0.05, 0.05, 0.03), 0.23, if guard { TEAMC } else { p(0x7a4a2a) }, if guard { GOLD } else { BRONZE }));
+    arm(m0, true, &l, 0.0, |m, h| blade(m, h, 0.60, if guard { 0.032 } else { 0.028 }, if guard { PALE } else { BRONZE }));
+}
+/// Wachsmann's reading of the five ships at Medinet Habu: a galley of the Aegean kind, open along
+/// the rowers' gallery, with a light screen above it, a deck down the middle and a castle at
+/// either end. The same bird's head looks out from both. No oars are shown in the relief.
+fn raiders_ship(m0: &mut Model, horned: bool) {
+    const LEN: f32 = 0.96;
+    const BEAM: f32 = 0.29;
+    m0.kind |= 8;
+    hull(m0, LEN, BEAM, 0.18, 0.14, PITCH, DARKWOOD);
+    m0.part(part::BODY);
+    let half = |z: f32| BEAM * (1.0 - (z.abs() / LEN).powf(2.6)).max(0.03);
+    let both = |m: &mut Model, mut q: [Vec3; 4], c: Paint| {
+        m.face(&q, c);
+        q.reverse();
+        m.face(&q, c);
+    };
+    // Gallery and screen amidships.
+    let hide = p(0xa98a5e);
+    for s in [-1.0f32, 1.0] {
+        for i in 0..6 {
+            let (a, b) = (-0.48 + 0.16 * i as f32, -0.48 + 0.16 * (i + 1) as f32);
+            let at = |z: f32, y: f32| vec3(s * half(z), y, z);
+            m0.rod(at(a, 0.30), at(b, 0.30), 0.013, WOOD);
+            both(m0, [at(a, 0.31), at(b, 0.31), at(b, 0.40), at(a, 0.40)], if i % 2 == 0 { hide } else { p(0x9a7b52) });
+            m0.rod(at(a, 0.17), at(a, 0.40), 0.010, WOOD);
+        }
+    }
+    m0.cube(vec3(0.0, 0.275, 0.0), 0.22, 0.025, 1.00, PALEWOOD);
+    for i in 0..5 {
+        m0.cube(vec3(0.0, 0.255, -0.40 + 0.20 * i as f32), 0.50, 0.020, 0.030, WOOD);
+    }
+    for z in [-1.0f32, 1.0] {
+        // Castle: a raised floor within planked sides that rise towards the post.
+        let steps = [0.48f32, 0.60, 0.72, 0.84, 0.94];
+        for (a, b) in steps.iter().zip(&steps[1..]).map(|(a, b)| (*a, *b)) {
+            let top = |t: f32| 0.43 + 0.30 * (t - 0.48).powi(2) + 0.05;
+            both(m0, [vec3(-half(a), 0.29, z * a), vec3(-half(b), 0.29, z * b), vec3(half(b), 0.29, z * b), vec3(half(a), 0.29, z * a)], PALEWOOD);
+            for s in [-1.0f32, 1.0] {
+                let at = |t: f32, y: f32| vec3(s * half(t) * 1.02, y, z * t);
+                both(m0, [at(a, 0.17), at(b, 0.17), at(b, top(b)), at(a, top(a))], WOOD);
+                m0.rod(at(a, top(a)), at(b, top(b)), 0.012, TEAMC);
+            }
+        }
+        m0.spike(vec3(0.0, 0.10, z * 0.93), vec3(0.0, 0.78, z * 0.99), 0.060, 0.040, DARKWOOD);
+        m0.ball(vec3(0.0, 0.83, z * 1.02), vec3(0.055, 0.062, 0.095), 8, p(0x6b4630));
+        m0.spike(vec3(0.0, 0.83, z * 1.08), vec3(0.0, 0.79, z * 1.27), 0.034, 0.006, OCHRE_WOOD);
+    }
+    let l = Look { tunic: if horned { p(0x9a7a56) } else { p(0x7d4a35) }, trim: TEAMC, legs: SKIN, skin: SKIN };
+    for (i, (x, z, yaw)) in [(0.0, 0.66f32, 0.0), (0.02, 0.30, -0.5), (-0.02, -0.26, 0.6), (0.0, -0.64, 0.2)].into_iter().enumerate() {
+        crew(m0, vec3(x, 0.29, z), yaw, &l, [Some(vec3(-0.20, 0.46, 0.14)), Some(vec3(0.20, 0.50, 0.12))], |m| {
+            corselet(m, if horned { p(0x8f5a38) } else { LINEN }, BRONZE);
+            if horned { horns(m, false) } else { feathers(m, 8) }
+            if i % 3 == 0 {
+                round_shield(m, vec3(-0.22, 0.50, 0.14), if horned { 0.19 } else { 0.16 }, p(0x4a3326), BRONZE);
+            }
+            m.spike(vec3(0.20, 0.50, 0.12), vec3(0.24, 1.02, 0.22), 0.026, 0.004, BRONZE);
+        });
+    }
+    rig(m0, 1.40, 0.52, 0.52, true);
+    steer(m0, 0.27, -0.78);
+}
 /// Planked hull with its waterline at the origin: half length, half beam, height of the side, rise at the ends.
 fn hull(m: &mut Model, len: f32, beam: f32, side: f32, rise: f32, skin: Paint, deck: Paint) {
     m.part(part::BODY);
@@ -477,23 +599,17 @@ fn unit(k: UnitKind) -> Model {
             // a kilt with a pointed hem and a long blade made for slashing.
             let l = Look { tunic: p(0x7d4a35), trim: TEAMC, legs: SKIN, skin: SKIN };
             body(m0, &l, 0.0, false);
-            m0.part(part::BODY);
-            for i in 0..5 {
-                m0.rod(vec3(-0.13, 0.47 + 0.036 * i as f32, 0.088), vec3(0.13, 0.47 + 0.036 * i as f32, 0.088), 0.013, if i % 2 == 0 { LINEN } else { BRONZE });
-            }
+            corselet(m0, LINEN, BRONZE);
             m0.taper(vec3(0.0, 0.17, 0.0), (0.155, 0.118), (0.118, 0.090), 0.22, p(0xa9773f));
             for s in [-1.0f32, 1.0] {
                 m0.taper(vec3(s * 0.08, 0.10, 0.10), (0.004, 0.006), (0.055, 0.012), 0.10, TEAMC);
             }
             head(m0, SKIN, 0.0, None);
-            m0.part(part::HEAD).cube(vec3(0.0, 0.825, 0.0), 0.215, 0.055, 0.215, BRONZE);
-            for i in 0..12 {
-                let (s, c) = (i as f32 / 12.0 * std::f32::consts::TAU).sin_cos();
-                m0.spike(vec3(s * 0.095, 0.875, c * 0.095), vec3(s * 0.140, 1.045, c * 0.140), 0.032, 0.022, if i % 2 == 0 { p(0xd9cba4) } else { p(0x8d3f2b) });
-            }
+            feathers(m0.part(part::HEAD), 12);
             arm(m0, false, &l, 0.0, |m, h| round_shield(m, h + vec3(-0.05, 0.05, 0.02), 0.19, p(0x4a3326), BRONZE));
             arm(m0, true, &l, 0.0, |m, h| blade(m, h, 0.56, 0.026, BRONZE));
         }
+        HornedRaider => sherden(m0, false),
         LandRaider => {
             // Nobody drew them for certain. This is how Egyptians drew their neighbours to the
             // north-east: a long robe, a beard, and long hair held by a band.
@@ -515,38 +631,8 @@ fn unit(k: UnitKind) -> Model {
                 m.spike(h + vec3(0.0, 0.0, 0.54), h + vec3(0.0, 0.0, 0.70), 0.032, 0.002, BRONZE);
             });
         }
-        RaiderShip => {
-            // The same bird's head looks out from both ends; no oars are shown in the relief.
-            m0.kind |= 8;
-            hull(m0, 0.96, 0.29, 0.22, 0.14, PITCH, WOOD);
-            m0.part(part::BODY);
-            for z in [-1.0f32, 1.0] {
-                m0.spike(vec3(0.0, 0.10, z * 0.92), vec3(0.0, 0.78, z * 0.99), 0.060, 0.040, DARKWOOD);
-                m0.ball(vec3(0.0, 0.83, z * 1.02), vec3(0.055, 0.062, 0.095), 8, p(0x6b4630));
-                m0.spike(vec3(0.0, 0.83, z * 1.08), vec3(0.0, 0.79, z * 1.27), 0.034, 0.006, OCHRE_WOOD);
-                m0.cube(vec3(0.0, 0.20, z * 0.70), 0.30, 0.16, 0.24, WOOD);
-            }
-            for s in [-1.0f32, 1.0] {
-                for i in 0..5 {
-                    let z = -0.44 + 0.22 * i as f32;
-                    let x = s * 0.29 * (1.0 - (z.abs() / 0.96).powf(2.6));
-                    m0.with(Mat4::from_translation(vec3(x + s * 0.015, 0.25, z)) * Mat4::from_rotation_z(-s * FRAC_PI_2), |m| { m.lathe(O, &[(0.095, 0.0), (0.090, 0.02), (0.03, 0.035)], 10, if i % 2 == 0 { TEAMC } else { p(0x6d4b32) }); });
-                }
-            }
-            let l = Look { tunic: p(0x7d4a35), trim: TEAMC, legs: SKIN, skin: SKIN };
-            for (x, z, yaw) in [(0.0, 0.70f32, 0.0), (-0.10, 0.28, -0.5), (0.11, -0.20, 0.6), (0.0, -0.70, 0.2)] {
-                crew(m0, vec3(x, if z.abs() > 0.6 { 0.36 } else { 0.12 }, z), yaw, &l, [Some(vec3(-0.18, 0.44, 0.14)), Some(vec3(0.20, 0.50, 0.12))], |m| {
-                    m.cube(vec3(0.0, 0.825, 0.0), 0.215, 0.05, 0.215, BRONZE);
-                    for i in 0..8 {
-                        let (s, c) = (i as f32 / 8.0 * std::f32::consts::TAU).sin_cos();
-                        m.spike(vec3(s * 0.09, 0.87, c * 0.09), vec3(s * 0.13, 1.02, c * 0.13), 0.036, 0.026, if i % 2 == 0 { p(0xd9cba4) } else { p(0x8d3f2b) });
-                    }
-                    m.spike(vec3(0.20, 0.50, 0.12), vec3(0.24, 1.02, 0.22), 0.026, 0.004, BRONZE);
-                });
-            }
-            rig(m0, 1.32, 0.52, 0.56, true);
-            steer(m0, 0.27, -0.78);
-        }
+        RaiderShip => raiders_ship(m0, false),
+        HornedShip => raiders_ship(m0, true),
         Swordsman => {
             body(m0, &FOLK, 0.0, false);
             m0.part(part::BODY).taper(vec3(0.0, 0.44, 0.0), (0.124, 0.096), (0.165, 0.11), 0.21, BRONZE);

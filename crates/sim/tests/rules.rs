@@ -354,7 +354,7 @@ fn each_people_has_its_strengths() {
     for c in Civ::ALL {
         let has = |k: UnitKind| at(c).can_train(0, k) != Err(No::People);
         assert_eq!([Chariot, ChariotWarrior].map(has), if matches!(c, Civ::Mycenae | Civ::Crete) { [false, true] } else { [true, false] }, "{c:?}");
-        assert!([Gazelle, SeaRaider, RaiderShip, LandRaider].into_iter().all(|k| !has(k)), "{c:?}");
+        assert!([Gazelle, SeaRaider, RaiderShip, HornedRaider, HornedShip, LandRaider].into_iter().all(|k| !has(k)), "{c:?}");
     }
     assert_eq!(GreatShield.def().cost[Res::Metal as usize], 0, "Crete has no copper of its own");
 }

@@ -751,8 +751,8 @@ fn unit_pictures_fill_their_buttons() {
     let (w, h) = (sheet.width(), sheet.height());
     let px = b.c.g.read(&sheet, 4);
     keep("pictures", w, h, &px);
-    for k in UnitKind::ALL {
-        let c = cells[&M::Unit(k)];
+    for (k, id) in UnitKind::ALL.map(|k| (k, M::Unit(k))).into_iter().chain([(UnitKind::RoyalGuard, M::Sherden)]) {
+        let c = cells[&id];
         let (x0, y0) = ((c[0] * w as f32).round() as u32, (c[1] * h as f32).round() as u32);
         let drawn = |x: u32, y: u32| px[(((y0 + y) * w + x0 + x) * 4 + 3) as usize] > 8;
         let edge = (0..ICON).filter(|i| drawn(*i, 0) || drawn(*i, ICON - 1) || drawn(0, *i) || drawn(ICON - 1, *i)).count();
@@ -761,6 +761,44 @@ fn unit_pictures_fill_their_buttons() {
         let cols = (0..ICON).filter(|x| (0..ICON).any(|y| drawn(*x, y))).count();
         assert!(rows.max(cols) as u32 > ICON * 6 / 10, "the {} is small on its button: {cols} x {rows}", k.def().name);
     }
+}
+
+/// Two dresses among the Sea Peoples, as on the walls of Medinet Habu, and one of them in the Pharaoh's guard.
+#[test]
+fn raiders_and_guards_are_dressed_as_on_the_reliefs() {
+    let mut cfg = duel(12);
+    cfg.map = MapKind::OpenSteppe;
+    cfg.reveal = true;
+    cfg.seats = vec![Seat { civ: Civ::Egypt, ai: None }, Seat { civ: Civ::Hatti, ai: None }];
+    let mut b = Bot::play("dress", cfg);
+    let g = b.game();
+    let n = g.w.map.n / 2;
+    let (x, y) = g.w.map.nearest_free(n, n, None, 30).unwrap();
+    let who = g.w.raiders();
+    // In rows across the screen: the raiders in front, a guard of Egypt and one of Hatti behind.
+    let row = [[(who, UnitKind::HornedRaider), (who, UnitKind::SeaRaider)], [(0, UnitKind::RoyalGuard), (1, UnitKind::RoyalGuard)]];
+    let mut ids = Vec::new();
+    for (r, kinds) in row.into_iter().enumerate() {
+        for c in 0..4 {
+            let (p, k) = kinds[c as usize / 2];
+            let (c, r) = (c * 900 - 1350, 700 - r as i32 * 1500);
+            ids.push((p, k, g.w.spawn(p, k, V2 { x: x * ONE + c + r, y: y * ONE - c + r })));
+        }
+    }
+    g.paused = true;
+    g.goal.dist = 6.0;
+    g.look_at(V2::tile(x, y));
+    b.run(45);
+    for (id, n) in [(M::Unit(UnitKind::HornedRaider), 2), (M::Unit(UnitKind::SeaRaider), 2), (M::Sherden, 2), (M::Unit(UnitKind::RoyalGuard), 2)] {
+        let m = b.c.r.mesh(id);
+        assert_eq!(b.game().scene.moving.iter().filter(|i| i.mesh == m).count(), n, "{id:?}");
+    }
+    let guard = ids.iter().find(|(p, k, _)| (*p, *k) == (0, UnitKind::RoyalGuard)).unwrap().2;
+    b.game().sel = vec![guard];
+    assert_eq!(b.game().pic(UnitKind::RoyalGuard), M::Sherden, "the button shows the same man");
+    b.shot("dress");
+    b.game().sel = vec![ids[0].2];
+    b.shot("dress-raider");
 }
 
 /// Around the Aegean a warrior rides to the fight and steps down for it.

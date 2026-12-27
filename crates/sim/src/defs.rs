@@ -155,6 +155,8 @@ pub enum UnitKind {
     LandRaider,
     ChariotWarrior,
     GreatShield,
+    HornedRaider,
+    HornedShip,
 }
 
 pub struct UnitDef {
@@ -203,19 +205,31 @@ const SHIP: UnitDef = UnitDef {
 pub const RADIUS_MAX: i32 = 640;
 
 impl UnitKind {
-    pub const ALL: [UnitKind; 26] = [
+    pub const ALL: [UnitKind; 28] = [
         UnitKind::Settler, UnitKind::Levy, UnitKind::Spearman, UnitKind::Swordsman, UnitKind::RoyalGuard,
         UnitKind::Slinger, UnitKind::Archer, UnitKind::Outrunner, UnitKind::Chariot, UnitKind::Ram,
         UnitKind::SiegeTower, UnitKind::NubianBowman, UnitKind::PanoplyBearer, UnitKind::Sapper, UnitKind::Maryannu,
         UnitKind::Gazelle, UnitKind::FishingBoat, UnitKind::Merchantman, UnitKind::Galley, UnitKind::BoardingShip, UnitKind::HeavyChariot,
         UnitKind::SeaRaider, UnitKind::RaiderShip, UnitKind::LandRaider, UnitKind::ChariotWarrior, UnitKind::GreatShield,
+        UnitKind::HornedRaider, UnitKind::HornedShip,
     ];
     pub fn def(self) -> &'static UnitDef {
         &UNITS[self as usize]
     }
     /// Peoples train it. The rest are wild, or come uninvited.
     pub fn trained(self) -> bool {
-        !matches!(self, UnitKind::Gazelle | UnitKind::SeaRaider | UnitKind::RaiderShip | UnitKind::LandRaider)
+        !matches!(self, UnitKind::Gazelle | UnitKind::LandRaider) && !self.sea_people()
+    }
+    /// One of the Sea Peoples, or a ship of theirs.
+    pub fn sea_people(self) -> bool {
+        matches!(self, UnitKind::SeaRaider | UnitKind::RaiderShip | UnitKind::HornedRaider | UnitKind::HornedShip)
+    }
+    /// What this people would say of it.
+    pub fn desc(self, c: Civ) -> &'static str {
+        match (self, c) {
+            (UnitKind::RoyalGuard, Civ::Egypt) => "Sherden from over the sea, once taken captive, now sworn to guard the king.",
+            _ => self.def().desc,
+        }
     }
     /// This people can train it, once its era comes.
     pub fn open_to(self, c: Civ) -> bool {
@@ -249,7 +263,16 @@ impl UnitKind {
     }
 }
 
-static UNITS: [UnitDef; 26] = [
+/// Nothing says that the feathered and the horned fought differently, so here they do not.
+const RAIDER: UnitDef = UnitDef {
+    hp: 82, atk: 10, armor: [1, 3], speed: spd(112), bonus: &[(Class::Spear, 3), (Class::Building, 7)], cost: [55, 0, 0, 30], era: Era::Great, ..BASE
+};
+const RAIDERS_SHIP: UnitDef = UnitDef {
+    hp: 190, speed: spd(185), atk: 10, reload: 40, range: ONE * 6 / 10, armor: [2, 6], hold: 10, bonus: &[(Class::Ship, 10), (Class::Building, 6)],
+    cost: [0, 100, 0, 0], era: Era::Great, ..SHIP
+};
+
+static UNITS: [UnitDef; 28] = [
     UnitDef { name: "Settler", desc: "Gathers, builds and repairs. The root of everything.", class: Class::Worker, hp: 32,
         speed: spd(115), sight: 6, atk: 3, reload: 32, bonus: &[(Class::Beast, 5)], radius: 260, cost: [50, 0, 0, 0],
         train: 380, from: BuildingKind::Palace, ..BASE },
@@ -308,10 +331,8 @@ static UNITS: [UnitDef; 26] = [
         atk: 9, dmg: Dmg::Pierce, range: ONE * 7 / 2, reload: 32, shot: Some(ShotKind::Arrow), armor: [3, 5], speed: spd(165), sight: 8,
         radius: 400, bonus: &[(Class::Archer, 5)],
         cost: [95, 0, 0, 60], train: 600, era: Era::Late, from: BuildingKind::Stables, civ: Some(Civ::Hatti), ..BASE },
-    UnitDef { name: "Sea Raider", desc: "One of the peoples of the sea, with a long slashing sword. Nobody knows whence.", hp: 82, atk: 10, armor: [1, 3],
-        speed: spd(112), bonus: &[(Class::Spear, 3), (Class::Building, 7)], cost: [55, 0, 0, 30], era: Era::Great, ..BASE },
-    UnitDef { name: "Raiders' Ship", desc: "A bird's head at either end, and ten raiders aboard.", hp: 190, speed: spd(185), atk: 10, reload: 40,
-        range: ONE * 6 / 10, armor: [2, 6], hold: 10, bonus: &[(Class::Ship, 10), (Class::Building, 6)], cost: [0, 100, 0, 0], era: Era::Great, ..SHIP },
+    UnitDef { name: "Feathered Raider", desc: "Of the Peleset, the Tjekker or their allies, with a long slashing sword. Nobody knows whence.", ..RAIDER },
+    UnitDef { name: "Raiders' Ship", desc: "A bird's head at either end, and ten feathered raiders aboard.", ..RAIDERS_SHIP },
     UnitDef { name: "Overland Raider", desc: "Out of the dry lands or the mountains: Aramaean, Sutian or Mushki.", hp: 76, atk: 9, armor: [1, 2],
         range: ONE * 75 / 100, speed: spd(120), bonus: &[(Class::Rider, 6), (Class::Building, 6)], cost: [55, 0, 0, 20], era: Era::Great, ..BASE },
     UnitDef { name: "Chariot Warrior", desc: "Rides to the fight, then steps down with spear and shield. Runs down archers.", class: Class::Rider, hp: 110,
@@ -320,6 +341,8 @@ static UNITS: [UnitDef; 26] = [
     UnitDef { name: "Great Shield", desc: "Minoan with a long spear, behind a man-high shield of hide and wicker. Slow; arrows hardly harm it.", class: Class::Spear, hp: 60,
         atk: 5, range: ONE * 9 / 10, armor: [0, 5], speed: spd(92), bonus: &[(Class::Rider, 18)], cost: [55, 40, 0, 0], train: 440,
         era: Era::Middle, civ: Some(Civ::Crete), ..BASE },
+    UnitDef { name: "Horned Raider", desc: "Of the Sherden, or perhaps the Shekelesh, with a long tapering sword. Nobody knows whence.", ..RAIDER },
+    UnitDef { name: "Raiders' Ship", desc: "A bird's head at either end, and ten horned raiders aboard.", ..RAIDERS_SHIP },
 ];
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]

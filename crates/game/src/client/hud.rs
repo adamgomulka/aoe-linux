@@ -6,7 +6,7 @@ use super::store::Slot;
 use super::Screen;
 use crate::render::models::{Id as M, Prop};
 use crate::render::{gpu::Gpu, ui::*, world::*};
-use crate::scene::{ground, team_rgb};
+use crate::scene::{civ_of, ground, team_rgb};
 use cc_sim::fall;
 use cc_sim::units::Order;
 use cc_sim::*;
@@ -300,14 +300,15 @@ impl Game {
         let tx = x + 152.0;
         if let Some(u) = self.sel.first().and_then(|i| self.w.units.get(*i)).cloned() {
             let d = u.kind.def();
-            cx.icon(M::Unit(u.kind), big.inset(2.0), WHITE);
+            let civ = civ_of(&self.w, u.owner);
+            cx.icon(M::of(u.kind, civ), big.inset(2.0), WHITE);
             let nw = cx.text(Font::Title, 29.0, tx, y - 4.0, BONE, d.name);
             if u.owner != self.me && u.owner != GAIA {
                 cx.ui.frame(R::new(tx + nw + 16.0, y + 7.0, 14.0, 14.0), livery(&self.w, u.owner), INK, 3.0, 1.0);
                 let who = match u.kind {
                     _ if u.owner != self.w.raiders() => self.pname(u.owner),
                     UnitKind::Levy | UnitKind::Slinger => "Rebel".into(),
-                    UnitKind::SeaRaider | UnitKind::RaiderShip => "Sea Peoples".into(),
+                    k if k.sea_people() => "Sea Peoples".into(),
                     _ => self.pname(u.owner),
                 };
                 cx.text(Font::Body, 19.0, tx + nw + 38.0, y + 3.0, DIM, &who);
@@ -336,11 +337,11 @@ impl Game {
                 if d.hold > 0 {
                     let w = cx.text(Font::Bold, 19.0, tx, y + 114.0, BONE, &format!("Aboard: {} of {}", u.aboard(), d.hold));
                     for (i, c) in u.cargo.iter().enumerate() {
-                        cx.icon(M::Unit(c.kind), R::new(tx + w + 14.0 + i as f32 * 36.0, y + 106.0, 34.0, 34.0), WHITE);
+                        cx.icon(M::of(c.kind, civ), R::new(tx + w + 14.0 + i as f32 * 36.0, y + 106.0, 34.0, 34.0), WHITE);
                     }
                 }
             } else {
-                cx.para(18.0, tx, y + 88.0, q.w - 190.0, DIM, d.desc);
+                cx.para(18.0, tx, y + 88.0, q.w - 190.0, DIM, civ.map_or(d.desc, |c| u.kind.desc(c)));
             }
         } else if let Some(b) = self.building().cloned() {
             self.one_building(cx, &b, q, big);
@@ -386,7 +387,7 @@ impl Game {
         let me = &self.w.players[self.me as usize];
         for (i, j) in b.queue.iter().enumerate() {
             let (icon, name) = match j.what {
-                Work::Train(k) => (M::Unit(k), k.def().name),
+                Work::Train(k) => (self.pic(k), k.def().name),
                 Work::Tech(t) => (M::Prop(Prop::Tech(t)), t.def().name),
                 Work::Era(e) => (M::Prop(Prop::Era(e as u8)), e.name()),
             };
@@ -415,6 +416,11 @@ impl Game {
         }
     }
 
+    /// Picture of a unit of our own.
+    pub fn pic(&self, k: UnitKind) -> M {
+        M::of(k, civ_of(&self.w, self.me))
+    }
+
     fn crowd(&mut self, cx: &mut Cx, q: R) {
         let cols = (q.w / 54.0) as usize;
         let room = cols * 2;
@@ -424,7 +430,7 @@ impl Game {
                 let c = R::new(q.x + (i % cols) as f32 * 54.0, q.y + (i / cols) as f32 * 72.0, 50.0, 66.0);
                 let hot = cx.hot(c);
                 cx.ui.frame(c, if hot { CELL_HI } else { CELL }, if hot { OCHRE } else { LINE }, 4.0, 1.5);
-                cx.icon(M::Unit(k), R::new(c.x + 1.0, c.y + 1.0, 48.0, 48.0), WHITE);
+                cx.icon(self.pic(k), R::new(c.x + 1.0, c.y + 1.0, 48.0, 48.0), WHITE);
                 cx.bar(R::new(c.x + 5.0, c.y + 53.0, 40.0, 7.0), f, hp_color(f));
                 if hot && cx.click {
                     cx.click = false;
@@ -455,7 +461,7 @@ impl Game {
             let c = R::new(q.x + i as f32 * 92.0, q.y + 8.0, 86.0, 118.0);
             let hot = cx.hot(c);
             cx.ui.frame(c, if hot { CELL_HI } else { CELL }, if hot { OCHRE } else { LINE }, 4.0, 1.5);
-            cx.icon(M::Unit(k), R::new(c.x + 3.0, c.y + 1.0, 80.0, 80.0), WHITE);
+            cx.icon(self.pic(k), R::new(c.x + 3.0, c.y + 1.0, 80.0, 80.0), WHITE);
             cx.center(Font::Bold, 21.0, c.x + 43.0, c.y + 76.0, BONE, &n.to_string());
             let f = hp as f32 / max as f32;
             cx.bar(R::new(c.x + 7.0, c.y + 104.0, 72.0, 7.0), f, hp_color(f));

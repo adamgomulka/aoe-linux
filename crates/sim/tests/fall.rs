@@ -223,17 +223,51 @@ fn assyria_and_babylonia_are_raided_overland() {
             for wave in 1..3 {
                 w.send_raiders(0, wave);
             }
+            let archers = w.units.iter().filter(|u| u.owner == w.raiders()).flat_map(|u| u.cargo.iter().chain([u])).any(|u| u.kind == UnitKind::Archer);
             let has = |k: UnitKind| w.units.iter().any(|u| u.owner == w.raiders() && (u.kind == k || u.cargo.iter().any(|c| c.kind == k)));
             let tribes = matches!(civ, Civ::Assyria | Civ::Babylon) && map != MapKind::BrokenIsles;
             assert_eq!(w.overland(0), tribes, "{map:?} {civ:?}");
-            assert_eq!([UnitKind::LandRaider, UnitKind::SeaRaider].map(has), [tribes, !tribes], "{map:?} {civ:?}");
+            assert_eq!([UnitKind::LandRaider, UnitKind::SeaRaider, UnitKind::HornedRaider].map(has), [tribes, !tribes, !tribes], "{map:?} {civ:?}");
+            assert_eq!(archers, tribes, "{map:?} {civ:?}: the Sea Peoples bring no bows");
             if tribes {
-                assert!(!has(UnitKind::RaiderShip), "{map:?} {civ:?}: they came by ship");
+                assert!(!w.units.iter().any(|u| u.kind.sea()), "{map:?} {civ:?}: they came by ship");
                 let n = w.map.n;
                 let edge = |u: &Unit| [u.pos.tx(), u.pos.ty()].iter().map(|v| (*v).min(n - 1 - v)).min().unwrap();
                 assert!(w.units.iter().filter(|u| u.kind == UnitKind::LandRaider).all(|u| edge(u) < 12), "{map:?} {civ:?}: they come in over the edge of the map");
             }
         }
+    }
+}
+
+/// Every ship at Medinet Habu carries one people: three crews in feathers, two in horns. On land all wear feathers.
+#[test]
+fn each_ship_of_raiders_has_a_crew_of_one_dress() {
+    use UnitKind::{HornedRaider, HornedShip, RaiderShip, SeaRaider};
+    let mut w = world(MapKind::MiddleSea, [Civ::Mycenae, Civ::Hatti], true);
+    for i in 0..150 {
+        let s = w.players[0].start;
+        if let Some((x, y)) = w.map.nearest_free(s.0 + i % 9, s.1 + i / 9, None, 30) {
+            w.spawn(0, UnitKind::Settler, V2::tile(x, y));
+        }
+    }
+    w.step(&[]);
+    for wave in 1..3 {
+        let old: Vec<_> = w.units.iter().map(|u| u.id).collect();
+        w.send_raiders(0, wave);
+        let new: Vec<&Unit> = w.units.iter().filter(|u| !old.contains(&u.id)).collect();
+        let (ships, walkers): (Vec<&Unit>, Vec<&Unit>) = new.into_iter().partition(|u| u.kind.sea());
+        assert!(ships.len() > 1, "wave {wave}: {} ships", ships.len());
+        for s in &ships {
+            let crew = if s.kind == HornedShip { HornedRaider } else { SeaRaider };
+            assert!(!s.cargo.is_empty() && s.cargo.iter().all(|u| u.kind == crew), "wave {wave}: a mixed crew");
+        }
+        let n = |k: UnitKind| ships.iter().filter(|s| s.kind == k).count();
+        if wave == 1 {
+            assert_eq!(n(RaiderShip), 0, "the Sherden lead the first wave");
+        } else {
+            assert!(n(HornedShip) > 0 && n(RaiderShip) >= n(HornedShip));
+        }
+        assert!(walkers.iter().all(|u| u.kind == SeaRaider) && walkers.is_empty() == (wave == 1));
     }
 }
 

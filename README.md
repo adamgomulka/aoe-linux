@@ -61,6 +61,8 @@ cargo run --release
 | **Assyrians** | Armour and plunder | Sapper, who undermines walls | Hold firm |
 | **Babylonians** | Fields, clay, faster learning | | Hold firm |
 
+Egypt's Royal Guard are Sherden in horned helmets, sea raiders taken into the king's service.
+
 In place of the War Chariot, Mycenaeans and Minoans have the Chariot Warrior, who rides to the
 fight and steps down to strike.
 
@@ -69,7 +71,7 @@ three map sizes. There is no multiplayer yet.
 
 ### The sea
 
-![Raiders, a Merchantman, a Galley and fishing boats at a harbour](docs/ships.jpg)
+![Two raiders' ships, a Merchantman, a Galley and a fishing boat at a harbour](docs/ships.jpg)
 
 A Harbour launches four ships: the **Fishing Boat**, the **Merchantman**, which carries ten
 people, the **Galley**, full of archers, and the **Boarding Ship**, which grapples and boards.
@@ -80,7 +82,7 @@ Two lands are made for ships: the **Middle Sea**, with everyone around one shore
 
 ### The collapse
 
-![Raiders from the sea come ashore](docs/raiders.jpg)
+![Sea Peoples in feathered crowns and horned helmets come ashore](docs/raiders.jpg)
 
 Two minutes after the first people becomes Great Kings, or by the 47th minute whatever
 happens, the troubles start. They strike everyone and last thirteen minutes:

@@ -256,6 +256,10 @@ impl World {
 
     /// A band makes for one people, by ship where there is sea, overland where there is
     /// not, and by both ways in the second wave, as Ramses III tells it.
+    ///
+    /// The reliefs at Medinet Habu show no bow among the Sea Peoples. In the battle on land all
+    /// wear feathers; at sea three crews do and two wear horns, never mixed aboard one ship.
+    /// The first wave, led by the Sherden, comes in horns.
     pub fn send_raiders(&mut self, p: u8, wave: i32) {
         let pl = &self.players[p as usize];
         let start = V2::tile(pl.start.0, pl.start.1);
@@ -304,7 +308,12 @@ impl World {
             _ => return,
         };
         let who = self.raiders();
-        let kind = |i: i32| if i % 4 == 3 { UnitKind::Archer } else if tribes { UnitKind::LandRaider } else { UnitKind::SeaRaider };
+        let kind = |i: i32| match tribes {
+            true if i % 4 == 3 => UnitKind::Archer,
+            true => UnitKind::LandRaider,
+            false if wave == 1 => UnitKind::HornedRaider,
+            false => UnitKind::SeaRaider,
+        };
         let aim = |from: V2| town.iter().copied().min_by_key(|t| t.dist2(from)).unwrap();
         if by_land > 0 && let Some((x, y)) = gate {
             let mut band = Vec::new();
@@ -321,9 +330,10 @@ impl World {
             for k in 0..(by_sea + hold - 1) / hold {
                 let Some((a, b)) = self.map.nearest(true, x + 2 * (k % 3) - 2, y + 2 * (k / 3), Some(main), 8) else { continue };
                 let at = V2::tile(a, b);
-                let ship = self.spawn(who, UnitKind::RaiderShip, at);
-                for i in k * hold..((k + 1) * hold).min(by_sea) {
-                    let id = self.spawn(who, kind(i), at);
+                let (vessel, crew) = if wave == 1 || k % 2 == 1 { (UnitKind::HornedShip, UnitKind::HornedRaider) } else { (UnitKind::RaiderShip, UnitKind::SeaRaider) };
+                let ship = self.spawn(who, vessel, at);
+                for _ in k * hold..((k + 1) * hold).min(by_sea) {
+                    let id = self.spawn(who, crew, at);
                     let u = self.units.take(id.idx()).unwrap();
                     self.units.get_mut(ship).unwrap().cargo.push(u);
                 }

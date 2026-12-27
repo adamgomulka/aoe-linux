@@ -959,7 +959,7 @@ impl Game {
             let me = self.me;
             for (i, k) in b.kind.trains().filter(|k| k.open_to(self.w.players[me as usize].civ)).enumerate() {
                 let d = k.def();
-                let mut c = cell(i, M::Unit(k), d.name, d.desc, Act::Train(k));
+                let mut c = cell(i, self.pic(k), d.name, k.desc(self.w.players[me as usize].civ), Act::Train(k));
                 c.cost = Some(self.w.unit_cost(me, k));
                 c.block = self.w.can_train(me, k).err().map(no_text);
                 let n = b.queue.iter().filter(|j| j.what == Work::Train(k)).count();
