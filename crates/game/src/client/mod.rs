@@ -12,6 +12,7 @@ mod lore;
 pub mod menu;
 pub mod reel;
 pub mod store;
+mod talk;
 pub mod tales;
 
 use crate::audio::{Audio, Sfx};
@@ -35,6 +36,7 @@ pub enum Btn {
 #[derive(Copy, Clone, Debug)]
 pub enum Ev {
     Key(KeyCode, bool),
+    Letter(char),
     Button(Btn, bool),
     /// Pointer position in pixels.
     Move(f32, f32),
@@ -172,7 +174,7 @@ impl Client {
                     self.io.held = [false; 3];
                 }
             }
-            Ev::Wheel(_) => {}
+            Ev::Wheel(_) | Ev::Letter(_) => {}
         }
         self.io.queue.push(e);
     }
@@ -274,13 +276,14 @@ impl Client {
         let has = |a: KeyCode, b: KeyCode| self.io.down.contains(&a) || self.io.down.contains(&b);
         let mut cx = Cx {
             g: &self.g, ui: &mut self.ui, au: &mut self.au, spots: &mut self.spots, m: [self.io.mouse[0] / s, self.io.mouse[1] / s],
-            click: false, rclick: false, up: false, held: self.io.held, wheel: 0.0, keys: Vec::new(),
-            shift: has(KeyCode::ShiftLeft, KeyCode::ShiftRight), ctrl: has(KeyCode::ControlLeft, KeyCode::ControlRight),
+            click: false, rclick: false, up: false, held: self.io.held, wheel: 0.0, keys: Vec::new(), typed: String::new(),
+            shift: has(KeyCode::ShiftLeft, KeyCode::ShiftRight), ctrl: has(KeyCode::ControlLeft, KeyCode::ControlRight), alt: has(KeyCode::AltLeft, KeyCode::AltRight),
             over: false, mute: false, tip: None, time: self.time,
         };
         for e in &evs {
             match e {
                 Ev::Key(k, true) => cx.keys.push(*k),
+                Ev::Letter(c) => cx.typed.push(*c),
                 Ev::Button(Btn::Left, true) => cx.click = true,
                 Ev::Button(Btn::Left, false) => cx.up = true,
                 Ev::Button(Btn::Right, true) => cx.rclick = true,
@@ -301,7 +304,7 @@ impl Client {
             hud::timings(&mut cx, &self.r, &self.g, &self.frame_ms, self.cpu_ms, self.game.as_ref().or(self.demo.as_ref()));
         }
         self.snap = keys.contains(&KeyCode::F12);
-        self.bare &= self.screen == Screen::Play && !keys.contains(&KeyCode::Escape);
+        self.bare &= self.screen == Screen::Play && !keys.contains(&KeyCode::Escape) && self.game.as_ref().is_none_or(|g| g.speech.is_none());
         if self.bare {
             cx.ui.wipe();
         }

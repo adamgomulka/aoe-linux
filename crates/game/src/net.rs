@@ -110,6 +110,38 @@ enum Say {
     Turn(Vec<(u8, Cmd)>),
     Pace { paused: bool, speed: f32 },
     World(Vec<u8>),
+    /// Guest to host: something to pass on to everyone, or to friends only.
+    Speak { word: Word, all: bool },
+    /// Host to guest: who said it is for the host to know.
+    Heard { from: u8, word: Word, all: bool },
+}
+/// What players say to each other. No part of the match itself.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Word {
+    Text(String),
+    /// Look here.
+    Look(V2),
+}
+/// The longest a message may be, in letters.
+pub const BREATH: usize = 120;
+/// Messages taken from one guest in five seconds.
+const CHATTER: u8 = 8;
+/// Can this letter be written?
+pub fn legible(c: char) -> bool {
+    !c.is_control() && c < '\u{180}'
+}
+impl Word {
+    /// Cut to what can be shown, whoever sent it. Nothing, if nothing is left.
+    fn clean(self, w: &World) -> Option<Word> {
+        match self {
+            Word::Text(t) => {
+                let t: String = t.chars().filter(|c| legible(*c)).take(BREATH).collect();
+                let t = t.trim();
+                (!t.is_empty()).then(|| Word::Text(t.into()))
+            }
+            Word::Look(at) => w.map.inside(at.tx(), at.ty()).then_some(Word::Look(at)),
+        }
+    }
 }
 #[derive(Copy, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Refusal {
@@ -188,13 +220,17 @@ struct Peer {
     /// The last step it has taken, and when it last said so.
     done: u32,
     heard: Instant,
+    /// When it last drew breath, and how much it has said since.
+    spoke: (Instant, u8),
 }
 
 /// Something the players should be told.
-#[derive(Copy, Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum News {
     Left(u8),
     Mended,
+    /// Who said it, what, and whether to everyone.
+    Word(u8, Word, bool),
 }
 
 pub struct Host {
@@ -236,7 +272,7 @@ impl Host {
                 // Strangers at the door do not get to fill the hall.
                 if self.peers.len() < 2 * MAX_PLAYERS && let Ok(link) = Link::new(sock, SMALL) {
                     let now = Instant::now();
-                    self.peers.push(Peer { link, seat: 0, known: false, since: now, done: 0, heard: now });
+                    self.peers.push(Peer { link, seat: 0, known: false, since: now, done: 0, heard: now, spoke: (now, 0) });
                 }
             }
         }
@@ -313,8 +349,20 @@ impl Host {
         (self.paused, self.speed) = (paused, speed);
         self.all(&Say::Pace { paused, speed });
     }
+    /// Pass something on to those it is meant for.
+    fn relay(&mut self, w: &World, from: u8, word: Word, all: bool) {
+        let Some(word) = word.clean(w) else { return };
+        let meant = |to: u8| to != from && (all || w.friends(from, to));
+        let b = Link::pack(&Say::Heard { from, word: word.clone(), all });
+        for p in self.peers.iter().filter(|p| meant(p.seat)) {
+            let _ = p.link.out.send(b.clone());
+        }
+        if meant(0) {
+            self.news.push(News::Word(from, word, all));
+        }
+    }
     fn poll(&mut self, w: &World) {
-        let mut pause = None;
+        let (mut pause, mut said) = (None, Vec::new());
         for p in &mut self.peers {
             while let Some(s) = p.link.hear() {
                 match s {
@@ -328,11 +376,23 @@ impl Host {
                         }
                     }
                     Say::Pause(on) => pause = Some(on),
+                    Say::Speak { word, all } => {
+                        if p.spoke.0.elapsed() > Duration::from_secs(5) {
+                            p.spoke = (Instant::now(), 0);
+                        }
+                        p.spoke.1 = p.spoke.1.saturating_add(1);
+                        if p.spoke.1 <= CHATTER {
+                            said.push((p.seat, word, all));
+                        }
+                    }
                     _ => {}
                 }
             }
             // Someone who says nothing for long while everybody waits is gone as well.
             p.link.gone |= !self.paused && w.tick > p.done + LAG && p.heard.elapsed() > PATIENCE;
+        }
+        for (from, word, all) in said {
+            self.relay(w, from, word, all);
         }
         while let Some(i) = self.peers.iter().position(|p| p.link.gone) {
             let p = self.peers.remove(i);
@@ -376,6 +436,7 @@ pub struct Guest {
     speed: f32,
     fresh: Option<World>,
     news: Vec<News>,
+    said: Vec<(u8, Word, bool)>,
 }
 impl Guest {
     /// Knock at a door: a name or a number, with or without a port.
@@ -398,7 +459,7 @@ impl Guest {
             };
             let _ = tx.send(find());
         });
-        Guest { asking: Some(rx), link: None, civ, seat: 0, table: None, failed: None, begun: None, turns: VecDeque::new(), paused: false, speed: 1.0, fresh: None, news: Vec::new() }
+        Guest { asking: Some(rx), link: None, civ, seat: 0, table: None, failed: None, begun: None, turns: VecDeque::new(), paused: false, speed: 1.0, fresh: None, news: Vec::new(), said: Vec::new() }
     }
     fn listen(&mut self) {
         if let Some(rx) = &self.asking && let Ok(r) = rx.try_recv() {
@@ -431,6 +492,7 @@ impl Guest {
                     self.fresh = Some(w);
                     self.news.push(News::Mended);
                 },
+                Say::Heard { from, word, all } if (from as usize) < MAX_PLAYERS => self.said.push((from, word, all)),
                 _ => {}
             }
         }
@@ -478,8 +540,17 @@ impl Session {
             }
             Session::Guest(g) => {
                 g.listen();
+                let said = std::mem::take(&mut g.said).into_iter().filter(|s| s.0 < w.peoples());
+                g.news.extend(said.filter_map(|(from, word, all)| Some(News::Word(from, word.clean(w)?, all))));
                 g.fresh.take()
             }
+        }
+    }
+    /// Say something to everyone, or to friends only.
+    pub fn speak(&mut self, w: &World, word: Word, all: bool) {
+        match self {
+            Session::Host(h) => h.relay(w, 0, word, all),
+            Session::Guest(g) => if let Some(l) = &g.link { l.say(&Say::Speak { word, all }) },
         }
     }
     /// Everyone's orders for the next step, or nothing if it has to wait.
@@ -764,6 +835,56 @@ mod tests {
             all[1].w.tick >= LAG
         });
         wait_for("the host", || all[0].step());
+    }
+
+    #[test]
+    fn words_reach_those_they_are_meant_for() {
+        let mut all = table(3, |t| t.foes = 0);
+        for s in &mut all {
+            // Two of them are friends.
+            s.w.ally(1, 2);
+        }
+        let mut heard: Vec<Vec<News>> = vec![Vec::new(); 4];
+        let mut hear = |all: &mut Vec<Seat>, what: &str, n: [usize; 4]| {
+            wait_for(what, || {
+                for (s, h) in all.iter_mut().zip(&mut heard) {
+                    let _ = s.s.poll(&s.w);
+                    h.extend(s.s.news());
+                }
+                heard.iter().map(|h| h.len()).eq(n)
+            });
+            // Nothing more comes after it.
+            std::thread::sleep(Duration::from_millis(60));
+            for (s, h) in all.iter_mut().zip(&mut heard) {
+                let _ = s.s.poll(&s.w);
+                h.extend(s.s.news());
+            }
+            assert!(heard.iter().map(|h| h.len()).eq(n), "{what}: {heard:?}");
+            std::mem::replace(&mut heard, vec![Vec::new(); 4])
+        };
+        let text = |t: &str| Word::Text(t.into());
+        let me: Vec<u8> = all.iter().map(|s| s.me).collect();
+        assert_eq!(me, [0, 1, 2, 3]);
+        let seat = &mut all[1];
+        seat.s.speak(&seat.w, text(" to\x07 all "), true);
+        assert_eq!(hear(&mut all, "a word to all", [1, 0, 1, 1])[3], [News::Word(1, text("to all"), true)]);
+        let seat = &mut all[1];
+        seat.s.speak(&seat.w, Word::Look(V2::tile(9, 9)), false);
+        assert_eq!(hear(&mut all, "a sign to a friend", [0, 0, 1, 0])[2], [News::Word(1, Word::Look(V2::tile(9, 9)), false)]);
+        // Neither empty words, nor places off the map, nor a speech.
+        let seat = &mut all[0];
+        for w in [text("  "), text("\u{4e00}"), Word::Look(V2::tile(-4, 900)), Word::Text("ha".repeat(4000))] {
+            seat.s.speak(&seat.w, w, true);
+        }
+        let got = hear(&mut all, "a long word", [0, 1, 1, 1]);
+        assert!(matches!(&got[3][0], News::Word(0, Word::Text(t), true) if t.len() == BREATH));
+        // Someone who will not stop is not passed on for ever.
+        let seat = &mut all[3];
+        for _ in 0..500 {
+            seat.s.speak(&seat.w, text("me!"), true);
+        }
+        let n = CHATTER as usize;
+        hear(&mut all, "enough of it", [n, n, n, 0]);
     }
 
     #[test]

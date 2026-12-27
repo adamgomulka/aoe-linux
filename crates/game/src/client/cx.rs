@@ -69,8 +69,11 @@ pub struct Cx<'a> {
     pub held: [bool; 3],
     pub wheel: f32,
     pub keys: Vec<KeyCode>,
+    /// Letters typed, as the keyboard's own layout has them.
+    pub typed: String,
     pub shift: bool,
     pub ctrl: bool,
+    pub alt: bool,
     /// Pointer is on a panel, so the world ignores it.
     pub over: bool,
     /// Widgets draw but do not react (something modal is on top).

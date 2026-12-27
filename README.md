@@ -125,6 +125,8 @@ allies against computer kings. Choose *Play Together*, then either host a match 
 listed. If the list stays empty, type the address shown on the host's screen.
 
 - The host picks the land and the terms, and sets the speed. Anyone can pause and go on.
+- Press Enter to write to the others. Tab chooses between everyone and your allies. Hold Alt and
+  click the land or the map to show your allies a place; Space takes them there.
 - Everyone needs the same version of the game. A different one is refused at the door.
 - When someone leaves, a computer king takes over their people. When the host leaves, each of the
   others can play on alone, and saves made in such a match open as matches against computers.
@@ -224,6 +226,7 @@ whose work it follows. Select anything during a match and press F2 to read about
 | `.`, H, Space | Next idle settler or fishing boat; your Palace; the latest alarm |
 | Delete | Destroy what is selected |
 | Click a rival's score | Send gifts or offer a treaty |
+| Enter; Alt + click | Write to the other players; show allies a place, on the land or the map |
 | P, + and - | Pause; change game speed |
 | F5, F9 | Quick save, quick load |
 | F1, F2 | Help; look up what is selected in the Archive |

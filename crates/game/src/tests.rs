@@ -1790,6 +1790,41 @@ fn two_play_together() {
     both(&mut host, &mut guest, "orders on both sides", &mut |a, b| [0, 1].into_iter().all(|p| moving(a, p) && moving(b, p)));
     both(&mut host, &mut guest, "ten seconds", &mut |a, b| a.game().w.tick > 220 && b.game().w.tick > 220);
     guest.shot("together-play");
+    // They talk. The letters are words now, not orders.
+    let write = |b: &mut Bot, t: &str| {
+        b.key(Enter);
+        for c in t.chars() {
+            b.c.event(Ev::Letter(c));
+            b.key(if c == 'b' { KeyB } else { KeyA });
+        }
+    };
+    let army = guest.game().sel.clone();
+    write(&mut guest, "Raiders by the north bank, hełp!!");
+    guest.key(Backspace);
+    assert_eq!(guest.game().speech, Some(("Raiders by the north bank, hełp!".into(), false)));
+    assert_eq!(guest.game().sel, army);
+    guest.shot("together-writing");
+    guest.key(Tab);
+    guest.key(Enter);
+    assert!(guest.game().speech.is_none());
+    let heard = |b: &mut Bot, t: &str| b.game().notes.iter().any(|n| n.text.ends_with(t));
+    both(&mut host, &mut guest, "a word", &mut |a, _| heard(a, ": Raiders by the north bank, hełp!"));
+    write(&mut host, "never sent");
+    host.key(Escape);
+    assert!(host.game().speech.is_none() && !host.game().menu);
+    // The host points at the guest's palace.
+    let there = home(&mut guest);
+    let at = host.aim(there);
+    host.c.event(Ev::Key(AltLeft, true));
+    host.button(Btn::Left, at.0, at.1);
+    host.c.event(Ev::Key(AltLeft, false));
+    both(&mut host, &mut guest, "a sign", &mut |_, b| b.game().looks.len() == 1);
+    let (at, _, who) = guest.game().looks[0];
+    assert!(who == 0 && at.dist(there) < 8 * ONE, "{at:?} is not near {there:?}");
+    guest.key(Space);
+    guest.run(20);
+    host.shot("together-heard");
+    guest.shot("together-look");
     // The guest stops the clock, and the menu alone does not.
     guest.key(KeyP);
     both(&mut host, &mut guest, "a pause", &mut |a, b| a.game().paused && b.game().paused);

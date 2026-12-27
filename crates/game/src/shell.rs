@@ -196,6 +196,9 @@ impl ApplicationHandler for Shell {
                 MouseScrollDelta::PixelDelta(p) => p.y as f32 / 60.0,
             })),
             WindowEvent::KeyboardInput { event, .. } => {
+                if event.state == ElementState::Pressed && let Some(t) = &event.text {
+                    t.chars().filter(|c| !c.is_control()).for_each(|c| l.client.event(Ev::Letter(c)));
+                }
                 if let PhysicalKey::Code(k) = event.physical_key
                     && !event.repeat
                 {

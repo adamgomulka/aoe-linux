@@ -133,6 +133,10 @@ pub struct Game {
     pub notes: Vec<Note>,
     marks: Vec<Mark>,
     pub pings: Vec<(V2, f32)>,
+    /// Places that players point out to each other: where, when, and who.
+    pub looks: Vec<(V2, f32, u8)>,
+    /// What is being written to the others, and whether to everyone.
+    pub speech: Option<(String, bool)>,
     pub floats: Vec<Float>,
     /// The king whose envoys are being dealt with, letters not yet read, and since when the top one is open.
     pub envoy: Option<u8>,
@@ -152,7 +156,7 @@ pub struct Game {
     pub screen: [f32; 2],
     pub hover: Hit,
     ground: V2,
-    now: f32,
+    pub now: f32,
     saved: u32,
     pub tick_ms: f32,
     stalled: f32,
@@ -198,7 +202,7 @@ impl Game {
         let heard = w.story.as_ref().map_or(0, |s| s.said.len());
         Game {
             w, me, serial, fresh: true, scene: Scene::new(n), cam, goal: cam, sel: vec![], bsel: None, nsel: None, groups: Default::default(), mode: Mode::Normal, page: Page::Root,
-            cmds: vec![], acc: 0.0, speed: 1.0, paused: false, menu: false, notes: vec![], marks: vec![], pings: vec![], floats: vec![], envoy: None, letters: vec![], letter_at: None, greeted: 0, drag: None, last_click: (-9.0, None),
+            cmds: vec![], acc: 0.0, speed: 1.0, paused: false, menu: false, notes: vec![], marks: vec![], pings: vec![], looks: vec![], speech: None, floats: vec![], envoy: None, letters: vec![], letter_at: None, greeted: 0, drag: None, last_click: (-9.0, None),
             last_group: (0, -9.0), sell: Res::Food, watching: false, outcome: None, idle_i: 0, mini_drag: false, over: false, screen: [1920.0, 1080.0], hover: Hit::Ground,
             ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, hungry: -99.0, shake: 0.0, bolt: (-99.0, false), tour: 0.0, heard, voice: None, noted: false, advice: None, net: None, held: None, reel: None, kept: false, film: None,
         }
@@ -428,7 +432,7 @@ impl Game {
     /// Step the rules at their fixed rate, whatever the frame rate.
     pub fn advance(&mut self, dt: f32, r: &World3d, au: &mut Audio, now: f32) {
         self.now = now;
-        self.meet();
+        self.meet(au);
         // A match with others does not stop because someone opens a menu.
         if self.wind() || self.still() {
             return;
@@ -494,6 +498,7 @@ impl Game {
         self.heard = self.w.story.as_ref().map_or(0, |s| s.said.len());
         self.voice = None;
         self.pings.clear();
+        self.looks.clear();
         self.floats.clear();
         self.notes.clear();
         self.acc = 0.0;
@@ -528,7 +533,7 @@ impl Game {
     }
 
     /// Hear from the others at the table.
-    fn meet(&mut self) {
+    fn meet(&mut self, au: &mut Audio) {
         let Some(n) = &mut self.net else { return };
         if let Some(w) = n.poll(&self.w) {
             self.w = w;
@@ -546,6 +551,7 @@ impl Game {
         for n in news {
             match n {
                 News::Left(p) => self.note(format!("{} left the match", self.pname(p)), BAD),
+                News::Word(from, word, all) => self.told(from, word, all, au),
                 News::Mended => self.note("Out of step with the host: the world was sent again", DIM),
             }
         }
@@ -683,6 +689,7 @@ impl Game {
     #[allow(clippy::too_many_arguments)]
     pub fn frame(&mut self, cx: &mut Cx, io: &Io, set: &Settings, r: &World3d, dt: f32, go: &mut Vec<Go>) {
         self.now = cx.time;
+        self.write(cx);
         self.shake = (self.shake - dt * 0.5).max(0.0);
         let ended = self.outcome.is_some() && !self.watching;
         let modal = self.menu || ended;
@@ -695,6 +702,7 @@ impl Game {
         cx.mute = modal;
         self.hud(cx, r, go);
         cx.mute = false;
+        self.slate(cx);
         if self.outcome == Some(true) && !self.noted {
             self.noted = true;
             if let Some(s) = &self.w.story {
@@ -742,6 +750,7 @@ impl Game {
         let now = self.now;
         self.marks.retain(|m| now - m.born < 0.6);
         self.pings.retain(|p| now - p.1 < 12.0);
+        self.looks.retain(|p| now - p.1 < 12.0);
         self.floats.retain(|f| now - f.born < 2.2);
         self.notes.retain(|n| now - n.born < 9.0);
         // Say why a queue has stopped, but not constantly.
@@ -812,7 +821,7 @@ impl Game {
             }
         }
         if cx.key(KeyCode::Space)
-            && let Some(p) = self.pings.last()
+            && let Some(p) = self.pings.iter().copied().chain(self.looks.iter().map(|l| (l.0, l.1))).max_by(|a, b| a.1.total_cmp(&b.1))
         {
             self.look_at(p.0);
         }
@@ -874,6 +883,9 @@ impl Game {
         self.ground = at;
         if self.mini_drag {
             return;
+        }
+        if cx.alt && cx.click && !cx.over && self.net.is_some() {
+            return self.point(cx, at);
         }
         match self.mode {
             Mode::Normal => {
@@ -1537,6 +1549,11 @@ impl Game {
             Decal { pos: [x, z], size: [0.75; 2], color: m.color, kind: 2, a: (self.now - m.born) / 0.6, b: 0.0, c: 0.0 }
         }).collect();
         self.scene.decals.extend(marks);
+        let looks: Vec<Decal> = self.looks.iter().filter(|l| self.now - l.1 < 8.0).map(|l| {
+            let (x, z) = l.0.to_f32();
+            Decal { pos: [x, z], size: [1.6; 2], color: super::hud::livery(&self.w, l.2), kind: 2, a: ((self.now - l.1) * 0.9).fract(), b: 0.0, c: 0.0 }
+        }).collect();
+        self.scene.decals.extend(looks);
         // Buildings about to be placed.
         let plan: Vec<(BuildingKind, i32, i32)> = match self.mode {
             Mode::Place(k) => {

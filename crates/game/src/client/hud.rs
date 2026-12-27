@@ -341,10 +341,22 @@ impl Game {
                 cx.ui.frame(R::new(p[0] - s / 2.0, p[1] - s / 2.0, s, s), fade(BAD, 0.12), BAD, s / 2.0, 2.0);
             }
         }
+        for (at, t, who) in &self.looks {
+            let (age, (x, z)) = (cx.time - t, at.to_f32());
+            if age < 8.0 {
+                let (p, s, c) = (to(x, z), 12.0 + 22.0 * (age * 1.2).fract(), livery(&self.w, *who));
+                cx.ui.frame(R::new(p[0] - s / 2.0, p[1] - s / 2.0, s, s), fade(c, 0.15), BONE, s / 2.0, 2.4);
+                cx.ui.fill(R::new(p[0] - 4.0, p[1] - 4.0, 8.0, 8.0), c, 4.0);
+            }
+        }
         let (dx, dy) = (cx.m[0] - mid[0], cx.m[1] - mid[1]);
         let (u, v) = ((dx * cs + dy * sn) / MINI + 0.5, (-dx * sn + dy * cs) / MINI + 0.5);
         let inside = !cx.mute && (0.0..1.0).contains(&u) && (0.0..1.0).contains(&v);
         let at = V2 { x: (u.clamp(0.0, 0.999) * n * ONE as f32) as i32, y: (v.clamp(0.0, 0.999) * n * ONE as f32) as i32 };
+        if cx.click && inside && cx.alt && self.net.is_some() {
+            cx.click = false;
+            self.point(cx, at);
+        }
         if cx.click && inside {
             self.mini_drag = true;
         }

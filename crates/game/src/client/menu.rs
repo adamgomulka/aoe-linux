@@ -354,6 +354,7 @@ fn help(cx: &mut Cx, fresh: bool, go: &mut Vec<Go>) {
         ("Space", "Jump to the latest alarm"),
         ("Delete", "Destroy what is selected"),
         ("Click a rival's score", "Send gifts or offer a treaty"),
+        ("Enter, Alt + click", "Write to the other players; show allies a place"),
         ("P, + and -", "Pause; change game speed"),
         ("F2", "Look up what is selected in the Archive"),
         ("F5, F9", "Quick save, quick load"),
@@ -363,7 +364,7 @@ fn help(cx: &mut Cx, fresh: bool, go: &mut Vec<Go>) {
     ] {
         cx.text(Font::Bold, 19.0, b, y, OCHRE, k);
         cx.text(Font::Body, 19.0, b + 200.0, y, BONE, d);
-        y += 29.0;
+        y += 28.0;
     }
     let by = r.y + r.h - 74.0;
     if fresh && cx.button(R::new(r.x + r.w - 480.0, by, 268.0, 50.0), "Play the First Lesson", true) {
