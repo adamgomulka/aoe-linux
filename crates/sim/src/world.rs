@@ -934,7 +934,7 @@ impl World {
             // Ships lying close by are patched up for nothing.
             let mut hurt = Vec::new();
             self.near(b.rect().center(), 5 * ONE, |u| {
-                if u.owner == b.owner && u.kind.sea() && u.hp > 0 && u.hp < u.max_hp && u.pose != Pose::Fight {
+                if self.friends(u.owner, b.owner) && u.kind.sea() && u.hp > 0 && u.hp < u.max_hp && u.pose != Pose::Fight {
                     hurt.push(u.id);
                 }
             });

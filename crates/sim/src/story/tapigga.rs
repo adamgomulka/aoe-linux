@@ -65,6 +65,8 @@ pub static TALE: TaleDef = TaleDef {
     year: "Before 1350 BC",
     place: "Tapigga, on the northern frontier",
     civ: Civ::Hatti,
+    lead: "the Hittites",
+    face: UnitKind::King,
     brief: "The first lesson, in about ten minutes. Tapigga is a small town at the edge of the Hittite kingdom. Past its fields are wooded hills, and in the hills live the Kaska, who come down when the harvest is in. You are Himuili, the new governor. The king writes often, and he wants to know everything.",
     advice: "Each letter asks for one thing, and the line at the foot of the screen says how to do it. Take your time. Nobody attacks before you have a watchtower.",
     goals: &[

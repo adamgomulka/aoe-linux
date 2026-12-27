@@ -1,6 +1,7 @@
 //! Play every story with a simple general in the player's seat, to see that it can be won.
 //!
-//! `stories [map]`: with `map`, print the lands instead.
+//! `stories map [name]` prints the lands instead, and `stories 24 [name]` counts how often he wins
+//! from so many different starts.
 
 #[path = "../tests/general/mod.rs"]
 mod general;
@@ -32,9 +33,15 @@ fn sketch(w: &World) {
     }
 }
 
+/// All of them, or those with the given word in their name.
+fn tales() -> impl Iterator<Item = Tale> {
+    let only = std::env::args().nth(2).unwrap_or_default();
+    Tale::ALL.into_iter().filter(move |t| t.def().name.contains(only.as_str()))
+}
+
 fn main() {
     if std::env::args().nth(1).as_deref() == Some("map") {
-        for t in Tale::ALL {
+        for t in tales() {
             println!("{}", t.def().name);
             sketch(&World::tell(t, Difficulty::Steady));
         }
@@ -42,7 +49,7 @@ fn main() {
     }
     // How often a general of little talent wins, over many slightly different starts.
     if let Some(n) = std::env::args().nth(1).and_then(|a| a.parse::<u32>().ok()) {
-        for t in Tale::ALL.into_iter().filter(|t| *t != Tale::LESSON) {
+        for t in tales().filter(|t| *t != Tale::LESSON) {
             let rate = Difficulty::ALL.map(|d| {
                 let won = (0..n)
                     .into_par_iter()

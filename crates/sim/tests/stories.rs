@@ -10,6 +10,11 @@ fn run(w: &mut World, n: u32) {
         w.step(&[]);
     }
 }
+/// The one on whom the story hangs.
+fn lead(w: &World) -> Option<Id> {
+    let who = w.story.as_ref().unwrap().cast.first()?.0;
+    w.units.get(who).filter(|u| u.owner == 0).map(|u| u.id)
+}
 fn duel(seats: usize) -> World {
     let mut w = World::new(Config { seed: 7, map: MapKind::OpenSteppe, size: 96, reveal: false, collapse: false, seats: vec![Seat { civ: Civ::Egypt, ai: None }; seats] });
     run(&mut w, 1);
@@ -24,10 +29,11 @@ fn every_story_begins_with_its_people_goals_and_words() {
             let mut w = World::tell(tale, level);
             assert_eq!(w.players[0].civ, d.civ);
             assert!(d.sides.len() >= w.raiders() as usize - 1, "{tale:?}: a seat without a name");
-            // In the lesson the king is far away, and writes.
+            // In the lesson the king is far away, and writes. The merchant answers to no king.
             let king = w.units.iter().find(|u| u.owner == 0 && u.kind == UnitKind::King).map(|k| k.id);
-            assert_eq!(king.is_none(), tale == Tale::LESSON, "{tale:?} and its king");
+            assert_eq!(king.is_none(), matches!(tale, Tale::LESSON | Tale::Sinaranu), "{tale:?} and its king");
             assert!(king.is_none_or(|k| w.named(k).is_some()));
+            assert!(lead(&w).is_some(), "{tale:?} is about nobody");
             let mut said = 0;
             for _ in 0..20 * TPS {
                 w.step(&[]);
@@ -64,12 +70,12 @@ fn a_story_saved_half_way_goes_on_the_same() {
 }
 
 #[test]
-fn a_story_is_lost_with_its_king() {
+fn a_story_is_lost_with_its_hero() {
     for tale in Tale::ALL.into_iter().filter(|t| *t != Tale::LESSON) {
         let mut w = World::tell(tale, Difficulty::Gentle);
         run(&mut w, 5 * TPS);
-        let king = w.units.iter().find(|u| u.owner == 0 && u.kind == UnitKind::King).unwrap().id;
-        w.units.get_mut(king).unwrap().hp = 0;
+        let hero = lead(&w).unwrap();
+        w.units.get_mut(hero).unwrap().hp = 0;
         run(&mut w, TPS);
         assert_eq!((w.winner, w.how), (Some(w.raiders()), Some(Triumph::Told)), "{tale:?}");
         assert!(w.story.unwrap().goals.iter().any(|g| g.mark == Mark::Failed));
@@ -129,6 +135,83 @@ fn the_king_of_ugarit_is_not_the_first_to_leave() {
     run(&mut w, TPS);
     assert_eq!(w.units.get(ship).unwrap().cargo.len(), 1);
     assert_eq!(w.winner, None);
+}
+
+/// Sinaranu's ships, taken past Enkomi and set down wherever they are wanted.
+fn at_sea(at: (i32, i32), peace: bool) -> World {
+    let mut w = World::tell(Tale::Sinaranu, Difficulty::Steady);
+    run(&mut w, 5);
+    let hers = |w: &World| w.units.iter().filter(|u| u.owner == 0 && u.kind.sea()).map(|u| u.id).collect::<Vec<_>>();
+    let copper = w.story.as_ref().unwrap().places[0].at;
+    for to in [copper, V2::tile(at.0, at.1)] {
+        for (i, id) in hers(&w).into_iter().enumerate() {
+            let u = w.units.get_mut(id).unwrap();
+            u.pos = to + V2 { x: i as i32 % 4 * ONE, y: i as i32 / 4 * ONE };
+        }
+        for _ in 0..16 * TPS {
+            w.step(&[]);
+            if peace {
+                pacify(&mut w);
+            }
+        }
+    }
+    w
+}
+/// No enemy ship stays afloat.
+fn pacify(w: &mut World) {
+    let foes: Vec<Id> = w.units.iter().filter(|u| w.foes(0, u.owner) && u.kind.sea()).map(|u| u.id).collect();
+    foes.into_iter().for_each(|i| w.units.get_mut(i).unwrap().hp = 0);
+}
+fn hulls(w: &World) -> Vec<i32> {
+    w.units.iter().filter(|u| u.owner == 0 && u.kind.sea()).map(|u| u.hp * 100 / u.max_hp).collect()
+}
+
+#[test]
+fn a_storm_spares_the_ships_that_found_a_cove() {
+    let cove = (97, 34);
+    for (at, safe) in [(cove, true), ((84, 100), false)] {
+        let mut w = at_sea(at, true);
+        w.story.as_mut().unwrap().stage = 3;
+        w.story.as_mut().unwrap().since = w.tick;
+        assert_eq!(w.storm(), 0.0);
+        let mut worst = 0.0f32;
+        for _ in 0..94 * TPS {
+            // Nobody but the sea does them harm.
+            pacify(&mut w);
+            w.step(&[]);
+            worst = worst.max(w.storm());
+        }
+        assert_eq!(worst, 1.0);
+        let left = hulls(&w);
+        assert_eq!(left.len(), 10, "a sound ship lives through it");
+        assert!(left.iter().all(|h| if safe { *h == 100 } else { *h < 35 }), "{at:?}: {left:?}");
+        run(&mut w, 25 * TPS);
+        assert_eq!(w.storm(), 0.0, "it blows over");
+        // Those in the cove would be patched up meanwhile, and nobody is at sea.
+        assert!(safe || hulls(&w).iter().all(|h| *h < 35));
+    }
+}
+
+#[test]
+fn pirates_without_a_nest_stay_away() {
+    for burned in [false, true] {
+        let mut w = at_sea((74, 84), false);
+        let nest = |w: &World| w.bldgs.iter().filter(|b| b.owner == 3).map(|b| b.id).collect::<Vec<_>>();
+        if burned {
+            for id in nest(&w) {
+                w.bldgs.get_mut(id).unwrap().hp = 0;
+            }
+            run(&mut w, TPS);
+            assert!(nest(&w).is_empty());
+        }
+        assert!(w.units.iter().any(|u| u.owner == 3 && u.kind.sea()), "the first of them wait beyond Alashiya");
+        pacify(&mut w);
+        run(&mut w, 2);
+        w.story.as_mut().unwrap().stage = 5;
+        w.story.as_mut().unwrap().since = w.tick;
+        run(&mut w, 10 * TPS);
+        assert_eq!(w.units.iter().any(|u| u.owner == 3 && u.kind.sea()), !burned);
+    }
 }
 
 /// Somebody who does what the letters say, one thing at a time, and nothing else.

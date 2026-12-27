@@ -432,6 +432,8 @@ impl Client {
         }
         let live = self.game.is_some() && !reading;
         let playing = self.screen == Screen::Play;
+        // The wind drops while the match stands still.
+        self.au.weather(self.game.as_ref().filter(|g| playing && !g.still()).map_or(0.0, |g| g.w.storm()));
         let shown = if reading { self.archive.game() } else { self.game.as_mut().or(self.demo.as_mut()) };
         match shown {
             Some(game) => {
@@ -447,7 +449,7 @@ impl Client {
                 let fresh = std::mem::take(&mut game.fresh) || fresh;
                 self.r.grid = playing && game.placing();
                 game.present(&self.g, &mut self.r, &mut self.ui, self.time, dt, fresh, live);
-                let f = Frame { cam: game.view(), dry: game.w.dryness(), dusk: game.w.dusk(), time: self.time, moving: &game.scene.moving, decals: &game.scene.decals, fog: live && !game.w.cfg.reveal && !game.watching };
+                let f = Frame { cam: game.view(), dry: game.w.dryness(), dusk: game.w.dusk(), storm: game.w.storm(), flash: game.flash(), time: self.time, moving: &game.scene.moving, decals: &game.scene.decals, fog: live && !game.w.cfg.reveal && !game.watching };
                 self.r.render(&self.g, &mut enc, out, w, h, &f);
             }
             None => {

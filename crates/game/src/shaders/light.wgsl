@@ -39,7 +39,7 @@ fn light_at(frag: vec4f, w: vec3f, n: vec3f) -> vec2f {
 fn shade(albedo: vec3f, n: vec3f, l: vec2f) -> vec3f {
     let sun = max(dot(n, g.sun.xyz), 0.0) * l.x;
     let up = n.y * 0.5 + 0.5;
-    let amb = mix(vec3f(0.26, 0.20, 0.15), mix(vec3f(0.40, 0.50, 0.66), vec3f(0.42, 0.40, 0.56), g.fate.y), up) * (0.30 + 0.70 * l.y);
+    let amb = mix(vec3f(0.26, 0.20, 0.15), mix(vec3f(0.40, 0.50, 0.66), vec3f(0.42, 0.40, 0.56), g.fate.y), up) * (0.30 + 0.70 * l.y) * (1.0 - 0.22 * g.fate.z);
     let bounce = vec3f(0.30, 0.22, 0.12) * max(-n.y * 0.4 + 0.35, 0.0) * l.y * 0.5;
     return albedo * (sunlight() * sun * g.mood.y + (amb + bounce) * g.mood.z);
 }

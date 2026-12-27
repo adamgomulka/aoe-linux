@@ -8,6 +8,7 @@ mod eighth_year;
 mod kashiari;
 mod megiddo;
 mod qadesh;
+mod sinaranu;
 pub mod tapigga;
 mod ugarit;
 
@@ -30,12 +31,13 @@ pub enum Tale {
     Kashiari,
     Megiddo,
     Tapigga,
+    Sinaranu,
 }
 impl Tale {
     /// The one that teaches the game.
     pub const LESSON: Tale = Tale::Tapigga;
     /// The lesson, and then the others in the order they happened.
-    pub const ALL: [Tale; 6] = [Tale::LESSON, Tale::Megiddo, Tale::Qadesh, Tale::Ugarit, Tale::EighthYear, Tale::Kashiari];
+    pub const ALL: [Tale; 7] = [Tale::LESSON, Tale::Megiddo, Tale::Qadesh, Tale::Sinaranu, Tale::Ugarit, Tale::EighthYear, Tale::Kashiari];
     pub fn def(self) -> &'static TaleDef {
         match self {
             Tale::Qadesh => &qadesh::TALE,
@@ -44,6 +46,7 @@ impl Tale {
             Tale::Kashiari => &kashiari::TALE,
             Tale::Megiddo => &megiddo::TALE,
             Tale::Tapigga => &tapigga::TALE,
+            Tale::Sinaranu => &sinaranu::TALE,
         }
     }
 }
@@ -67,6 +70,10 @@ pub struct TaleDef {
     pub place: &'static str,
     /// Whom the player leads.
     pub civ: Civ,
+    /// The same in words, after "You lead".
+    pub lead: &'static str,
+    /// The picture that stands for the story.
+    pub face: UnitKind,
     /// How the matter stands when it begins.
     pub brief: &'static str,
     /// What to look out for.
@@ -164,6 +171,11 @@ impl World {
         if self.winner.is_none() && let Some(s) = &self.story {
             (s.tale.def().turn)(self);
         }
+    }
+
+    /// 0 to 1: how hard it blows. Only a story has weather that matters.
+    pub fn storm(&self) -> f32 {
+        self.story.as_ref().filter(|s| s.tale == Tale::Sinaranu).map_or(0.0, |s| sinaranu::gale(s, self.tick))
     }
 
     /// The name of someone in the story, if this is them.

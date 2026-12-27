@@ -411,7 +411,8 @@ impl Scene {
         };
         let sea = u.kind.sea();
         // Hulls ride a slow swell, each in its own time.
-        let swell = if sea { (self.clock * 1.3 + (u.id.0 % 31) as f32).sin() * 0.018 } else { 0.0 };
+        let own = (u.id.0 % 31) as f32;
+        let swell = if sea { (self.clock * 1.3 + own).sin() * 0.018 + (self.clock * 2.3 + own).sin() * 0.05 * w.storm() } else { 0.0 };
         let y = level(&w.map, u.kind, x, z) + swell;
         let owner = tint_of(w, u.owner);
         let big = match def.class { Class::Siege => 1.05, Class::Ship => 1.0, _ => 0.9 };

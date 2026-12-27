@@ -35,6 +35,8 @@ pub static TALE: TaleDef = TaleDef {
     year: "1274 BC",
     place: "On the Orontes, in Syria",
     civ: Civ::Egypt,
+    lead: "the Egyptians",
+    face: UnitKind::King,
     brief: "Ramses II has marched north to take back Qadesh from the Hittites. His army is strung out along the road. The division of Amun, with the king, has pitched camp north-west of the city. Re is still marching up behind it, and Ptah and Seth are far to the south. Two men of the Shosu have sworn that the Hittite king is a long way off, at Aleppo. Nobody has looked behind the city.",
     advice: "You have only the soldiers you see. Keep the king alive, rest the wounded beside his tent, and fight chariots with spears.",
     goals: &[

@@ -52,13 +52,15 @@ The title page offers it to anyone who has not played before, and it stays on th
 
 ![Hittite chariots reach the wall of shields around the pharaoh's camp](docs/qadesh.jpg)
 
-Besides open matches there are stories, each a single battle or season that really happened, with
-goals, people who speak, and events that come when they came:
+Besides open matches there are stories. Five are battles or seasons that really happened, with
+goals, people who speak, and events that come when they came. The voyage to Crete is made up
+around a real merchant and a real cargo:
 
 | Story | When | You are | What you must do |
 |---|---|---|---|
 | **The Road through Aruna** | 1479 BC | Thutmose III | Slip through the hills to Megiddo, win the battle, take the city |
 | **The Battle of Qadesh** | 1274 BC | Ramses II | Hold the camp against the chariots until help comes |
+| **Copper for Crete** | About 1260 BC | The ships of Sinaranu, a merchant | Take copper aboard on Cyprus, and bring it past pirates and through a storm to Crete |
 | **The Last Days of Ugarit** | About 1190 BC | King Ammurapi | Bring your people away by sea before the city falls, and the king after them |
 | **The Eighth Year** | 1177 BC | Ramses III | Stop the Sea Peoples by land and at the river mouths |
 | **Over Mount Kashiari** | About 1114 BC | Tiglath-Pileser I | Beat five kings and live off the plunder |
@@ -66,6 +68,8 @@ goals, people who speak, and events that come when they came:
 Each can be played at three levels, and ends with what is known of how it really went. Your king
 fights well and must not fall, so keep him behind his men. Dragging a box round your army leaves
 him out of it, so that he does not charge with the rest. Hold Ctrl as you drag to take him along.
+
+![Rain and white water around ships that lie in a cove](docs/storm.jpg)
 
 ### First steps
 

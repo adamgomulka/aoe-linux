@@ -293,6 +293,9 @@ pub struct Frame<'a> {
     pub dry: f32,
     /// 0 to 1: how low and red the sun stands.
     pub dusk: f32,
+    /// 0 to 1: how hard it storms, and how bright a flash of lightning is.
+    pub storm: f32,
+    pub flash: f32,
 }
 
 /// Where the sun goes as the age ends.
@@ -808,7 +811,7 @@ impl World3d {
             map: Vec4::new(land.n, WATER, f.fog as u32 as f32, traced as u32 as f32),
             screen: Vec4::new(w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32),
             mood: Vec4::new((self.shadows == Shadows::Map) as u32 as f32, 1.0, 1.0, self.grid as u32 as f32),
-            fate: Vec4::new(f.dry, f.dusk, 0.0, 0.0),
+            fate: Vec4::new(f.dry, f.dusk, f.storm, f.flash),
         }));
         let nd = f.decals.len().min(MAX_DECAL);
         if nd > 0 {

@@ -403,7 +403,8 @@ Simplified: the game treats all Canaanites as level 1. Ugarit itself was destroy
 
 ## Stories
 
-Each story follows one recorded event. The two sides, the places, the order of events and the
+Each story but one follows a recorded event. The exception is the voyage to Crete, which is made
+up around a real merchant and a real cargo. The two sides, the places, the order of events and the
 people named are as the sources have them, unless noted here. Three things are simplified in all
 of them: the land is drawn from descriptions and is far smaller than the real one, days pass in
 minutes, and a man in the game stands for a hundred or more. Nobody knows what was said. The
@@ -468,6 +469,21 @@ The date is Cline's in 2014 [C1, ch. 2]. Many others prefer 1457 BC.
 | A second wave, then Ptah from the south | Attested | [SA] |
 | Hittite foot soldiers stay across the river | Attested | Why is not known [SA] |
 | Destroying every chariot wins | Simplified | The day ended with neither side beaten |
+
+**Copper for Crete**
+
+| In the game | Grade | Note |
+|---|---|---|
+| Sinaranu, a rich merchant of Ugarit, has a ship that goes to Crete | Attested | King Ammistamru excused him from tax on it when it came back [C1, ch. 3] |
+| He sails in it himself | Invented | |
+| Ten tons of copper from Cyprus, a ton of tin, glass, resin and ebony | Simplified | That is the cargo of the Uluburun ship, about forty years older. What Sinaranu's carried is not known [C1, ch. 3] |
+| By Cyprus and along the south coast of Anatolia | Debated | The likely way of the Uluburun ship, whose port may have been on Crete or on the mainland [C1, ch. 3] |
+| Several merchant ships together, with warships | Invented | One wreck is one ship |
+| Kommos, on the south coast of Crete | Debated | One of the harbours proposed for the Uluburun ship [C1, ch. 3] |
+| Pirates on the coast of Lukka | Debated | Fighters from Lukka were at Qadesh and among the later raiders. That the coves had nests like this one is a guess |
+| Sherden far out at sea | Debated | Ramses II fought them and took them into his army [O]. Where they came from is not known |
+| A storm that breaks ships outside a cove | Invented | Nobody knows why the Uluburun ship sank |
+| The sea closes for the winter | Simplified | Sailing depended on the season and the winds [C1]. A fixed end is the game's |
 
 **The Last Days of Ugarit**
 

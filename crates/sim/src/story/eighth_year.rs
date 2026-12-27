@@ -26,6 +26,8 @@ pub static TALE: TaleDef = TaleDef {
     year: "1177 BC",
     place: "The mouths of the Nile",
     civ: Civ::Egypt,
+    lead: "the Egyptians",
+    face: UnitKind::King,
     brief: "No land has stood before them: Hatti, Qode, Carchemish, Arzawa and Alashiya are all cut down, so the scribes of Ramses III will write. The Peleset, the Tjekker, the Shekelesh, the Danuna and the Weshesh have made their camp in Amurru, and now they are coming on toward Egypt. Some walk, with their families behind them in ox-carts. The rest come by sea. The king has a few minutes to turn the river mouths into a wall.",
     advice: "Watchtowers and archers on the banks reach ships in the river. Galleys keep their distance; Boarding Ships do not. The host on land comes first, from the east.",
     goals: &[

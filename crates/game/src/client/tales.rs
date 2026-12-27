@@ -40,35 +40,35 @@ pub fn page(cx: &mut Cx, s: &mut Setup, store: &mut Store, go: &mut Vec<Go>) {
     let (x, mut y) = (r.x + 36.0, r.y + 108.0);
     for t in Tale::ALL {
         let d = t.def();
-        let q = R::new(x, y, 440.0, 120.0);
+        let q = R::new(x, y, 440.0, 104.0);
         let on = s.tale == t;
         cx.spot(d.name, q);
         let hot = cx.hot(q);
         cx.ui.frame(q, if on { CELL_HI } else { CELL }, if on || hot { OCHRE } else { LINE }, 6.0, if on { 2.5 } else { 1.5 });
-        cx.icon(M::of(UnitKind::King, Some(d.civ)), R::new(q.x + 8.0, q.y + 4.0, 112.0, 112.0), WHITE);
-        cx.text(Font::Bold, 17.0, q.x + 132.0, q.y + 11.0, OCHRE, d.year);
+        cx.icon(M::of(d.face, Some(d.civ)), R::new(q.x + 14.0, q.y + 2.0, 100.0, 100.0), WHITE);
+        cx.text(Font::Bold, 17.0, q.x + 132.0, q.y + 8.0, OCHRE, d.year);
         if t == Tale::LESSON {
-            cx.right(Font::Bold, 17.0, q.x + q.w - 14.0, q.y + 11.0, GOOD, "First lesson");
+            cx.right(Font::Bold, 17.0, q.x + q.w - 14.0, q.y + 8.0, GOOD, "First lesson");
         }
-        cx.text(Font::Title, 25.0, q.x + 132.0, q.y + 32.0, BONE, d.name);
-        cx.text(Font::Body, 17.0, q.x + 132.0, q.y + 65.0, DIM, d.place);
+        cx.text(Font::Title, 25.0, q.x + 132.0, q.y + 27.0, BONE, d.name);
+        cx.text(Font::Body, 17.0, q.x + 132.0, q.y + 57.0, DIM, d.place);
         if let Some(l) = store.told(t) {
-            tick(cx, q.x + 132.0, q.y + 91.0, Mark::Done);
+            tick(cx, q.x + 132.0, q.y + 80.0, Mark::Done);
             let how = if t == Tale::LESSON { "Learned".into() } else { format!("Won, {}", l.name()) };
-            cx.text(Font::Bold, 16.0, q.x + 158.0, q.y + 90.0, GOOD, &how);
+            cx.text(Font::Bold, 16.0, q.x + 158.0, q.y + 79.0, GOOD, &how);
         }
         if hot && cx.click {
             s.tale = t;
             cx.au.play(Sfx::Click);
         }
-        y += 131.0;
+        y += 112.0;
     }
     let d = s.tale.def();
     let (x, tw) = (r.x + 512.0, r.w - 548.0);
     let mut y = r.y + 104.0;
     cx.text(Font::Title, 36.0, x, y, BONE, d.name);
     y += 50.0;
-    cx.text(Font::Bold, 19.0, x, y, OCHRE, &format!("{}. {}. You lead {}.", d.year, d.place, if d.civ == Civ::Canaan { "Ugarit".into() } else { format!("the {}", d.civ.name()) }));
+    cx.text(Font::Bold, 19.0, x, y, OCHRE, &format!("{}. {}. You lead {}.", d.year, d.place, d.lead));
     y += 38.0;
     y = cx.para(20.0, x, y, tw, BONE, d.brief) + 18.0;
     cx.text(Font::Bold, 20.0, x, y, OCHRE, "What must be done");

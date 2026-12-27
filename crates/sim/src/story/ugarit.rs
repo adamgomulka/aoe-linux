@@ -24,6 +24,8 @@ pub static TALE: TaleDef = TaleDef {
     year: "About 1190 BC",
     place: "On the coast of Syria",
     civ: Civ::Canaan,
+    lead: "Ugarit",
+    face: UnitKind::King,
     brief: "Enemy ships are burning the towns along the coast. King Ammurapi of Ugarit is young, and he has almost nothing to stop them with: his troops are away in Hatti and his ships in Lukka, both at the Hittite king's bidding. The great king promises help. It will not come in time. The city cannot be saved, but its people can.",
     advice: "Build Merchantmen, fill them, and sail them to the western edge of the sea. Every settler you train is one more to bring away. Each raid is stronger than the last, and raiders hunt for ships near the shore.",
     goals: &[

@@ -52,6 +52,8 @@ pub static TALE: TaleDef = TaleDef {
     year: "1479 BC",
     place: "Megiddo, in Canaan",
     civ: Civ::Egypt,
+    lead: "the Egyptians",
+    face: UnitKind::King,
     brief: "Hatshepsut is dead, and Thutmose III rules alone at last. The king of Qadesh has gathered the princes of Canaan and Syria at Megiddo, on the far side of the hills. Three roads lead there. Two are wide, and come out north of the city and south of it at Taanach. The third goes straight through Aruna, so narrow that an army must walk it horse behind horse.",
     advice: "Their two wings are guarding the wide roads. Take the narrow one and you come out between them, but do not linger. A wing beaten before the other arrives is a battle half won.",
     goals: &[

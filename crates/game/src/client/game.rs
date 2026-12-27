@@ -158,6 +158,8 @@ pub struct Game {
     /// When hunger was last reported, and how hard the ground is shaking.
     hungry: f32,
     shake: f32,
+    /// When lightning last struck, and whether its thunder is still to come.
+    bolt: (f32, bool),
     tour: f32,
     /// How many lines of a story have been spoken, and the one being spoken.
     pub heard: usize,
@@ -192,7 +194,7 @@ impl Game {
             w, me, serial, fresh: true, scene: Scene::new(n), cam, goal: cam, sel: vec![], bsel: None, nsel: None, groups: Default::default(), mode: Mode::Normal, page: Page::Root,
             cmds: vec![], acc: 0.0, speed: 1.0, paused: false, menu: false, notes: vec![], marks: vec![], pings: vec![], floats: vec![], envoy: None, letters: vec![], letter_at: None, greeted: 0, drag: None, last_click: (-9.0, None),
             last_group: (0, -9.0), sell: Res::Food, watching: false, outcome: None, idle_i: 0, mini_drag: false, over: false, screen: [1920.0, 1080.0], hover: Hit::Ground,
-            ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, hungry: -99.0, shake: 0.0, tour: 0.0, heard, voice: None, noted: false, advice: None, net: None, held: None,
+            ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, hungry: -99.0, shake: 0.0, bolt: (-99.0, false), tour: 0.0, heard, voice: None, noted: false, advice: None, net: None, held: None,
         }
     }
     pub fn placing(&self) -> bool {
@@ -453,6 +455,41 @@ impl Game {
             self.hear(au);
         }
         au.heat(self.scene.heat);
+        let since = now - self.bolt.0;
+        if self.bolt.1 && since > 1.2 {
+            self.bolt.1 = false;
+            au.play_at(Sfx::Thunder, 0.5 + 0.4 * (now * 7.0).sin(), 0.8);
+        }
+        if self.w.storm() > 0.7 && since > 6.0 + 4.0 * (self.bolt.0 * 3.1).sin().abs() {
+            self.bolt = (now, true);
+        }
+    }
+    /// 0 to 1: how bright the last lightning still is. It swells and fades, and never flickers.
+    pub fn flash(&self) -> f32 {
+        let t = self.now - self.bolt.0;
+        if (0.0..1.5).contains(&t) { (t * 9.0).min(1.0) * (-t * 4.0).exp() * self.w.storm() } else { 0.0 }
+    }
+    /// Is time standing still?
+    pub fn still(&self) -> bool {
+        self.paused || self.menu && self.net.is_none()
+    }
+    /// Rain, in slanting strokes over the whole view.
+    fn rain(&self, cx: &mut Cx) {
+        let storm = self.w.storm();
+        if storm < 0.05 {
+            return;
+        }
+        let [w, h] = cx.ui.size;
+        let unit = |i: u32| (i.wrapping_mul(2_654_435_761) >> 8) as f32 / (1 << 24) as f32;
+        for i in 0..(storm * 420.0) as u32 {
+            // Near drops are long, fast and few.
+            let near = unit(i * 3 + 1).powi(2);
+            let (len, speed) = (26.0 + 60.0 * near, 1.5 + 1.6 * near);
+            let t = self.now * speed + unit(i * 3 + 2) * 7.0;
+            let y = t.fract() * (h + 120.0) - 100.0;
+            let x = (unit(i * 3) + t.floor() * 0.381).fract() * (w + h * 0.3) - y * 0.28;
+            cx.ui.line([x, y], [x - len * 0.28, y + len], 1.1 + near, [0.72, 0.80, 0.88, (0.10 + 0.16 * near) * storm]);
+        }
     }
 
     /// Hear from the others at the table.
@@ -608,6 +645,7 @@ impl Game {
         self.camera(cx, io, set, dt, modal);
         self.advance(dt, r, cx.au, cx.time);
         self.tidy();
+        self.rain(cx);
         self.overlays(cx, r);
         self.labels(cx);
         cx.mute = modal;

@@ -3,6 +3,9 @@
 //! Needs a Vulkan device. `CC_SOFT=1` uses the processor instead; `CC_SHOTS=dir` keeps
 //! screenshots of every scene.
 
+#[path = "../../sim/tests/general/mod.rs"]
+mod general;
+
 use crate::client::game::*;
 use crate::client::store::*;
 use crate::client::*;
@@ -871,8 +874,64 @@ fn stories_are_chosen_told_and_ended() {
     b.shot("story-won");
     assert!(b.c.store.told(Tale::Qadesh).is_some() && b.c.store.told(Tale::Ugarit).is_none());
     b.press("Next Story");
-    assert!(b.c.screen == Screen::Stories && b.c.setup.tale == Tale::Ugarit);
+    assert!(b.c.screen == Screen::Stories && b.c.setup.tale == Tale::Sinaranu);
     b.shot("stories-page-won");
+}
+
+/// The voyage to Crete with everything on the way: copper, pirates, a storm in a cove, and landfall.
+#[test]
+fn a_cargo_of_copper_crosses_the_sea() {
+    let mut b = Bot::new("voyage", 1920, 1080, true);
+    b.run(3);
+    b.press("Stories");
+    b.press(Tale::Sinaranu.def().name);
+    b.run(2);
+    b.shot("voyage-page");
+    b.press("Gentle");
+    b.press("Begin");
+    b.run(8);
+    b.shot("voyage-ugarit");
+    let mut leg = 0;
+    let mut kept = 0;
+    let lead = b.game().w.story.as_ref().unwrap().cast[0].0;
+    let mut calm = 0;
+    while b.game().outcome.is_none() {
+        let g = b.game();
+        assert!(g.w.tick < 20 * 60 * TPS, "still at sea");
+        for _ in 0..TPS {
+            let orders = general::general(&g.w, Tale::Sinaranu, &mut leg);
+            g.w.step(&orders);
+        }
+        let (stage, storm) = (g.w.story.as_ref().unwrap().stage, g.w.storm());
+        let Some(at) = g.w.units.get(lead).map(|u| u.pos) else { panic!("Sinaranu is lost") };
+        // The first sight of each thing worth a look.
+        let ours: Vec<V2> = g.w.units.iter().filter(|u| u.owner == 0 && u.kind.sea()).map(|u| u.pos).collect();
+        let fight = g.w.units.iter().filter(|u| g.w.foes(0, u.owner) && u.kind.sea()).map(|u| u.pos).find(|p| ours.iter().any(|o| o.dist(*p) < 8 * ONE));
+        let name = match () {
+            _ if kept & 1 == 0 && stage == 1 => Some((1, "voyage-enkomi")),
+            _ if kept & 2 == 0 && stage == 2 && fight.is_some() => Some((2, "voyage-pirates")),
+            _ if kept & 4 == 0 && storm > 0.3 && stage == 3 => Some((4, "voyage-swell")),
+            _ if kept & 8 == 0 && storm == 1.0 && g.w.story.as_ref().unwrap().since + 25 * TPS < g.w.tick => Some((8, "voyage-storm")),
+            _ if kept & 16 == 0 && stage == 5 && fight.is_some() => Some((16, "voyage-later")),
+            _ => None,
+        };
+        if stage < 3 {
+            calm = calm.max((storm * 100.0) as i32);
+        }
+        if let Some((bit, name)) = name {
+            kept |= bit;
+            b.game().look_at(fight.filter(|_| bit == 2 || bit == 16).unwrap_or(at));
+            b.run(50);
+            b.shot(name);
+        }
+        b.run(1);
+    }
+    assert_eq!((b.game().outcome, calm), (Some(true), 0));
+    assert_eq!(kept & 15, 15, "something on the way was missed");
+    let at = b.game().w.units.get(lead).unwrap().pos;
+    b.game().look_at(at);
+    b.run(20);
+    b.shot("voyage-kommos");
 }
 
 /// Two dresses among the Sea Peoples, as on the walls of Medinet Habu, and one of them in the Pharaoh's guard.

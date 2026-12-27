@@ -11,6 +11,10 @@ pub fn general(w: &World, tale: Tale, march: &mut u32) -> Vec<(u8, Cmd)> {
         return out;
     }
     let stage = w.story.as_ref().unwrap().stage;
+    if tale == Tale::Sinaranu {
+        voyage(w, march, &mut out);
+        return out;
+    }
     let mut home = V2::tile(w.players[0].start.0, w.players[0].start.1);
     if tale == Tale::Megiddo {
         // Everyone through the narrow road, the king last, then stand by the brook.
@@ -83,6 +87,57 @@ pub fn general(w: &World, tale: Tale, march: &mut u32) -> Vec<(u8, Cmd)> {
         }
     }
     out
+}
+
+/// Sinaranu: warships to the next point of the way first, then the merchants after them, and
+/// everyone into the nearest cove when a storm is coming.
+fn voyage(w: &World, leg: &mut u32, out: &mut Vec<(u8, Cmd)>) {
+    const WAY: [(i32, i32); 11] = [(147, 97), (130, 90), (112, 86), (96, 84), (80, 84), (64, 86), (50, 92), (47, 110), (51, 130), (48, 152), (32, 160)];
+    let s = w.story.as_ref().unwrap();
+    let fleet = |war: bool| w.units.iter().filter(|u| u.owner == 0 && u.kind.sea() && (u.kind.military()) == war).collect::<Vec<_>>();
+    let (war, trade) = (fleet(true), fleet(false));
+    let mut go = |who: &[&units::Unit], to: V2, attack: bool| {
+        let units: Vec<Id> = who.iter().filter(|u| u.idle() && u.pos.dist(to) > 4 * ONE).map(|u| u.id).collect();
+        if !units.is_empty() {
+            out.push((0, Cmd::Move { units, to, attack, queue: false }));
+        }
+    };
+    if s.stage < 2 {
+        let port = w.bldgs.iter().find(|b| b.owner == 0 && b.kind == BuildingKind::Harbour).unwrap();
+        go(&war, s.places[0].at, true);
+        go(&trade, s.places[0].at, false);
+        if port.queue.is_empty() && w.can_train(0, UnitKind::Galley).is_ok() && w.afford(0, w.unit_cost(0, UnitKind::Galley)) {
+            out.push((0, Cmd::Train { building: port.id, kind: UnitKind::Galley }));
+        }
+        return;
+    }
+    let Some(lead) = trade.first() else { return };
+    if s.stage == 3 || s.stage == 4 {
+        // Not into the one below the pirates' huts.
+        let cove = s.places.iter().filter(|p| p.name == 2 && p.at.tx() != 69).min_by_key(|p| p.at.dist2(lead.pos)).unwrap().at;
+        let late: Vec<Id> = war.iter().chain(&trade).filter(|u| u.pos.dist(cove) > 4 * ONE).map(|u| u.id).collect();
+        if (w.tick - s.since).is_multiple_of(200) || w.tick - s.since < 20 {
+            out.push((0, Cmd::Move { units: late, to: cove, attack: false, queue: false }));
+        }
+        return;
+    }
+    let foe = w.units.iter().filter(|u| w.foes(0, u.owner) && u.kind.sea() && w.visible(0, u.pos)).min_by_key(|u| u.pos.dist2(lead.pos));
+    if let Some(f) = foe.filter(|f| f.pos.dist(lead.pos) < 34 * ONE && !war.is_empty()) {
+        // Whoever has not found an enemy turns towards this one.
+        let free: Vec<Id> = war.iter().filter(|u| u.pose != units::Pose::Fight).map(|u| u.id).collect();
+        if w.tick.is_multiple_of(60) && !free.is_empty() {
+            out.push((0, Cmd::Move { units: free, to: f.pos, attack: true, queue: false }));
+        }
+        return;
+    }
+    let to = WAY.get(*leg as usize).map_or(s.places[1].at, |p| V2::tile(p.0, p.1));
+    go(&war, to, true);
+    if war.iter().all(|u| u.pos.dist(to) < 9 * ONE) {
+        go(&trade, to, false);
+        if trade.iter().all(|u| u.pos.dist(to) < 7 * ONE) {
+            *leg += 1;
+        }
+    }
 }
 
 /// Ugarit: everyone the Palace can raise leaves by ship, and the king when he is willing.

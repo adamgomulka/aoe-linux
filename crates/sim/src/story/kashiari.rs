@@ -28,6 +28,8 @@ pub static TALE: TaleDef = TaleDef {
     year: "About 1114 BC",
     place: "The upper Tigris",
     civ: Civ::Assyria,
+    lead: "the Assyrians",
+    face: UnitKind::King,
     brief: "The great kingdoms are gone, and new peoples are moving into their lands. For a generation or two the Mushki have held the country beyond the mountains, copper mines and all. Now they have come down into Qummuh with five kings and, by Assyria's count, twenty thousand men. Tiglath-Pileser has sat on the throne of Ashur for a few weeks. He is crossing Mount Kashiari to meet them.",
     advice: "Your camp can train soldiers, but it digs and grows nothing. Pay for the war with plunder: every building you pull down gives up part of its worth. The five kings will not wait for you forever.",
     goals: &[

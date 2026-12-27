@@ -8,7 +8,7 @@ struct Globals {
     map: vec4f,        // size, water level, fog on, ray tracing on
     screen: vec4f,     // size, 1/size
     mood: vec4f,       // construction dust etc: unused, sun strength, ambient strength, grid overlay
-    fate: vec4f,       // how far the land has dried out, how far the sun has sunk; the rest unused
+    fate: vec4f,       // how far the land has dried out, how far the sun has sunk, how hard it storms, lightning
 };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(0) @binding(1) var s_rep: sampler;
@@ -86,13 +86,18 @@ fn apply_fog(c: vec3f, p: vec2f) -> vec3f {
     let dim = mix(grey, c, 0.45) * vec3f(0.30, 0.31, 0.36);
     return mix(FOG_INK, mix(dim, c, f.x), f.y);
 }
-/// Sunlight, whiter at noon and redder when the age runs out.
-fn sunlight() -> vec3f { return mix(vec3f(2.75, 2.35, 1.78), vec3f(3.05, 1.66, 0.80), g.fate.y); }
+/// Sunlight, whiter at noon and redder when the age runs out. In a storm little of it is left.
+fn sunlight() -> vec3f {
+    let clear = mix(vec3f(2.75, 2.35, 1.78), vec3f(3.05, 1.66, 0.80), g.fate.y);
+    return mix(clear, vec3f(0.62, 0.70, 0.80), g.fate.z * 0.92) + vec3f(1.1, 1.3, 1.6) * g.fate.w;
+}
 fn sky(d: vec3f) -> vec3f {
     let t = clamp(d.y, 0.0, 1.0);
-    let base = mix(mix(vec3f(0.78, 0.74, 0.66), vec3f(0.95, 0.52, 0.30), g.fate.y), mix(vec3f(0.22, 0.42, 0.70), vec3f(0.24, 0.30, 0.52), g.fate.y), pow(t, 0.55));
+    let clear = mix(mix(vec3f(0.78, 0.74, 0.66), vec3f(0.95, 0.52, 0.30), g.fate.y), mix(vec3f(0.22, 0.42, 0.70), vec3f(0.24, 0.30, 0.52), g.fate.y), pow(t, 0.55));
+    let cloud = mix(vec3f(0.34, 0.38, 0.42), vec3f(0.15, 0.17, 0.21), pow(t, 0.5)) + vec3f(0.30, 0.34, 0.42) * g.fate.w;
+    let base = mix(clear, cloud, g.fate.z);
     let s = max(dot(d, g.sun.xyz), 0.0);
-    return base + vec3f(1.0, 0.75, 0.45) * (pow(s, 24.0) * 0.35 + pow(s, 900.0) * 14.0);
+    return base + vec3f(1.0, 0.75, 0.45) * (pow(s, 24.0) * 0.35 + pow(s, 900.0) * 14.0) * (1.0 - g.fate.z);
 }
 fn world_at(px: vec2f, depth: f32) -> vec3f {
     let ndc = vec2f(px.x * g.screen.z * 2.0 - 1.0, 1.0 - px.y * g.screen.w * 2.0);
