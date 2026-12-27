@@ -3,6 +3,7 @@
 
 mod court;
 pub mod cx;
+pub mod friends;
 pub mod game;
 pub mod hud;
 pub mod menu;
@@ -50,6 +51,7 @@ pub enum Screen {
     Title,
     Setup,
     Stories,
+    Together,
     Load,
     Settings,
     Help,
@@ -74,6 +76,7 @@ pub struct Client {
     pub demo: Option<Game>,
     demo_rx: Option<std::sync::mpsc::Receiver<World>>,
     pub setup: Setup,
+    pub party: friends::Party,
     pub wants: Vec<Want>,
     pub time: f32,
     pub timings: bool,
@@ -127,7 +130,7 @@ impl Client {
         Client {
             g, r, ui, au, hush: Audio::new(true), io: Io { focus: true, ..Default::default() }, set, store, screen: Screen::Title, back: Screen::Title, game: None, demo: None, demo_rx: None,
             setup: Setup { tale: Tale::Qadesh, civ: Civ::Egypt, map: MapKind::Riverlands, size: 128, foes: 1, level: Difficulty::Steady, reveal: false, collapse: true, allies: 0, envoys: true, seed },
-            wants: Vec::new(), time: 0.0, timings: false, spots: Vec::new(), frame_ms: [0.0; 120], frame_i: 0, cpu_ms: 0.0, shown_map: 0, maps: 0, notice: None,
+            party: friends::Party::default(), wants: Vec::new(), time: 0.0, timings: false, spots: Vec::new(), frame_ms: [0.0; 120], frame_i: 0, cpu_ms: 0.0, shown_map: 0, maps: 0, notice: None,
         }
     }
 
@@ -155,8 +158,11 @@ impl Client {
     }
 
     pub fn start(&mut self, w: World) {
-        self.maps += 1;
         let me = w.cfg.seats.iter().position(|s| s.ai.is_none()).unwrap_or(0) as u8;
+        self.seat(w, me);
+    }
+    fn seat(&mut self, w: World, me: u8) {
+        self.maps += 1;
         self.game = Some(Game::new(w, me, self.maps));
         self.demo = None;
         self.demo_rx = None;
@@ -253,7 +259,7 @@ impl Client {
                 game.frame(&mut cx, &self.io, &self.set, &self.r, dt, &mut go);
             }
         } else {
-            menu::draw(&mut cx, self.screen, &mut self.setup, &mut self.set, &mut self.store, self.g.rt, &mut go);
+            menu::draw(&mut cx, self.screen, &mut self.setup, &mut self.set, &mut self.store, &mut self.party, self.g.rt, &mut go);
         }
         if self.timings {
             hud::timings(&mut cx, &self.r, &self.g, &self.frame_ms, self.cpu_ms, self.game.as_ref().or(self.demo.as_ref()));
@@ -277,8 +283,38 @@ impl Client {
             }
         }
         self.dispatch(go);
+        self.sit_down();
+        // Others do not wait while someone reads the help page.
+        if self.screen != Screen::Play && let Some(g) = self.game.as_mut().filter(|g| g.net.is_some()) {
+            g.advance(dt, &self.r, &mut self.au, self.time);
+        }
         self.render(out, w, h, dt);
         self.cpu_ms += (began.elapsed().as_secs_f32() * 1000.0 - self.cpu_ms) * 0.05;
+    }
+
+    /// A match with others has begun.
+    fn sit_down(&mut self) {
+        if let Some((w, me)) = self.party.begun.take() {
+            self.setup.seed = Rng(self.setup.seed).next();
+            self.seat(w, me);
+            let g = self.game.as_mut().unwrap();
+            g.net = self.party.session.take();
+        }
+    }
+    /// Someone else is waiting for this machine.
+    pub fn in_company(&self) -> bool {
+        self.party.session.is_some() || self.game.as_ref().is_some_and(|g| g.net.is_some())
+    }
+    /// Time passes while nothing is drawn, for a match with others goes on.
+    pub fn unseen(&mut self, dt: f32) {
+        self.time += dt;
+        if self.screen == Screen::Together {
+            self.party.poll();
+            self.sit_down();
+        }
+        if let Some(g) = self.game.as_mut().filter(|g| g.net.is_some()) {
+            g.advance(dt, &self.r, &mut self.hush, self.time);
+        }
     }
 
     fn say(&mut self, t: impl Into<String>) {
@@ -294,7 +330,10 @@ impl Client {
                     }
                     self.screen = s;
                 }
-                Go::Back => self.screen = if matches!(self.screen, Screen::Setup | Screen::Stories) { Screen::Title } else { self.back },
+                Go::Back => {
+                    self.party.leave();
+                    self.screen = if matches!(self.screen, Screen::Setup | Screen::Stories | Screen::Together) { Screen::Title } else { self.back };
+                }
                 Go::Begin => self.new_game(),
                 Go::Tell(t, l) => {
                     (self.setup.tale, self.setup.level) = (t, l);
@@ -328,7 +367,15 @@ impl Client {
                 }
                 Go::Save(slot) => {
                     if let Some(g) = &self.game {
-                        let r = self.store.save(&g.w, g.me, slot);
+                        // Someone who opens it later plays on with computers in the other seats.
+                        let r = if g.net.is_some() {
+                            World::load(&g.w.save()).and_then(|mut w| {
+                                crate::net::alone(&mut w, g.me);
+                                self.store.save(&w, g.me, slot)
+                            })
+                        } else {
+                            self.store.save(&g.w, g.me, slot)
+                        };
                         match (r, slot) {
                             (Err(e), _) => self.say(format!("Could not save: {e}")),
                             (_, Slot::Auto) => {}
@@ -373,7 +420,7 @@ impl Client {
                 }
                 self.r.grid = playing && game.placing();
                 game.present(&self.g, &mut self.r, &mut self.ui, self.time, dt, fresh, live);
-                let f = Frame { cam: game.view(), dry: game.w.dryness(), time: self.time, moving: &game.scene.moving, decals: &game.scene.decals, fog: live && !game.w.cfg.reveal && !game.watching };
+                let f = Frame { cam: game.view(), dry: game.w.dryness(), dusk: game.w.dusk(), time: self.time, moving: &game.scene.moving, decals: &game.scene.decals, fog: live && !game.w.cfg.reveal && !game.watching };
                 self.r.render(&self.g, &mut enc, out, w, h, &f);
             }
             None => {

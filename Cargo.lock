@@ -258,7 +258,9 @@ dependencies = [
  "libloading 0.9.1",
  "png",
  "pollster",
+ "postcard",
  "rayon",
+ "serde",
  "wgpu",
  "winit",
 ]

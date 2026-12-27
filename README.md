@@ -98,7 +98,26 @@ In place of the War Chariot, Mycenaeans and Minoans have the Chariot Warrior, wh
 fight and steps down to strike.
 
 Matches have up to five computer rivals at three skill levels, on six kinds of land and
-three map sizes. There is no multiplayer yet.
+three map sizes.
+
+### Playing together
+
+![The table before a match: two players, two computer kings, and the terms](docs/table.jpg)
+
+Up to six players can share a match on one network, each on their own machine, as rivals or as
+allies against computer kings. Choose *Play Together*, then either host a match or join one that is
+listed. If the list stays empty, type the address shown on the host's screen.
+
+- The host picks the land and the terms, and sets the speed. Anyone can pause and go on.
+- Everyone needs the same version of the game. A different one is refused at the door.
+- When someone leaves, a computer king takes over their people. When the host leaves, each of the
+  others can play on alone, and saves made in such a match open as matches against computers.
+- The host's firewall must let guests in: TCP port 47115, and UDP port 47116 on every machine
+  that wants to see the list. On Fedora and
+  Red Hat systems that is `sudo firewall-cmd --add-port=47115/tcp --add-port=47116/udp`, until the next restart.
+
+The game listens only while it hosts or while the *Play Together* page is open. Messages are not
+encrypted, so play with people you trust, on a network you trust.
 
 ### The sea
 
@@ -234,6 +253,7 @@ draws on the processor, which works but is far too slow to play.
 | `docs/history.md` | What each part of the game rests on |
 | `crates/game/src/client` | Menus, heads-up display, orders, saves |
 | `crates/game/src/render` | Vulkan renderer (wgpu) and models built in code |
+| `crates/game/src/net.rs` | Matches over a network |
 | `crates/game/src/audio.rs` | Synthesised effects and music |
 | `crates/game/src/shell.rs` | Window, swap chain, benchmark |
 

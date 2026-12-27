@@ -1,6 +1,7 @@
 //! Title, new game, load, settings and help.
 
 use super::cx::*;
+use super::friends::Party;
 use super::store::*;
 use super::{Screen, Setup};
 use crate::render::models::{Id as M, Prop};
@@ -9,7 +10,7 @@ use cc_sim::*;
 use winit::keyboard::KeyCode;
 
 #[allow(clippy::too_many_arguments)]
-pub fn draw(cx: &mut Cx, s: Screen, setup: &mut Setup, set: &mut Settings, store: &mut Store, rt: bool, go: &mut Vec<Go>) {
+pub fn draw(cx: &mut Cx, s: Screen, setup: &mut Setup, set: &mut Settings, store: &mut Store, party: &mut Party, rt: bool, go: &mut Vec<Go>) {
     let [w, h] = cx.ui.size;
     cx.over = true;
     // A soft edge keeps text readable over the battle behind.
@@ -24,6 +25,10 @@ pub fn draw(cx: &mut Cx, s: Screen, setup: &mut Setup, set: &mut Settings, store
         Screen::Load => load(cx, store, go),
         Screen::Settings => settings(cx, set, rt, go),
         Screen::Help => help(cx, go),
+        Screen::Together => {
+            let seed = setup.seed;
+            party.page(cx, &mut setup.civ, seed, go);
+        }
         Screen::Play => {}
     }
 }
@@ -57,6 +62,9 @@ fn title(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
     if item(cx, "New Game") {
         go.push(Go::To(Screen::Setup));
     }
+    if item(cx, "Play Together") {
+        go.push(Go::To(Screen::Together));
+    }
     if item(cx, "Stories") {
         go.push(Go::To(Screen::Stories));
     }
@@ -75,13 +83,13 @@ fn title(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
     }
 }
 
-fn head(cx: &mut Cx, r: R, t: &str) {
+pub fn head(cx: &mut Cx, r: R, t: &str) {
     cx.banded(r);
     cx.text(Font::Title, 44.0, r.x + 36.0, r.y + 32.0, BONE, t);
 }
 
 /// The picture that stands for a people.
-fn emblem(c: Civ) -> M {
+pub fn emblem(c: Civ) -> M {
     match c {
         Civ::Egypt => M::Unit(UnitKind::NubianBowman),
         Civ::Hatti => M::Unit(UnitKind::HeavyChariot),

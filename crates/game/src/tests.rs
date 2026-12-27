@@ -1298,3 +1298,108 @@ fn standing_orders_and_the_alarm() {
     b.run(30);
     b.shot("orders-out");
 }
+
+/// Two whole games on this machine play one match: table, orders, pause, and one leaving.
+#[test]
+fn two_play_together() {
+    let mut host = Bot::new("host", 1920, 1080, true);
+    let mut guest = Bot::new("guest", 1280, 720, true);
+    for b in [&mut host, &mut guest] {
+        b.c.party.local = true;
+        b.run(2);
+        b.press("Play Together");
+    }
+    host.shot("together");
+    host.press("Host a Match");
+    host.run(2);
+    assert!(host.has("Waiting for guests"));
+    // Type the address, with a slip of the finger.
+    let port = match &host.c.party.session {
+        Some(crate::net::Session::Host(h)) => h.port,
+        _ => panic!("not hosting"),
+    };
+    use KeyCode::*;
+    let digit = |d: char| [Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9][d.to_digit(10).unwrap() as usize];
+    for c in "127.0.0.1".chars() {
+        guest.key(if c == '.' { Period } else { digit(c) });
+    }
+    guest.key(KeyX);
+    guest.key(Backspace);
+    guest.c.event(Ev::Key(ShiftLeft, true));
+    guest.key(Semicolon);
+    guest.c.event(Ev::Key(ShiftLeft, false));
+    port.to_string().chars().for_each(|c| guest.key(digit(c)));
+    assert_eq!(guest.c.party.typed, format!("127.0.0.1:{port}"));
+    guest.shot("together-address");
+    guest.press("Join");
+    let both = |a: &mut Bot, b: &mut Bot, what: &str, f: &mut dyn FnMut(&mut Bot, &mut Bot) -> bool| {
+        for _ in 0..600 {
+            a.run(1);
+            b.run(1);
+            if f(a, b) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        panic!("never came to {what}");
+    };
+    both(&mut host, &mut guest, "one table", &mut |a, b| a.has("Begin") && b.has("Cypriots"));
+    // Egypt is the host's; the guest moves on to Cyprus, and only the host sets the terms.
+    guest.press("Cypriots");
+    host.press("Players: Rivals");
+    host.press("Small");
+    host.press("2");
+    assert!(!guest.has("Large"), "a guest cannot change the terms");
+    both(&mut host, &mut guest, "the same terms", &mut |a, b| {
+        let (Some(crate::net::Session::Host(h)), Some(crate::net::Session::Guest(g))) = (&a.c.party.session, &b.c.party.session) else { return false };
+        g.table.as_ref() == Some(&h.table) && h.table.people == [Civ::Egypt, Civ::Cyprus]
+    });
+    host.shot("table-host");
+    guest.shot("table-guest");
+    host.press("Begin");
+    both(&mut host, &mut guest, "a match", &mut |a, b| a.c.screen == Screen::Play && b.c.screen == Screen::Play);
+    assert_eq!((host.game().me, guest.game().me), (0, 1));
+    assert_eq!(host.game().w.peoples(), 4);
+    assert!(host.game().w.friends(0, 1));
+    // An order from each reaches both worlds.
+    for b in [&mut host, &mut guest] {
+        let s = b.units(UnitKind::Settler);
+        b.game().sel = s;
+        let at = home(b) + V2::new(5 * ONE, 5 * ONE);
+        assert_eq!(b.game().mine().len(), 5);
+        b.game().send_there(at);
+    }
+    let moving = |b: &mut Bot, p: u8| b.game().w.units.iter().filter(|u| u.owner == p && matches!(u.order, Order::Move { .. })).count() >= 4;
+    both(&mut host, &mut guest, "orders on both sides", &mut |a, b| [0, 1].into_iter().all(|p| moving(a, p) && moving(b, p)));
+    both(&mut host, &mut guest, "ten seconds", &mut |a, b| a.game().w.tick > 220 && b.game().w.tick > 220);
+    guest.shot("together-play");
+    // The guest stops the clock, and the menu alone does not.
+    guest.key(KeyP);
+    both(&mut host, &mut guest, "a pause", &mut |a, b| a.game().paused && b.game().paused);
+    host.key(KeyP);
+    both(&mut host, &mut guest, "going on", &mut |a, b| !a.game().paused && !b.game().paused);
+    host.press("Menu");
+    let t = host.game().w.tick;
+    both(&mut host, &mut guest, "time passing behind the menu", &mut |a, b| a.game().menu && a.game().w.tick > t + 20 && b.game().w.tick > t + 20);
+    // Same step, same world.
+    let mut seen = std::collections::HashMap::new();
+    both(&mut host, &mut guest, "a common step", &mut |a, b| {
+        seen.insert(a.game().w.tick, a.game().w.hash());
+        let (t, h) = (b.game().w.tick, b.game().w.hash());
+        seen.get(&t).is_some_and(|x| {
+            assert_eq!(*x, h, "worlds differ at step {t}");
+            true
+        })
+    });
+    // The host goes home; the guest plays on, with regents for the rest.
+    host.press("Main Menu");
+    host.run(2);
+    assert_eq!(host.c.screen, Screen::Title);
+    let mut empty = Bot::new("spare", 320, 200, false);
+    both(&mut empty, &mut guest, "being alone", &mut |_, b| b.game().net.is_none());
+    assert!(guest.game().w.ais.iter().enumerate().all(|(i, a)| a.is_none() == (i == 1)));
+    let t = guest.game().w.tick;
+    guest.run(30);
+    assert!(guest.game().w.tick > t);
+    guest.shot("together-alone");
+}

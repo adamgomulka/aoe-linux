@@ -182,6 +182,12 @@ impl Game {
         let note = if self.paused { "Paused".to_string() } else if self.speed != 1.0 { format!("{}x", self.speed) } else { String::new() };
         cx.text(Font::Bold, 18.0, q.x + 92.0, q.y + 14.0, OCHRE, &note);
         let b = R::new(q.x + 164.0, q.y + 6.0, 116.0, 38.0);
+        if self.held() > 1.5 {
+            let t = if self.net.as_ref().is_some_and(|n| n.hosts()) { "Waiting for a player who has fallen behind" } else { "Waiting for the host" };
+            let tw = cx.ui.width(Font::Bold, 21.0, t) + 40.0;
+            cx.panel(R::new(w / 2.0 - tw / 2.0, 168.0, tw, 38.0));
+            cx.center(Font::Bold, 21.0, w / 2.0, 174.0, OCHRE, t);
+        }
         let live = idle > 0;
         if cx.button(R::new(q.x + 288.0, q.y + 6.0, 94.0, 38.0), "Menu", false) {
             self.menu = true;
@@ -662,7 +668,7 @@ impl Game {
         let hh = if again.is_some() { 666.0 } else { 600.0 };
         let q = R::new(w / 2.0 - 210.0, h / 2.0 - hh / 2.0, 420.0, hh);
         cx.banded(q);
-        cx.center(Font::Title, 40.0, w / 2.0, q.y + 30.0, BONE, "Paused");
+        cx.center(Font::Title, 40.0, w / 2.0, q.y + 30.0, BONE, if self.net.is_some() { "Menu" } else { "Paused" });
         let mut y = q.y + 98.0;
         let live = self.outcome.is_none();
         for (label, on, act) in [

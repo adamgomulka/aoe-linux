@@ -4,6 +4,7 @@ use super::cx::*;
 use super::store::{Settings, Slot};
 use super::{Io, KeyCode, Screen};
 use crate::audio::{Audio, Sfx};
+use crate::net::{self, News, Session};
 use crate::render::models::{Id as M, Prop};
 use crate::render::{gpu::Gpu, ui::*, world::*};
 use crate::scene::*;
@@ -159,6 +160,10 @@ pub struct Game {
     pub heard: usize,
     pub voice: Option<(u8, f32)>,
     noted: bool,
+    /// The others at the table, if this is not a match against computers alone.
+    pub net: Option<Session>,
+    /// Since when the next turn has been missing.
+    held: Option<f32>,
 }
 
 fn seg_dist(p: Vec2, a: Vec2, b: Vec2) -> f32 {
@@ -182,7 +187,7 @@ impl Game {
             w, me, serial, scene: Scene::new(n), cam, goal: cam, sel: vec![], bsel: None, nsel: None, groups: Default::default(), mode: Mode::Normal, page: Page::Root,
             cmds: vec![], acc: 0.0, speed: 1.0, paused: false, menu: false, notes: vec![], marks: vec![], pings: vec![], floats: vec![], envoy: None, letters: vec![], letter_at: None, greeted: 0, drag: None, last_click: (-9.0, None),
             last_group: (0, -9.0), sell: Res::Food, watching: false, outcome: None, idle_i: 0, mini_drag: false, over: false, screen: [1920.0, 1080.0], hover: Hit::Ground,
-            ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, hungry: -99.0, shake: 0.0, tour: 0.0, heard, voice: None, noted: false,
+            ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, hungry: -99.0, shake: 0.0, tour: 0.0, heard, voice: None, noted: false, net: None, held: None,
         }
     }
     pub fn placing(&self) -> bool {
@@ -410,21 +415,71 @@ impl Game {
     /// Step the rules at their fixed rate, whatever the frame rate.
     pub fn advance(&mut self, dt: f32, r: &World3d, au: &mut Audio, now: f32) {
         self.now = now;
-        if self.paused || self.menu {
+        self.meet();
+        // A match with others does not stop because someone opens a menu.
+        if self.paused || self.menu && self.net.is_none() {
             return;
         }
-        self.acc += (dt * TPS as f32 * self.speed).min(6.0);
+        let hurry = self.net.as_ref().map_or(1.0, |n| n.hurry());
+        self.acc += (dt * TPS as f32 * self.speed * hurry).min(6.0 * hurry);
         while self.acc >= 1.0 {
-            self.acc -= 1.0;
             let me = self.me;
-            let cmds: Vec<(u8, Cmd)> = self.cmds.drain(..).map(|c| (me, c)).collect();
+            let cmds: Vec<(u8, Cmd)> = match &mut self.net {
+                None => self.cmds.drain(..).map(|c| (me, c)).collect(),
+                Some(n) => match n.turn(&mut self.cmds, &self.w) {
+                    Some(t) => t,
+                    None => {
+                        // Stand still at the end of this step until the next one is known.
+                        self.acc = 0.999;
+                        self.held.get_or_insert(now);
+                        break;
+                    }
+                },
+            };
+            self.held = None;
+            self.acc -= 1.0;
             let t = std::time::Instant::now();
             self.w.step(&cmds);
             self.tick_ms += (t.elapsed().as_secs_f32() * 1000.0 - self.tick_ms) * 0.05;
+            if let Some(n) = &mut self.net {
+                n.after(&self.w);
+            }
             self.scene.react(&self.w, me, &self.cam, r, now, au);
             self.hear(au);
         }
         au.heat(self.scene.heat);
+    }
+
+    /// Hear from the others at the table.
+    fn meet(&mut self) {
+        let Some(n) = &mut self.net else { return };
+        if let Some(w) = n.poll(&self.w) {
+            self.w = w;
+            self.scene = Scene::new(self.w.map.n);
+            self.serial ^= 1 << 40;
+        }
+        let was = self.paused;
+        (self.paused, self.speed) = (n.paused(), n.speed());
+        let (over, news) = (n.over(), n.news());
+        if self.paused != was {
+            self.note(if self.paused { "The match is paused" } else { "The match goes on" }, DIM);
+        }
+        for n in news {
+            match n {
+                News::Left(p) => self.note(format!("{} left the match", self.pname(p)), BAD),
+                News::Mended => self.note("Out of step with the host: the world was sent again", DIM),
+            }
+        }
+        if over {
+            self.net = None;
+            self.paused = false;
+            net::alone(&mut self.w, self.me);
+            self.note("The host has left. Regents rule for the others, and you play on alone.", BAD);
+        }
+    }
+    /// Seconds the match has stood still for want of the next turn.
+    pub fn held(&self) -> f32 {
+        self.held.filter(|_| !self.paused).map_or(0.0, |t| self.now - t)
     }
 
     fn hear(&mut self, au: &mut Audio) {
@@ -471,6 +526,7 @@ impl Game {
                     if by == me { self.note(format!("Merchants robbed: {what} taken"), GOOD) } else { self.note(format!("Your merchants were robbed of {what}"), BAD) }
                 }
                 Event::Letter { from, to, what } => self.hear_letter(from, to, what, au),
+                Event::Regent { owner } if owner != me => self.note(format!("A regent now rules for {}", self.pname(owner)), OCHRE),
                 Event::Explored { owner, .. } if owner == me => self.note("Exploring done: no new ground within reach", GOOD),
                 Event::Defeated { owner } if owner != me => self.note(format!("{} is defeated", self.pname(owner)), OCHRE),
                 Event::Fell { kind, owner, .. } if owner == me && kind != BuildingKind::Palisade => self.note(format!("{} lost", kind.def().name), BAD),
@@ -638,14 +694,24 @@ impl Game {
             go.push(Go::LoadQuick);
         }
         if cx.key(KeyCode::KeyP) || cx.key(KeyCode::Pause) {
-            self.paused = !self.paused;
+            match &mut self.net {
+                Some(n) => n.pause(!self.paused),
+                None => self.paused = !self.paused,
+            }
         }
         let up = cx.key(KeyCode::Equal) || cx.key(KeyCode::NumpadAdd);
         let down = cx.key(KeyCode::Minus) || cx.key(KeyCode::NumpadSubtract);
         if up || down {
             let i = SPEEDS.iter().position(|s| *s == self.speed).unwrap_or(1);
-            self.speed = SPEEDS[if up { (i + 1).min(4) } else { i.saturating_sub(1) }];
-            self.note(format!("Game speed {}x", self.speed), DIM);
+            let to = SPEEDS[if up { (i + 1).min(4) } else { i.saturating_sub(1) }];
+            match &mut self.net {
+                Some(Session::Guest(_)) => self.note("Only the host sets the speed", DIM),
+                Some(Session::Host(h)) => h.pace(h.paused, to),
+                None => self.speed = to,
+            }
+            if !matches!(self.net, Some(Session::Guest(_))) {
+                self.note(format!("Game speed {to}x"), DIM);
+            }
         }
         if cx.key(KeyCode::Space)
             && let Some(p) = self.pings.last()
@@ -1057,6 +1123,11 @@ impl Game {
         });
         self.mark(at, BAD);
         cx.au.play(Sfx::OrderArms);
+    }
+    /// Send whoever is chosen to a place, without a pointer.
+    #[cfg(test)]
+    pub fn send_there(&mut self, at: V2) {
+        self.cmds.push(Cmd::Move { units: self.mine(), to: at, attack: false, queue: false });
     }
     /// Minimap right click.
     pub fn send_to(&mut self, cx: &mut Cx, at: V2) {

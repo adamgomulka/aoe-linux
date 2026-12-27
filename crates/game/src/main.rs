@@ -2,6 +2,7 @@
 
 mod audio;
 mod client;
+mod net;
 mod render;
 mod scene;
 mod shell;

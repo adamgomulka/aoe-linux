@@ -57,6 +57,8 @@ pub enum Cmd {
     Alarm,
     /// Everyone out of a building, or of all of them.
     AllClear { building: Option<Id> },
+    /// A computer king takes over from a player who left.
+    Regent,
 }
 
 /// Tiles of a straight wall between two points, connected orthogonally.
@@ -290,6 +292,14 @@ impl World {
             Cmd::Shelter { units, building, queue } => self.take_cover(p, &units, building, queue),
             Cmd::Alarm => self.sound_alarm(p),
             Cmd::AllClear { building } => self.come_out(p, building),
+            Cmd::Regent => {
+                let (i, level) = (p as usize, Difficulty::Steady);
+                if i < self.cfg.seats.len() && self.ais[i].is_none() && self.story.is_none() {
+                    self.cfg.seats[i].ai = Some(level);
+                    self.ais[i] = Some(crate::ai::Ai::new(p, level));
+                    self.events.push(Event::Regent { owner: p });
+                }
+            }
             Cmd::Gift { to, res, n } => self.send_gift(p, to, res, n),
             Cmd::Treaty { with } => self.swear(p, with),
             Cmd::Decline { from } => self.decline(p, from),

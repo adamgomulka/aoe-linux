@@ -214,6 +214,7 @@ pub enum Event {
     Goal { goal: u8, mark: Mark },
     /// An envoy from one king to another.
     Letter { from: u8, to: u8, what: Letter },
+    Regent { owner: u8 },
 }
 
 /// Seats that stand together. Everyone is their own ally.

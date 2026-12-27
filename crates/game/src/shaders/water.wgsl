@@ -40,7 +40,7 @@ fn mirror(o: vec3f, d: vec3f) -> vec3f {
             var a = lin(col.rgb);
             if u32(col.a * 255.0 + 0.5) == 1u { a = team_color(h.instance_custom_data >> 16u); }
             let wn = normalize((h.object_to_world * vec4f(normalize(nn), 0.0)).xyz);
-            return a * (vec3f(2.4, 2.05, 1.55) * max(dot(wn, g.sun.xyz), 0.0) + vec3f(0.32, 0.38, 0.46));
+            return a * (sunlight() * 0.87 * max(dot(wn, g.sun.xyz), 0.0) + vec3f(0.32, 0.38, 0.46));
         }
     }
 //#endif
@@ -64,7 +64,7 @@ fn mirror(o: vec3f, d: vec3f) -> vec3f {
     let body = mix(vec3f(0.115, 0.235, 0.205), vec3f(0.018, 0.075, 0.095), deep) * (0.45 + 0.75 * l.x);
     var c = mix(body, refl, clamp(fres * 1.5 + 0.06, 0.0, 1.0));
     let h = normalize(e + g.sun.xyz);
-    c += vec3f(1.0, 0.88, 0.66) * pow(max(dot(n, h), 0.0), 420.0) * 7.0 * l.x;
+    c += sunlight() * 0.37 * pow(max(dot(n, h), 0.0), 420.0) * 7.0 * l.x;
     // Foam laps the bank.
     let lap = sin(depth * 26.0 - t * 1.5 + r.x * 9.0) * 0.5 + 0.5;
     let foam = (1.0 - smoothstep(0.0, 0.16, depth)) * smoothstep(0.45, 0.9, lap + r.y * 0.9);

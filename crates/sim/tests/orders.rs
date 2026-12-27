@@ -173,3 +173,80 @@ fn walls_shoot_better_with_people_behind_them() {
     assert_eq!(alive.len(), 24);
     assert!(alive.iter().filter(|u| u.hp < u.max_hp).count() >= 20);
 }
+
+/// Orders come from other machines as well, so no order may break the game, however absurd.
+#[test]
+fn nonsense_does_no_harm() {
+    let play = |seed: u64| {
+        let mut w = World::new(Config { seed, map: MapKind::MiddleSea, size: 96, reveal: false, collapse: false, seats: [Civ::Crete, Civ::Egypt, Civ::Assyria].map(|civ| Seat { civ, ai: None }).to_vec() });
+        for p in 0..3 {
+            let s = w.players[p].start;
+            w.players[p].era = Era::Great;
+            w.players[p].stock = [9000; 4];
+            for (i, k) in UnitKind::ALL.into_iter().filter(|k| !k.sea() && *k != UnitKind::Gazelle).enumerate() {
+                w.spawn(p as u8, k, V2::tile(s.0 + 4 + i as i32 % 6, s.1 + i as i32 / 6));
+            }
+        }
+        for m in 0..w.map.n * w.map.n / 7 {
+            let (x, y) = (m * 7 % w.map.n, m * 7 / w.map.n);
+            if w.map.wet(x, y) && m % 40 == 0 {
+                w.spawn(m as u8 % 3, [UnitKind::Merchantman, UnitKind::Galley, UnitKind::BoardingShip, UnitKind::FishingBoat][m as usize / 40 % 4], V2::tile(x, y));
+            }
+        }
+        let mut rng = Rng(seed);
+        for _ in 0..2500 {
+            let odd = [i32::MIN, i32::MAX, -1, 0, 1, 95, 96, 1 << 20];
+            let mut num = |sane: i32| if rng.below(4) == 0 { odd[rng.below(8) as usize] } else { rng.below(sane) };
+            let p = num(3) as u8;
+            let units: Vec<Id> = {
+                let have: Vec<Id> = w.units.iter().map(|u| u.id).collect();
+                (0..num(12).clamp(0, 30)).map(|_| if num(5) == 1 { Id(num(1 << 20) as u32) } else { have[(num(have.len() as i32) as usize) % have.len()] }).collect()
+            };
+            let blds: Vec<Id> = w.bldgs.iter().map(|b| b.id).collect();
+            let b = if blds.is_empty() || num(6) == 1 { Id(num(1 << 24) as u32) } else { blds[num(blds.len() as i32) as usize % blds.len()] };
+            let one = units.first().copied().unwrap_or(Id(u32::MAX));
+            let to = V2 { x: num(96 * ONE), y: num(96 * ONE) };
+            let (x, y) = (num(96), num(96));
+            let kind = BuildingKind::ALL[num(15) as usize % BuildingKind::ALL.len()];
+            let unit = UnitKind::ALL[num(30) as usize % UnitKind::ALL.len()];
+            let res = |n: i32| Res::ALL[n as usize % 4];
+            let queue = num(2) == 1;
+            let c = match num(31).rem_euclid(31) {
+                0 => Cmd::Move { units, to, attack: queue, queue },
+                1 => Cmd::Attack { units, target: units::Target::Unit(one), queue },
+                2 => Cmd::Attack { units, target: units::Target::Building(b), queue },
+                3 => Cmd::Gather { units, node: num(3000) as u32, queue },
+                4 => Cmd::Work { units, building: b, queue },
+                5 => Cmd::Stop { units },
+                6 => Cmd::Explore { units },
+                7 => Cmd::Board { units, ship: one, queue },
+                8 => Cmd::Land { units, to, queue },
+                9 => Cmd::Place { kind, x, y, units, queue },
+                10 => Cmd::Wall { from: (x, y), to: (num(96), num(96)), units },
+                11 => Cmd::Train { building: b, kind: unit },
+                12 => Cmd::Research { building: b, tech: Tech::ALL[num(12) as usize % Tech::ALL.len()] },
+                13 => Cmd::Advance { building: b },
+                14 => Cmd::Cancel { building: b, slot: num(5) as usize },
+                15 => Cmd::Rally { building: b, to },
+                16 => Cmd::Trade { sell: res(num(4)), buy: res(num(4)) },
+                17 if num(9) == 1 => Cmd::DeleteUnit { unit: one },
+                18 if num(9) == 1 => Cmd::DeleteBuilding { building: b },
+                19 => Cmd::Tend { units, who: one, queue },
+                20 => Cmd::Venture { units, road: num(5) as u8, queue },
+                21 => Cmd::Gift { to: num(3) as u8, res: res(num(4)), n: num(300) },
+                22 => Cmd::Treaty { with: num(3) as u8 },
+                23 => Cmd::Decline { from: num(3) as u8 },
+                24 => Cmd::Renounce { with: num(3) as u8 },
+                25 => Cmd::March { units, to, queue },
+                26 => Cmd::Patrol { units, to },
+                27 => Cmd::Hold { units },
+                28 => Cmd::Shelter { units, building: b, queue },
+                29 => Cmd::Alarm,
+                _ => Cmd::AllClear { building: queue.then_some(b) },
+            };
+            w.step(&[(p, c)]);
+        }
+        assert!(w.players.iter().all(|p| p.stock.iter().all(|s| (0..1_000_000).contains(s))), "{:?}", w.players.iter().map(|p| p.stock).collect::<Vec<_>>());
+    };
+    std::thread::scope(|s| (0..12).for_each(|seed| { s.spawn(move || play(seed)); }));
+}

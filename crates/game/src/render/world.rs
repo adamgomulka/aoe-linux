@@ -284,7 +284,12 @@ pub struct Frame<'a> {
     pub fog: bool,
     /// 0 to 1: how far drought has gone.
     pub dry: f32,
+    /// 0 to 1: how low and red the sun stands.
+    pub dusk: f32,
 }
+
+/// Where the sun goes as the age ends.
+const SUNSET: Vec3 = vec3(-0.80, 0.40, 0.45);
 
 const COMMON: &str = include_str!("../shaders/common.wgsl");
 const LIGHT: &str = include_str!("../shaders/light.wgsl");
@@ -753,7 +758,8 @@ impl World3d {
         let eye = f.cam.eye();
         // Shadow-map frustum follows the view centre, snapped to texels to stop crawling.
         let half = f.cam.dist * 0.95 + 6.0;
-        let look = look_to(Vec3::ZERO, -self.sun_dir);
+        let sun = self.sun_dir.lerp(SUNSET, f.dusk).normalize();
+        let look = look_to(Vec3::ZERO, -sun);
         let mut c = look.transform_point3(f.cam.at);
         let texel = half * 2.0 / SHADOW as f32;
         c.x = (c.x / texel).round() * texel;
@@ -761,11 +767,11 @@ impl World3d {
         let sun_vp = ortho([c.x - half, c.x + half], [c.y - half, c.y + half], [-c.z - 80.0, -c.z + 80.0]) * look;
         let land = self.land.as_ref().unwrap();
         g.queue.write_buffer(&self.globals, 0, bytemuck::bytes_of(&Globals {
-            vp, inv_vp: vp.inverse(), sun_vp, planes: planes(&vp), cam: eye.extend(f.time), sun: self.sun_dir.extend(total as f32),
+            vp, inv_vp: vp.inverse(), sun_vp, planes: planes(&vp), cam: eye.extend(f.time), sun: sun.extend(total as f32),
             map: Vec4::new(land.n, WATER, f.fog as u32 as f32, traced as u32 as f32),
             screen: Vec4::new(w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32),
             mood: Vec4::new((self.shadows == Shadows::Map) as u32 as f32, 1.0, 1.0, self.grid as u32 as f32),
-            fate: Vec4::new(f.dry, 0.0, 0.0, 0.0),
+            fate: Vec4::new(f.dry, f.dusk, 0.0, 0.0),
         }));
         let nd = f.decals.len().min(MAX_DECAL);
         if nd > 0 {

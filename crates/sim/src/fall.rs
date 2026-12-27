@@ -94,6 +94,10 @@ impl World {
     pub fn dryness(&self) -> f32 {
         self.since().map_or(0.0, |t| (t as f32 / s(150) as f32).min(1.0))
     }
+    /// 0 to 1: how far the age has run out. The light goes with it.
+    pub fn dusk(&self) -> f32 {
+        self.since().map_or(0.0, |t| (t as f32 / LENGTH as f32).min(1.0))
+    }
     /// Percent of a harvest left to a people in the drought.
     pub(crate) fn harvest(&self, p: u8) -> i32 {
         if self.since().is_none() { 100 } else { 81 - 5 * self.players[p as usize].civ.fragility() }
