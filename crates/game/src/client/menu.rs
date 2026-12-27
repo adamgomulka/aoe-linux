@@ -83,7 +83,7 @@ fn new_game(cx: &mut Cx, s: &mut Setup, go: &mut Vec<Go>) {
     cx.text(Font::Bold, 20.0, x, y, OCHRE, "Your people");
     y += 32.0;
     let cw = (r.w - 72.0 - 36.0) / 4.0;
-    let unique = [UnitKind::Reedbow, UnitKind::Thornguard, UnitKind::Hammerer, UnitKind::Windrider];
+    let unique = [UnitKind::NubianBowman, UnitKind::PanoplyBearer, UnitKind::Sapper, UnitKind::Maryannu];
     for (i, c) in Civ::ALL.into_iter().enumerate() {
         let q = R::new(x + i as f32 * (cw + 12.0), y, cw, 232.0);
         let on = s.civ == c;
@@ -245,9 +245,9 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
     let mut y = r.y + 108.0;
     let steps = [
         (M::Unit(UnitKind::Settler), "Put settlers to work", "Select settlers and right-click berries, trees, clay pits or metal veins. They carry goods to the nearest building that takes them."),
-        (M::Building(BuildingKind::Dwelling, false), "House your people", "Each Dwelling holds six. Keep the Hearthhall training settlers and build Dwellings before you run out of room."),
-        (M::Building(BuildingKind::Field, false), "Plant fields", "Berries and elk run out. One settler works each Field, and it is resown for timber."),
-        (M::Prop(Prop::Era(1)), "Enter a new era", "Raise two different buildings of your current era, then advance at the Hearthhall. New eras open soldiers, crafts and buildings."),
+        (M::Building(BuildingKind::Dwelling, false), "House your people", "Each Dwelling holds six. Keep the Palace training settlers and build Dwellings before you run out of room."),
+        (M::Building(BuildingKind::Field, false), "Plant fields", "Berries and gazelles run out. One settler works each Field, and it is resown for timber."),
+        (M::Prop(Prop::Era(1)), "Enter a new era", "Raise two different buildings of your current era, then advance at the Palace. New eras open soldiers, crafts and buildings."),
         (M::Prop(Prop::Swords), "Fight with the right arms", "Spears stop riders. Riders run down archers. Archers wear down infantry. Blades cut through spears. Rams and stone throwers break walls."),
         (M::Building(BuildingKind::Monument, true), "Win", "Destroy every rival, or raise a Monument in the Crown Era and defend it for eight minutes."),
     ];
@@ -270,7 +270,7 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
         ("[ and ]", "Turn the view; Home resets it"),
         ("Ctrl + 1 to 9", "Make a group; the number recalls it"),
         (".", "Next idle settler"),
-        ("H", "Your Hearthhall"),
+        ("H", "Your Palace"),
         ("Space", "Jump to the latest alarm"),
         ("Delete", "Destroy what is selected"),
         ("P, + and -", "Pause; change game speed"),

@@ -95,7 +95,7 @@ impl World {
                 let accepts = kind.def().drop;
                 for id in self.own_units(p, &units) {
                     let Some(u) = self.units.get(id) else { continue };
-                    let o = if u.kind == UnitKind::Netter && done && u.carry > 0 && accepts & 1 != 0 {
+                    let o = if u.kind == UnitKind::FishingBoat && done && u.carry > 0 && accepts & 1 != 0 {
                         Order::DropOff { b: building }
                     } else if u.kind != UnitKind::Settler {
                         Order::Move { to: at }
@@ -132,8 +132,8 @@ impl World {
                 }
             }
             Cmd::Place { kind, x, y, units, queue } => {
-                if self.can_place(p, kind, x, y).is_ok() && self.afford(p, kind.def().cost) {
-                    self.pay(p, kind.def().cost);
+                if self.can_place(p, kind, x, y).is_ok() && self.afford(p, self.building_cost(p, kind)) {
+                    self.pay(p, self.building_cost(p, kind));
                     let b = self.found(p, kind, x, y, false);
                     for id in self.own_units(p, &units) {
                         if self.units.get(id).is_some_and(|u| u.kind == UnitKind::Settler) {
@@ -174,13 +174,14 @@ impl World {
                     && self.bldgs.get(building).is_some_and(|b| b.owner == p && b.done && b.kind == d.at && b.queue.len() < QUEUE_MAX);
                 if ok && self.afford(p, d.cost) {
                     self.pay(p, d.cost);
-                    self.bldgs.get_mut(building).unwrap().queue.push_back(Job { what: Work::Tech(tech), left: d.time, total: d.time });
+                    let time = self.tech_time(p, tech);
+                    self.bldgs.get_mut(building).unwrap().queue.push_back(Job { what: Work::Tech(tech), left: time, total: time });
                 }
             }
             Cmd::Advance { building } => {
                 if let Ok(era) = self.can_advance(p) {
                     let (cost, time) = era.advance();
-                    let ok = self.bldgs.get(building).is_some_and(|b| b.owner == p && b.done && b.kind == BuildingKind::Hearthhall && b.queue.len() < QUEUE_MAX);
+                    let ok = self.bldgs.get(building).is_some_and(|b| b.owner == p && b.done && b.kind == BuildingKind::Palace && b.queue.len() < QUEUE_MAX);
                     if ok && self.afford(p, cost) {
                         self.pay(p, cost);
                         self.bldgs.get_mut(building).unwrap().queue.push_back(Job { what: Work::Era(era), left: time, total: time });
@@ -220,7 +221,7 @@ impl World {
                     let (done, kind) = (b.done, b.kind);
                     b.hp = 0;
                     if !done {
-                        self.refund(p, kind.def().cost, 75);
+                        self.refund(p, self.building_cost(p, kind), 75);
                     }
                 }
             }
@@ -349,8 +350,8 @@ impl World {
             Class::Rider if k.def().shot.is_none() => 0,
             Class::Infantry | Class::Spear => 1,
             Class::Archer | Class::Rider => 2,
-            Class::Ship if k == UnitKind::Prowbreaker => 0,
-            Class::Ship if k == UnitKind::Longoar => 1,
+            Class::Ship if k == UnitKind::BoardingShip => 0,
+            Class::Ship if k == UnitKind::Galley => 1,
             _ => 3,
         };
         let mut order: Vec<usize> = (0..us.len()).collect();

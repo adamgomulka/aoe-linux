@@ -137,7 +137,7 @@ fn fixed(p: Vec3) -> V2 {
 impl Game {
     pub fn new(w: World, me: u8, serial: u64) -> Game {
         // Start on the player's hall, or wherever they have most to look at in a loaded game.
-        let at = w.bldgs.iter().find(|b| b.owner == me && b.kind == BuildingKind::Hearthhall).map(|b| b.rect().center().to_f32()).unwrap_or((w.players[me as usize].start.0 as f32, w.players[me as usize].start.1 as f32));
+        let at = w.bldgs.iter().find(|b| b.owner == me && b.kind == BuildingKind::Palace).map(|b| b.rect().center().to_f32()).unwrap_or((w.players[me as usize].start.0 as f32, w.players[me as usize].start.1 as f32));
         let cam = Camera { at: vec3(at.0, 0.0, at.1), dist: 26.0, yaw: HOME_YAW, pitch: 0.85 };
         let n = w.map.n;
         let saved = w.tick;
@@ -248,7 +248,7 @@ impl Game {
                 let i = map.at(tx, tz);
                 if map.bld_at[i] != cc_sim::map::NONE {
                     if let Some(b) = self.w.building_at(tx, tz).filter(|b| self.w.seen_building(self.me, b)) {
-                        let late = self.w.players[b.owner as usize].era >= Era::Bronze;
+                        let late = self.w.players[b.owner as usize].era >= Era::Late;
                         let h = if b.kind == BuildingKind::Field { 0.2 } else { r.height_of(M::Building(b.kind, late)) * 0.85 };
                         if q.y < g + h {
                             hit = Hit::Building(b.id);
@@ -516,7 +516,7 @@ impl Game {
             self.next_idle(cx);
         }
         if cx.key(KeyCode::KeyH) {
-            let halls: Vec<(Id, V2)> = self.w.bldgs.iter().filter(|b| b.owner == self.me && b.kind == BuildingKind::Hearthhall).map(|b| (b.id, b.rect().center())).collect();
+            let halls: Vec<(Id, V2)> = self.w.bldgs.iter().filter(|b| b.owner == self.me && b.kind == BuildingKind::Palace).map(|b| (b.id, b.rect().center())).collect();
             if let Some((id, at)) = halls.iter().position(|h| Some(h.0) == self.bsel).map(|i| halls[(i + 1) % halls.len()]).or(halls.first().copied()) {
                 self.clear();
                 self.bsel = Some(id);
@@ -784,7 +784,7 @@ impl Game {
 
     pub fn cells(&self) -> Vec<Cell> {
         let mut v = Vec::new();
-        let late = self.w.players[self.me as usize].era >= Era::Bronze;
+        let late = self.w.players[self.me as usize].era >= Era::Late;
         let cell = |slot, icon, name: &str, desc: &str, act| Cell { slot, icon, name: name.into(), desc: desc.into(), cost: None, block: None, act, badge: String::new(), on: false };
         let mine = self.mine();
         if !mine.is_empty() {
@@ -793,11 +793,11 @@ impl Game {
             let list: &[BuildingKind] = match self.page {
                 Page::Village if settlers => {
                     use BuildingKind::*;
-                    &[Dwelling, Granary, Storehouse, Field, Hearthhall, Smithy, Exchange, Monument]
+                    &[Dwelling, Granary, Storehouse, Field, Palace, Smithy, Exchange, Monument]
                 }
                 Page::War if settlers => {
                     use BuildingKind::*;
-                    &[MusterYard, BowLodge, HorsePens, EngineWorks, Watchtower, Palisade, Gate]
+                    &[MusterYard, BowLodge, Stables, SiegeYard, Watchtower, Palisade, Gate]
                 }
                 _ => {
                     if settlers {
@@ -850,7 +850,7 @@ impl Game {
                 c.block = self.w.can_research(me, t).err().map(no_text);
                 v.push(c);
             }
-            if b.kind == BuildingKind::Hearthhall
+            if b.kind == BuildingKind::Palace
                 && let Some(e) = self.w.players[me as usize].era.next()
             {
                 let need = format!("{} of {} different buildings from this era raised.", self.w.era_buildings(me).min(self.w.era_needs(me)), self.w.era_needs(me));

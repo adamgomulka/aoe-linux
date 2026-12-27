@@ -12,7 +12,7 @@ fn main() {
         let lv = |i: usize| if players == 2 && m % 3 == 0 { [Difficulty::Gentle, Difficulty::Fierce][i % 2] } else { Difficulty::Fierce };
         let cfg = Config {
             seed: 100 + m as u64, map: MapKind::ALL[land.unwrap_or(m) % MapKind::ALL.len()], size: if players > 2 { 160 } else { 112 }, reveal: false,
-            seats: (0..players).map(|i| Seat { civ: Civ::ALL[(m + i * (1 + m / 6 % 3)) % 4], ai: Some(lv(i)) }).collect(),
+            seats: (0..players).map(|i| Seat { civ: Civ::ALL[(m + i * (1 + m / 6 % 3)) % 8], ai: Some(lv(i)) }).collect(),
         };
         let mut w = World::new(cfg.clone());
         let mut eras = vec![String::new(); players];
@@ -28,8 +28,8 @@ fn main() {
             for e in &w.events {
                 match e {
                     Event::NewEra { owner, .. } => eras[*owner as usize] += &format!(" {:.0}", w.tick as f32 / 1200.0),
-                    Event::Trained { kind: UnitKind::Netter, owner, .. } => sea[*owner as usize][0] += 1,
-                    Event::Trained { kind: UnitKind::Ferry, owner, .. } => sea[*owner as usize][1] += 1,
+                    Event::Trained { kind: UnitKind::FishingBoat, owner, .. } => sea[*owner as usize][0] += 1,
+                    Event::Trained { kind: UnitKind::Merchantman, owner, .. } => sea[*owner as usize][1] += 1,
                     Event::Trained { kind, owner, .. } if kind.sea() => sea[*owner as usize][2] += 1,
                     Event::Landed { owner, .. } => sea[*owner as usize][3] += 1,
                     Event::Explored { owner, .. } => sea[*owner as usize][4] += 1,

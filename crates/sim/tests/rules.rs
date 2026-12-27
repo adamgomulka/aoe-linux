@@ -4,7 +4,7 @@ use cc_sim::*;
 fn cfg(seed: u64, ai: [Option<Difficulty>; 2]) -> Config {
     Config {
         seed, map: MapKind::OpenSteppe, size: 96, reveal: false,
-        seats: vec![Seat { civ: Civ::Oshari, ai: ai[0] }, Seat { civ: Civ::Kethrun, ai: ai[1] }],
+        seats: vec![Seat { civ: Civ::Egypt, ai: ai[0] }, Seat { civ: Civ::Assyria, ai: ai[1] }],
     }
 }
 fn quiet(seed: u64) -> World {
@@ -19,7 +19,7 @@ fn mine(w: &World, k: UnitKind) -> Vec<Id> {
     w.units.iter().filter(|u| u.owner == 0 && u.kind == k).map(|u| u.id).collect()
 }
 fn hall(w: &World, p: u8) -> Id {
-    w.bldgs.iter().find(|b| b.owner == p && b.kind == BuildingKind::Hearthhall).unwrap().id
+    w.bldgs.iter().find(|b| b.owner == p && b.kind == BuildingKind::Palace).unwrap().id
 }
 fn near_node(w: &World, k: NodeKind) -> u32 {
     let s = w.players[0].start;
@@ -70,14 +70,14 @@ fn settlers_gather_and_deliver_each_resource() {
 fn hunting_turns_elk_into_food() {
     let mut w = quiet(3);
     let s = V2::tile(w.players[0].start.0, w.players[0].start.1);
-    let elk = w.units.iter().filter(|u| u.owner == GAIA).min_by_key(|u| u.pos.dist(s)).unwrap().id;
-    let at = w.units.get(elk).unwrap().pos;
+    let herd = w.units.iter().filter(|u| u.owner == GAIA).min_by_key(|u| u.pos.dist(s)).unwrap().id;
+    let at = w.units.get(herd).unwrap().pos;
     let units = mine(&w, UnitKind::Settler);
     w.step(&[(0, Cmd::Move { units: units.clone(), to: at, attack: false, queue: false })]);
     run(&mut w, 300);
-    w.step(&[(0, Cmd::Attack { units, target: Target::Unit(elk), queue: false })]);
+    w.step(&[(0, Cmd::Attack { units, target: Target::Unit(herd), queue: false })]);
     run(&mut w, 2200);
-    assert!(w.units.get(elk).is_none(), "elk survived");
+    assert!(w.units.get(herd).is_none(), "herd survived");
     assert!(w.players[0].stats.gathered[0] > 60, "gathered {}", w.players[0].stats.gathered[0]);
 }
 
@@ -127,7 +127,7 @@ fn illegal_commands_change_nothing() {
     w.step(&[
         (0, Cmd::Move { units: vec![foe], to: V2::tile(5, 5), attack: false, queue: false }),
         (0, Cmd::Train { building: h1, kind: UnitKind::Settler }),
-        (0, Cmd::Train { building: h0, kind: UnitKind::Lancer }),
+        (0, Cmd::Train { building: h0, kind: UnitKind::Chariot }),
         (0, Cmd::Place { kind: BuildingKind::Dwelling, x: sx - 1, y: sy - 1, units: vec![], queue: false }),
         (0, Cmd::Place { kind: BuildingKind::Dwelling, x: far.0 + 6, y: far.1 + 6, units: vec![], queue: false }),
         (0, Cmd::Place { kind: BuildingKind::Dwelling, x: -4, y: 9999, units: vec![], queue: false }),
@@ -179,7 +179,7 @@ fn duel(a: (UnitKind, usize), b: (UnitKind, usize)) -> (usize, usize) {
 #[test]
 fn counters_work() {
     use UnitKind::*;
-    for (win, lose) in [(Spearman, Lancer), (Bladesman, Spearman), (Slinger, Archer), (Lancer, Archer), (CrownGuard, Bladesman), (Archer, Cudgeler)] {
+    for (win, lose) in [(Spearman, Chariot), (Swordsman, Spearman), (Slinger, Archer), (Chariot, Archer), (RoyalGuard, Swordsman), (Archer, Levy)] {
         let (a, b) = duel((win, 8), (lose, 8));
         assert!(a > 0 && b == 0, "8 {win:?} v 8 {lose:?}: {a} v {b}");
     }
@@ -205,7 +205,7 @@ fn siege_breaks_what_blades_cannot() {
         }
         12000
     };
-    let (ram, club) = (ticks(UnitKind::Ram), ticks(UnitKind::Cudgeler));
+    let (ram, club) = (ticks(UnitKind::Ram), ticks(UnitKind::Levy));
     assert!(ram < 1200 && ram * 3 < club, "ram {ram}, club {club}");
 }
 
@@ -304,4 +304,55 @@ fn a_loaded_save_continues_identically() {
     assert!(World::load(b"junk").is_err());
     let s = a.save();
     assert!(World::load(&s[..s.len() / 2]).is_err());
+}
+
+#[test]
+fn each_people_has_its_strengths() {
+    use {BuildingKind::*, NodeKind::*, UnitKind::*};
+    let seat = |civ| {
+        let mut c = cfg(3, [None, None]);
+        c.seats[0].civ = civ;
+        World::new(c)
+    };
+    let w = Civ::ALL.map(seat);
+    let at = |c: Civ| &w[c as usize];
+    let plain = at(Civ::Assyria);
+    assert_eq!(at(Civ::Hatti).unit_cost(0, Chariot), Chariot.def().cost.map(|v| v * 85 / 100));
+    assert!(at(Civ::Mycenae).unit_cost(0, Galley)[1] < plain.unit_cost(0, Galley)[1]);
+    assert_eq!(at(Civ::Crete).building_cost(0, Harbour)[1] * 2, plain.building_cost(0, Harbour)[1]);
+    assert!(at(Civ::Crete).unit_speed(0, Merchantman) > plain.unit_speed(0, Merchantman));
+    assert!(at(Civ::Crete).gather_rate(0, Res::Food, Some(Fish)) > at(Civ::Egypt).gather_rate(0, Res::Food, Some(Fish)));
+    assert!(at(Civ::Cyprus).gather_rate(0, Res::Metal, Some(Vein)) > plain.gather_rate(0, Res::Metal, Some(Vein)));
+    assert!(at(Civ::Canaan).gather_rate(0, Res::Timber, Some(Tree)) > plain.gather_rate(0, Res::Timber, Some(Tree)));
+    assert!(at(Civ::Cyprus).trade_rate(0, Res::Food, Res::Clay) > plain.trade_rate(0, Res::Food, Res::Clay));
+    assert!(at(Civ::Cyprus).trade_rate(0, Res::Food, Res::Clay) < 100, "no profit from trading in circles");
+    assert!(at(Civ::Babylon).tech_time(0, Tech::Irrigation) < plain.tech_time(0, Tech::Irrigation));
+    assert!(at(Civ::Babylon).field_food(0) > plain.field_food(0));
+    // Every own unit belongs to one people and no other can train it.
+    for k in UnitKind::ALL.into_iter().filter(|k| k.def().civ.is_some()) {
+        for c in Civ::ALL {
+            assert_eq!(at(c).can_train(0, k) == Err(No::People), k.def().civ != Some(c), "{k:?} {c:?}");
+        }
+    }
+}
+
+#[test]
+fn assyrians_carry_off_plunder() {
+    for (civ, gain) in [(Civ::Assyria, true), (Civ::Egypt, false)] {
+        let mut c = cfg(3, [None, None]);
+        c.seats[0].civ = civ;
+        c.reveal = true;
+        let mut w = World::new(c);
+        let s = w.players[0].start;
+        let (x, y) = (5..20).flat_map(|r| cmd::ring(s.0, s.1, r)).find(|(x, y)| w.map.fits(BuildingKind::Storehouse, math::Rect::sized(*x, *y, 2))).unwrap();
+        let b = w.found(1, BuildingKind::Storehouse, x, y, true);
+        w.bldgs.get_mut(b).unwrap().hp = 5;
+        let ram = w.spawn(0, UnitKind::Ram, V2::tile(x - 2, y));
+        run(&mut w, 6);
+        let before = w.players[0].stock;
+        w.step(&[(0, Cmd::Attack { units: vec![ram], target: units::Target::Building(b), queue: false })]);
+        run(&mut w, 300);
+        assert!(w.bldgs.get(b).is_none());
+        assert_eq!(w.players[0].stock[1] > before[1], gain, "{civ:?}");
+    }
 }

@@ -46,7 +46,7 @@ impl NodeKind {
             NodeKind::Tree => "Tree",
             NodeKind::Berry => "Berry Thicket",
             NodeKind::ClayPit => "Clay Pit",
-            NodeKind::Vein => "Metal Vein",
+            NodeKind::Vein => "Copper Vein",
             NodeKind::Carcass => "Carcass",
             NodeKind::Fish => "Fish Shoal",
         }
@@ -123,7 +123,7 @@ pub struct Map {
     pub bld_at: Vec<u32>,
     pub nodes: Vec<Node>,
     pub starts: Vec<(i32, i32)>,
-    pub elk: Vec<V2>,
+    pub herd: Vec<V2>,
     /// Walkable-region label per tile; 0 is blocked. Derived, so not saved.
     #[serde(skip)]
     pub comp: Vec<u16>,
@@ -413,7 +413,7 @@ pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
         bld_at: vec![NONE; nn],
         nodes: Vec::new(),
         starts: Vec::new(),
-        elk: Vec::new(),
+        herd: Vec::new(),
         comp: Vec::new(),
         comp_ok: false,
         sail: Vec::new(),
@@ -581,7 +581,7 @@ pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
             for _ in 0..4 {
                 let (x, y) = (ex + rng.range(-2, 2), ey + rng.range(-2, 2));
                 if m.passable(x, y, 255) {
-                    m.elk.push(V2::tile(x, y));
+                    m.herd.push(V2::tile(x, y));
                 }
             }
         }
@@ -626,7 +626,7 @@ pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
         }
         if m.passable(x + 4, y, 255) {
             for k in 0..3 {
-                m.elk.push(V2::tile(x + 4, y) + V2::new(k * 300, k * 200));
+                m.herd.push(V2::tile(x + 4, y) + V2::new(k * 300, k * 200));
             }
         }
     }

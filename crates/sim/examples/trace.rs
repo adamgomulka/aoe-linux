@@ -6,7 +6,7 @@ fn main() {
     let lv = |i: usize| if m % 3 == 0 { [Difficulty::Gentle, Difficulty::Fierce][i % 2] } else { Difficulty::Fierce };
     let mut w = World::new(Config {
         seed: 100 + m as u64, map: MapKind::ALL[arg(3, m) % MapKind::ALL.len()], size: 112, reveal: false,
-        seats: (0..2).map(|i| Seat { civ: Civ::ALL[(m + i * (1 + m / 6 % 3)) % 4], ai: Some(lv(i)) }).collect(),
+        seats: (0..2).map(|i| Seat { civ: Civ::ALL[(m + i * (1 + m / 6 % 3)) % 8], ai: Some(lv(i)) }).collect(),
     });
     let mut worst = (0f64, 0);
     while w.tick < minutes * 60 * TPS && w.winner.is_none() {

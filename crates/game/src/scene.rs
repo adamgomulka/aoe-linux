@@ -248,7 +248,7 @@ impl Scene {
                 Event::Died { kind, owner, at, face } if sees(*at) || *owner == me => {
                     snd(Sfx::Fall, *at, 0.5);
                     let (x, z) = at.to_f32();
-                    if *kind != UnitKind::Elk {
+                    if *kind != UnitKind::Gazelle {
                         self.corpses.push(Corpse { inst: Inst { pos: [x, footing(&w.map, x, z), z], yaw: yaw_of(*face), mesh: r.mesh(M::Unit(*kind)), flags: *owner as u32 | 7 << 8, scale: 0.9, ..Default::default() }, t: 0.0 });
                     }
                     self.puff(at3(*at, 0.2), 4, DUST, 0.12, 0.7, 0.7, 0.4, 0.0, now);
@@ -302,7 +302,7 @@ impl Scene {
         d -= (d / std::f32::consts::TAU).round() * std::f32::consts::TAU;
         v.yaw += d * (1.0 - (-dt * 13.0).exp());
         let def = u.kind.def();
-        let mounted = def.class == Class::Rider || u.kind == UnitKind::Elk;
+        let mounted = def.class == Class::Rider || u.kind == UnitKind::Gazelle;
         let speed = ((bx - ax).powi(2) + (bz - az).powi(2)).sqrt() * TPS as f32;
         v.stride = (v.stride + speed * dt * if mounted { 0.85 } else { 1.25 }).fract();
         self.vis[i] = Some(v);
@@ -369,7 +369,7 @@ impl Scene {
                 }
             } else if roll < dt * 1.6 {
                 match b.kind {
-                    BuildingKind::Hearthhall => self.puff(vec3(x, y + 2.75, z), 1, [0.60, 0.57, 0.54, 0.20], 0.16, 0.05, 3.6, 0.55, -0.06, now),
+                    BuildingKind::Palace => self.puff(vec3(x, y + 2.75, z), 1, [0.60, 0.57, 0.54, 0.20], 0.16, 0.05, 3.6, 0.55, -0.06, now),
                     BuildingKind::Smithy => self.puff(vec3(x + 0.72, y + 1.9, z - 0.55), 1, [0.22, 0.20, 0.19, 0.35], 0.13, 0.05, 3.0, 0.6, -0.08, now),
                     _ => {}
                 }
@@ -492,6 +492,6 @@ pub fn team_rgb(p: u8) -> [u8; 3] {
 }
 
 pub fn building_inst(r: &World3d, w: &World, kind: BuildingKind, owner: u8, x: f32, z: f32, progress: f32) -> Inst {
-    let late = w.players[owner as usize].era >= Era::Bronze;
+    let late = w.players[owner as usize].era >= Era::Late;
     Inst { pos: [x, ground(&w.map, x, z), z], mesh: r.mesh(M::Building(kind, late)), flags: owner as u32, progress, ..Default::default() }
 }

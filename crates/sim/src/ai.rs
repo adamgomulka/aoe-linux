@@ -85,11 +85,11 @@ impl Ai {
                     }
                 }
                 UnitKind::Outrunner => v.scouts.push(u.id),
-                UnitKind::Netter => {
+                UnitKind::FishingBoat => {
                     v.netters.push(u.id);
                     v.on[0] += 1;
                 }
-                UnitKind::Ferry => v.ferries.push(u.id),
+                UnitKind::Merchantman => v.ferries.push(u.id),
                 k if k.sea() => v.fleet.push(u.id),
                 _ => v.army.push(u.id),
             }
@@ -113,7 +113,7 @@ impl Ai {
         let v = self.survey(w);
         let hopeless = v.army.is_empty() && v.settlers.len() < 4 && w.tick > 6000
             && self.halls(w).next().is_none()
-            && !w.afford(self.me, BuildingKind::Hearthhall.def().cost);
+            && !w.afford(self.me, w.building_cost(self.me, BuildingKind::Palace));
         if hopeless {
             return vec![Cmd::Resign];
         }
@@ -129,7 +129,7 @@ impl Ai {
 
     fn halls<'a>(&self, w: &'a World) -> impl Iterator<Item = &'a Building> {
         let me = self.me;
-        w.bldgs.iter().filter(move |b| b.owner == me && b.done && b.kind == BuildingKind::Hearthhall)
+        w.bldgs.iter().filter(move |b| b.owner == me && b.done && b.kind == BuildingKind::Palace)
     }
 
     /// Land region around a player's first hall.
@@ -225,13 +225,13 @@ impl Ai {
             }
         }
         for h in self.halls(w) {
-            if h.queue.len() < 2 && n + (h.queue.len() as i32) < goal && spend([50, 0, 0, 0], if n >= ready[pl.era.min(Era::Bronze) as usize] { hold } else { [0; 4] }) {
+            if h.queue.len() < 2 && n + (h.queue.len() as i32) < goal && spend([50, 0, 0, 0], if n >= ready[pl.era.min(Era::Late) as usize] { hold } else { [0; 4] }) {
                 out.push(Cmd::Train { building: h.id, kind: UnitKind::Settler });
             }
         }
         let wants: &[Tech] = &[
-            Tech::Handcarts, Tech::SharpAxes, Tech::Irrigation, Tech::ForgedBlades, Tech::KilnWorks, Tech::TrueFletching, Tech::HideArmour,
-            Tech::DeepShafts, Tech::TemperedBlades, Tech::ScaleArmour, Tech::SeedStores, Tech::LongLimbs, Tech::HorseBreeding, Tech::FiredBrick, Tech::DragNets, Tech::TarredHulls, Tech::BroadSails,
+            Tech::OxCarts, Tech::SharpAxes, Tech::Irrigation, Tech::ForgedBlades, Tech::KilnWorks, Tech::ReedArrows, Tech::HideArmour,
+            Tech::DeepShafts, Tech::TinBronze, Tech::ScaleArmour, Tech::SeedStores, Tech::CompositeBows, Tech::HorseBreeding, Tech::StoneFootings, Tech::DragNets, Tech::CedarHulls, Tech::BrailedSails,
         ];
         let mut started = 0;
         for t in wants {
@@ -240,13 +240,13 @@ impl Ai {
             }
             let idle_craft = match t {
                 Tech::DragNets => v.netters.len() < 3,
-                Tech::TarredHulls | Tech::BroadSails => v.fleet.len() < 3,
+                Tech::CedarHulls | Tech::BrailedSails => v.fleet.len() < 3,
                 _ => false,
             };
             if !idle_craft
                 && w.can_research(me, *t).is_ok()
                 && let Some(b) = w.bldgs.iter().find(|b| b.owner == me && b.done && b.kind == t.def().at && b.queue.is_empty())
-                && spend(t.def().cost, [hold[0] + 60, hold[1] + 40, hold[2], hold[3]])
+                && spend(w.tech_cost(me, *t), [hold[0] + 60, hold[1] + 40, hold[2], hold[3]])
             {
                 out.push(Cmd::Research { building: b.id, tech: *t });
                 started += 1;
@@ -258,24 +258,24 @@ impl Ai {
             let coming = |k: UnitKind| {
                 w.bldgs.iter().filter(|b| b.owner == me && b.kind == BuildingKind::Harbour).flat_map(|b| &b.queue).filter(|j| j.what == Work::Train(k)).count() as i32
             };
-            let boats = v.netters.len() as i32 + coming(UnitKind::Netter);
+            let boats = v.netters.len() as i32 + coming(UnitKind::FishingBoat);
             // Boats sent out under enemy bows are timber thrown away: arm first.
             let raided = w.units.iter().any(|u| u.owner != me && u.owner != GAIA && u.kind.sea() && u.kind.military() && w.visible(me, u.pos) && h.rect().dist(u.pos) < 16 * ONE);
             let nets = if raided { 0 } else { self.fish_near(w, h.rect().center(), 30).min([3, 6, 9][lv]).min(n / 3) };
-            let lift = if !overseas || pl.era < Era::Clay { 0 } else { (v.army.len() as i32 / 9 + 1).min([1, 3, 5][lv]) };
-            let ships = v.fleet.len() as i32 + [UnitKind::Longoar, UnitKind::Prowbreaker, UnitKind::StoneBarge].into_iter().map(coming).sum::<i32>();
+            let lift = if !overseas || pl.era < Era::Middle { 0 } else { (v.army.len() as i32 / 9 + 1).min([1, 3, 5][lv]) };
+            let ships = v.fleet.len() as i32 + [UnitKind::Galley, UnitKind::BoardingShip].into_iter().map(coming).sum::<i32>();
             let navy = match (overseas, self.sea_foe(w)) {
                 (true, _) => [2, 6, 12][lv],
                 (false, true) => [1, 3, 6][lv],
                 _ => 0,
             };
-            let navy = if raided { navy } else if pl.era <= Era::Clay { (navy + 1) / 3 } else { navy };
+            let navy = if raided { navy } else if pl.era <= Era::Middle { (navy + 1) / 3 } else { navy };
             let pick = if boats < nets {
-                UnitKind::Netter
-            } else if (v.ferries.len() as i32) + coming(UnitKind::Ferry) < lift {
-                UnitKind::Ferry
+                UnitKind::FishingBoat
+            } else if (v.ferries.len() as i32) + coming(UnitKind::Merchantman) < lift {
+                UnitKind::Merchantman
             } else if ships < navy {
-                let able: Vec<UnitKind> = [UnitKind::Longoar, UnitKind::Prowbreaker, UnitKind::Longoar, UnitKind::StoneBarge].into_iter().filter(|k| w.can_train(me, *k).is_ok()).collect();
+                let able: Vec<UnitKind> = [UnitKind::Galley, UnitKind::BoardingShip, UnitKind::Galley].into_iter().filter(|k| w.can_train(me, *k).is_ok()).collect();
                 if able.is_empty() {
                     continue;
                 }
@@ -283,7 +283,7 @@ impl Ai {
             } else {
                 continue;
             };
-            let keep = if pick == UnitKind::Netter { [0, 35, 0, 0] } else { [hold[0], hold[1] + 60, hold[2], hold[3]] };
+            let keep = if pick == UnitKind::FishingBoat { [0, 35, 0, 0] } else { [hold[0], hold[1] + 60, hold[2], hold[3]] };
             if spend(w.unit_cost(me, pick), keep) {
                 out.push(Cmd::Train { building: h.id, kind: pick });
             }
@@ -294,12 +294,12 @@ impl Ai {
             Difficulty::Fierce => 110,
         };
         // Before the Bronze Era keep only a guard, so growth comes first.
-        let cap = if pl.era <= Era::Clay { cap / 4 } else { cap };
+        let cap = if pl.era <= Era::Middle { cap / 4 } else { cap };
         if v.army.len() as i32 >= cap {
             return;
         }
         for b in w.bldgs.iter().filter(|b| b.owner == me && b.done && b.queue.len() < 2) {
-            if matches!(b.kind, BuildingKind::Hearthhall | BuildingKind::Harbour) {
+            if matches!(b.kind, BuildingKind::Palace | BuildingKind::Harbour) {
                 continue;
             }
             let mut picks: Vec<UnitKind> = b.kind.trains().filter(|k| w.can_train(me, *k).is_ok() && *k != UnitKind::Outrunner).collect();
@@ -355,10 +355,10 @@ impl Ai {
         let cnt = |k: BuildingKind| v.count[k as usize];
         let room = w.players[me as usize].pop_cap - w.players[me as usize].pop;
         let pending = w.bldgs.iter().filter(|b| b.owner == me && !b.done).map(|b| b.kind.def().pop).sum::<i32>();
-        let margin = 3 + n / 9 + if era >= Era::Bronze { 6 } else { 0 };
+        let margin = 3 + n / 9 + if era >= Era::Late { 6 } else { 0 };
         let mut want: Vec<(BuildingKind, V2)> = Vec::new();
-        if self.halls(w).next().is_none() && cnt(Hearthhall) == 0 {
-            want.push((Hearthhall, start));
+        if self.halls(w).next().is_none() && cnt(Palace) == 0 {
+            want.push((Palace, start));
         }
         if room + pending < margin && w.players[me as usize].pop_cap < POP_LIMIT {
             want.push((Dwelling, start));
@@ -379,7 +379,7 @@ impl Ai {
             want.push((Granary, start));
         }
         let overseas = self.overseas(w);
-        let berths = if overseas && era >= Era::Bronze && self.level != Difficulty::Gentle { 2 } else { 1 };
+        let berths = if overseas && era >= Era::Late && self.level != Difficulty::Gentle { 2 } else { 1 };
         if cnt(Harbour) < berths
             && n >= if cnt(Harbour) > 0 { 40 } else if overseas { 10 } else { 13 }
             && (overseas || self.sea_foe(w) || self.fish_near(w, start, 34) >= 3)
@@ -393,8 +393,8 @@ impl Ai {
         if n >= 15 && cnt(Storehouse) == 0 {
             want.push((Storehouse, start));
         }
-        if era >= Era::Clay {
-            for (k, min) in [(BowLodge, 20), (Smithy, 24), (HorsePens, 28), (Exchange, 32)] {
+        if era >= Era::Middle {
+            for (k, min) in [(BowLodge, 20), (Smithy, 24), (Stables, 28), (Exchange, 32)] {
                 if n >= min.min(self.settler_goal(era) - 4) && cnt(k) == 0 {
                     want.push((k, start));
                 }
@@ -415,27 +415,27 @@ impl Ai {
                 want.push((Field, c));
             }
         }
-        if era >= Era::Bronze {
+        if era >= Era::Late {
             let extra = if self.level == Difficulty::Fierce { 3 } else if self.level == Difficulty::Steady { 2 } else { 1 };
-            for (k, c) in [(EngineWorks, 1), (MusterYard, extra), (BowLodge, extra), (HorsePens, extra)] {
+            for (k, c) in [(SiegeYard, 1), (MusterYard, extra), (BowLodge, extra), (Stables, extra)] {
                 if cnt(k) < c {
                     want.push((k, start));
                 }
             }
-            if self.level != Difficulty::Gentle && cnt(Hearthhall) < 2 && n > 40 {
-                want.push((Hearthhall, start));
+            if self.level != Difficulty::Gentle && cnt(Palace) < 2 && n > 40 {
+                want.push((Palace, start));
             }
         }
-        if era == Era::Crown && self.level == Difficulty::Fierce && cnt(Monument) == 0 {
+        if era == Era::Great && self.level == Difficulty::Fierce && cnt(Monument) == 0 {
             want.push((Monument, start));
         }
         let Some((k, at)) = want.first().copied() else { return };
         // Later wishes may be cheap enough to start while saving for the first.
-        let pick = if w.afford(me, k.def().cost) {
+        let pick = if w.afford(me, w.building_cost(me, k)) {
             Some((k, at))
         } else {
             want.iter().skip(1).copied().find(|(o, _)| {
-                let (a, b, s) = (o.def().cost, k.def().cost, w.players[me as usize].stock);
+                let (a, b, s) = (w.building_cost(me, *o), w.building_cost(me, k), w.players[me as usize].stock);
                 k != Dwelling && (0..4).all(|i| s[i] >= a[i] + if a[i] > 0 { b[i] } else { 0 })
             })
         };
@@ -444,7 +444,7 @@ impl Ai {
         let Some((x, y)) = spot else { return };
         let c = V2::tile(x, y);
         let crew = match k {
-            Hearthhall | Monument => 6,
+            Palace | Monument => 6,
             Dwelling | Field => 1,
             _ => 2,
         };
@@ -479,7 +479,7 @@ impl Ai {
             BuildingKind::Field => (0, 2),
             BuildingKind::Granary | BuildingKind::Storehouse => (1, 1),
             BuildingKind::Watchtower => (1, 7),
-            BuildingKind::Hearthhall => (2, 6),
+            BuildingKind::Palace => (2, 6),
             _ => (1, 4),
         };
         let ground = Self::ground(w, self.me);
@@ -498,7 +498,7 @@ impl Ai {
                         w.map.bld_at[i] == crate::map::NONE && (w.map.block[i] == 0 || k == BuildingKind::Storehouse || k == BuildingKind::Granary)
                     }
                 });
-                let hall_ok = k != BuildingKind::Hearthhall || w.bldgs.iter().all(|b| b.kind != BuildingKind::Hearthhall || b.rect().dist(V2::tile(x, y)) > 14 * ONE);
+                let hall_ok = k != BuildingKind::Palace || w.bldgs.iter().all(|b| b.kind != BuildingKind::Palace || b.rect().dist(V2::tile(x, y)) > 14 * ONE);
                 if clear && hall_ok {
                     return Some((x, y));
                 }
@@ -512,11 +512,11 @@ impl Ai {
         let pl = &w.players[self.me as usize];
         let n = v.settlers.len() as i32;
         let share: [i32; 4] = match pl.era {
-            Era::Hearth if n < 8 => [70, 30, 0, 0],
-            Era::Hearth => [62, 34, 4, 0],
-            Era::Clay => [48, 32, 14, 6],
-            Era::Bronze => [44, 24, 8, 24],
-            Era::Crown => [40, 24, 10, 26],
+            Era::Early if n < 8 => [70, 30, 0, 0],
+            Era::Early => [62, 34, 4, 0],
+            Era::Middle => [48, 32, 14, 6],
+            Era::Late => [44, 24, 8, 24],
+            Era::Great => [40, 24, 10, 26],
         };
         let mut on = v.on;
         let assign = |u: Id, on: &mut [i32; 4], out: &mut Vec<Cmd>| {
@@ -539,8 +539,8 @@ impl Ai {
                         out.push(Cmd::Work { units: vec![u], building: f, queue: false });
                         return;
                     }
-                    let elk = w.units.iter().filter(|e| e.owner == GAIA && w.visible(self.me, e.pos) && e.pos.dist(home) < 16 * ONE).min_by_key(|e| (e.pos.dist(unit.pos), e.id));
-                    if let Some(e) = elk && on[0] > 3 && on[0] < 9 {
+                    let herd = w.units.iter().filter(|e| e.owner == GAIA && w.visible(self.me, e.pos) && e.pos.dist(home) < 16 * ONE).min_by_key(|e| (e.pos.dist(unit.pos), e.id));
+                    if let Some(e) = herd && on[0] > 3 && on[0] < 9 {
                         on[0] += 1;
                         out.push(Cmd::Attack { units: vec![u], target: Target::Unit(e.id), queue: false });
                         return;
@@ -876,7 +876,7 @@ impl Ai {
         }
         let busy = v.fleet.iter().any(|i| w.units.get(*i).is_some_and(|u| u.order == Order::Explore));
         if !busy && w.tick >= self.scout_next[1] && self.overseas(w)
-            && let Some(s) = free(&v.fleet, UnitKind::Longoar).first()
+            && let Some(s) = free(&v.fleet, UnitKind::Galley).first()
         {
             self.scout_next[1] = w.tick + 3000;
             out.push(Cmd::Explore { units: vec![*s] });

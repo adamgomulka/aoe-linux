@@ -2,3 +2,6 @@
 /saves
 *.ccsave
 /shots
+
+# Reference books: read for facts, never committed
+/sources/

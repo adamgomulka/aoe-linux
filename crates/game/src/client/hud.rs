@@ -51,7 +51,7 @@ impl Game {
             let chosen = self.bsel == Some(b.id) || self.hover == Hit::Building(b.id);
             let hurt = b.hp < b.max_hp && b.done && self.now_ticks(b.hurt_at) < 200;
             if (chosen || hurt || !b.done) && self.w.seen_building(self.me, b) {
-                let late = self.w.players[b.owner as usize].era >= Era::Bronze;
+                let late = self.w.players[b.owner as usize].era >= Era::Late;
                 let (x, z) = b.rect().center().to_f32();
                 let h = r.height_of(M::Building(b.kind, late));
                 let at = vec3(x, ground(&self.w.map, x, z) + h + 0.2, z);
@@ -306,7 +306,7 @@ impl Game {
     fn one_building(&mut self, cx: &mut Cx, b: &Building, q: R, big: R) {
         let (tx, y) = (big.x + 152.0, big.y);
         let d = b.kind.def();
-        let late = self.w.players[b.owner as usize].era >= Era::Bronze;
+        let late = self.w.players[b.owner as usize].era >= Era::Late;
         cx.icon(M::Building(b.kind, late), big.inset(2.0), WHITE);
         let nw = cx.text(Font::Title, 29.0, tx, y - 4.0, BONE, d.name);
         if b.owner != self.me {

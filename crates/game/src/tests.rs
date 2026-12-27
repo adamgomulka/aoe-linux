@@ -144,11 +144,11 @@ impl std::ops::Drop for Bot {
 }
 
 fn duel(seed: u64) -> Config {
-    Config { seed, map: MapKind::Riverlands, size: 96, reveal: false, seats: vec![Seat { civ: Civ::Oshari, ai: None }, Seat { civ: Civ::Velmar, ai: Some(Difficulty::Gentle) }] }
+    Config { seed, map: MapKind::Riverlands, size: 96, reveal: false, seats: vec![Seat { civ: Civ::Egypt, ai: None }, Seat { civ: Civ::Mycenae, ai: Some(Difficulty::Gentle) }] }
 }
 fn home(b: &mut Bot) -> V2 {
     let g = b.game();
-    g.w.bldgs.iter().find(|x| x.owner == g.me && x.kind == BuildingKind::Hearthhall).unwrap().rect().center()
+    g.w.bldgs.iter().find(|x| x.owner == g.me && x.kind == BuildingKind::Palace).unwrap().rect().center()
 }
 
 #[test]
@@ -193,7 +193,7 @@ fn menus_lead_everywhere_and_back() {
     b.press("4x");
     b.press("Done");
     b.press("New Game");
-    b.press("Kethrun");
+    b.press("Assyria");
     b.press("Deep Wood");
     b.press("3");
     b.press("Fierce");
@@ -201,7 +201,7 @@ fn menus_lead_everywhere_and_back() {
     b.shot("setup");
     b.press("Begin");
     let g = b.game();
-    assert_eq!((g.w.cfg.map, g.w.cfg.size, g.w.players.len(), g.w.players[0].civ), (MapKind::DeepWood, 176, 4, Civ::Kethrun));
+    assert_eq!((g.w.cfg.map, g.w.cfg.size, g.w.players.len(), g.w.players[0].civ), (MapKind::DeepWood, 176, 4, Civ::Assyria));
     b.run(30);
     b.shot("first-look");
     b.key(KeyCode::Escape);
@@ -279,7 +279,7 @@ fn a_settlement_grows_by_mouse_and_keyboard() {
     b.pass(25);
     assert_eq!(b.game().w.players[0].stats.trained, trained, "nobody is trained without a roof");
     let (tx, ty) = b.free_spot(BuildingKind::MusterYard, hall, 5);
-    b.game().w.found(0, BuildingKind::Hearthhall, tx, ty, true);
+    b.game().w.found(0, BuildingKind::Palace, tx, ty, true);
     b.pass(45);
     let chopping = b.game().w.units.iter().filter(|u| u.owner == 0 && matches!(u.order, Order::Gather { kind: NodeKind::Tree, .. })).count();
     assert!(chopping >= 1, "a rallied settler works the tree");
@@ -342,10 +342,10 @@ fn armies_obey_and_battles_look_like_battles() {
         g.w.map.nearest_free(n, n, None, 30).map(|(x, y)| V2::tile(x, y)).unwrap()
     };
     for p in 0..2u8 {
-        b.game().w.players[p as usize].era = Era::Bronze;
+        b.game().w.players[p as usize].era = Era::Late;
         for i in 0..36 {
-            let k = [UnitKind::Spearman, UnitKind::Bladesman, UnitKind::Archer, UnitKind::Lancer, UnitKind::Reedbow, UnitKind::Thrower][i as usize % 6];
-            let k = if p == 1 && k == UnitKind::Reedbow { UnitKind::Thornguard } else { k };
+            let k = [UnitKind::Spearman, UnitKind::Swordsman, UnitKind::Archer, UnitKind::Chariot, UnitKind::NubianBowman, UnitKind::SiegeTower][i as usize % 6];
+            let k = if p == 1 && k == UnitKind::NubianBowman { UnitKind::PanoplyBearer } else { k };
             let at = V2 { x: field.x + (i % 9 - 4) * 900, y: field.y + (i / 9) * 900 + if p == 0 { 5 * ONE } else { -9 * ONE } };
             b.game().w.spawn(p, k, at);
         }
@@ -388,7 +388,7 @@ fn armies_obey_and_battles_look_like_battles() {
     // Enemy buildings can be attacked by right click.
     let foe = {
         let g = b.game();
-        let q = g.w.bldgs.iter().find(|q| q.owner == 1 && q.kind == BuildingKind::Hearthhall).unwrap();
+        let q = g.w.bldgs.iter().find(|q| q.owner == 1 && q.kind == BuildingKind::Palace).unwrap();
         (q.id, q.rect().center())
     };
     let left: Vec<Id> = mine.into_iter().filter(|i| b.game().w.units.get(*i).is_some()).collect();

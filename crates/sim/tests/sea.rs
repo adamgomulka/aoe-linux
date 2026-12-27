@@ -5,7 +5,7 @@ use cc_sim::units::{Order, Target};
 use cc_sim::*;
 
 fn cfg(map: MapKind, seed: u64, reveal: bool, ai: Option<Difficulty>) -> Config {
-    Config { seed, map, size: 96, reveal, seats: vec![Seat { civ: Civ::Velmar, ai }, Seat { civ: Civ::Kethrun, ai }] }
+    Config { seed, map, size: 96, reveal, seats: vec![Seat { civ: Civ::Mycenae, ai }, Seat { civ: Civ::Assyria, ai }] }
 }
 fn quiet(map: MapKind, seed: u64) -> World {
     World::new(cfg(map, seed, true, None))
@@ -78,14 +78,14 @@ fn harbours_need_a_shore() {
     let h = w.bldgs.iter().find(|b| b.kind == BuildingKind::Harbour).expect("placed");
     assert!(h.done, "settlers on foot can finish it, progress {}", h.progress());
     let id = h.id;
-    w.step(&[(0, Cmd::Train { building: id, kind: UnitKind::Netter }), (0, Cmd::Train { building: id, kind: UnitKind::Longoar })]);
+    w.step(&[(0, Cmd::Train { building: id, kind: UnitKind::FishingBoat }), (0, Cmd::Train { building: id, kind: UnitKind::Galley })]);
     assert_eq!(w.bldgs.get(id).unwrap().queue.len(), 1, "warships wait for the Clay Era");
 }
 
 #[test]
 fn netters_fish_and_land_their_catch() {
     let mut w = quiet(MapKind::MiddleSea, 4);
-    let (h, boat) = port(&mut w, 0, UnitKind::Netter);
+    let (h, boat) = port(&mut w, 0, UnitKind::FishingBoat);
     let u = w.units.get(boat).unwrap();
     let node = w.nearest_node(NodeKind::Fish, u.pos, w.region_of(u), 60, 0).expect("fish");
     let settler = mine(&w, UnitKind::Settler)[0];
@@ -97,26 +97,26 @@ fn netters_fish_and_land_their_catch() {
     assert!(got >= 40 && got.is_multiple_of(20), "landed {got}");
     // Drag Nets fill a bigger boat faster.
     w.players[0].techs |= 1 << Tech::DragNets as u32;
-    assert_eq!(w.carry_cap(0, UnitKind::Netter), 30);
+    assert_eq!(w.carry_cap(0, UnitKind::FishingBoat), 30);
     // The trees are none of its business, and a rally on fish puts new boats to work.
     let tree = w.map.nodes.iter().position(|n| n.kind == NodeKind::Tree && n.amount > 0).unwrap() as u32;
     w.step(&[(0, Cmd::Gather { units: vec![boat], node: tree, queue: false })]);
     assert!(matches!(w.units.get(boat).unwrap().order, Order::Move { .. }));
     let at = w.map.nodes[node as usize].pos();
     w.players[0].stock = [900; 4];
-    w.found(0, BuildingKind::Hearthhall, w.players[0].start.0 + 4, w.players[0].start.1 + 4, true);
-    w.step(&[(0, Cmd::Rally { building: h, to: at }), (0, Cmd::Train { building: h, kind: UnitKind::Netter })]);
+    w.found(0, BuildingKind::Palace, w.players[0].start.0 + 4, w.players[0].start.1 + 4, true);
+    w.step(&[(0, Cmd::Rally { building: h, to: at }), (0, Cmd::Train { building: h, kind: UnitKind::FishingBoat })]);
     run(&mut w, 450);
-    assert!(mine(&w, UnitKind::Netter).iter().any(|i| *i != boat && matches!(w.units.get(*i).unwrap().order, Order::Gather { kind: NodeKind::Fish, .. })));
+    assert!(mine(&w, UnitKind::FishingBoat).iter().any(|i| *i != boat && matches!(w.units.get(*i).unwrap().order, Order::Gather { kind: NodeKind::Fish, .. })));
 }
 
 #[test]
 fn hulls_keep_to_water_and_feet_to_ground() {
     let mut w = quiet(MapKind::MiddleSea, 9);
-    let (_, lead) = port(&mut w, 0, UnitKind::Longoar);
+    let (_, lead) = port(&mut w, 0, UnitKind::Galley);
     let at = w.units.get(lead).unwrap().pos;
     let mut all = vec![lead];
-    for k in [UnitKind::Netter, UnitKind::Ferry, UnitKind::Prowbreaker, UnitKind::StoneBarge, UnitKind::Longoar, UnitKind::Prowbreaker] {
+    for k in [UnitKind::FishingBoat, UnitKind::Merchantman, UnitKind::BoardingShip, UnitKind::Galley, UnitKind::BoardingShip] {
         all.push(launch(&mut w, 0, k, at));
     }
     all.extend(mine(&w, UnitKind::Settler));
@@ -145,10 +145,10 @@ fn hulls_keep_to_water_and_feet_to_ground() {
 #[test]
 fn ferries_carry_an_army_to_another_island() {
     let mut w = quiet(MapKind::BrokenIsles, 3);
-    w.players[1].era = Era::Bronze;
-    let (_, ferry) = port(&mut w, 0, UnitKind::Ferry);
+    w.players[1].era = Era::Late;
+    let (_, ferry) = port(&mut w, 0, UnitKind::Merchantman);
     let at = w.units.get(ferry).unwrap().pos;
-    let second = launch(&mut w, 0, UnitKind::Ferry, at);
+    let second = launch(&mut w, 0, UnitKind::Merchantman, at);
     let s = w.players[0].start;
     let mut troops: Vec<Id> = (0..14).map(|i| {
         let (x, y) = w.map.nearest_free(s.0 + 4 + i % 4, s.1 + 4 + i / 4, None, 8).unwrap();
@@ -189,7 +189,7 @@ fn ferries_carry_an_army_to_another_island() {
 #[test]
 fn a_sunk_ferry_takes_everyone_down() {
     let mut w = quiet(MapKind::MiddleSea, 4);
-    let (_, ferry) = port(&mut w, 0, UnitKind::Ferry);
+    let (_, ferry) = port(&mut w, 0, UnitKind::Merchantman);
     let crew = mine(&w, UnitKind::Settler);
     w.step(&[(0, Cmd::Board { units: crew.clone(), ship: ferry, queue: false })]);
     run(&mut w, 1400);
@@ -233,14 +233,14 @@ fn clash(a: (UnitKind, usize), b: (UnitKind, usize)) -> (usize, usize) {
 #[test]
 fn ship_counters_work() {
     use UnitKind::*;
-    for (win, lose) in [((Prowbreaker, 4), (Longoar, 5)), ((Longoar, 4), (StoneBarge, 3)), ((Prowbreaker, 3), (StoneBarge, 3)), ((Longoar, 1), (Netter, 4))] {
+    for (win, lose) in [((BoardingShip, 4), (Galley, 5)), ((BoardingShip, 3), (Merchantman, 5)), ((Galley, 1), (FishingBoat, 4))] {
         let (a, b) = clash(win, lose);
         assert!(a > 0 && b == 0, "{win:?} v {lose:?}: {a} v {b}");
     }
 }
 
 #[test]
-fn barges_reach_inland_but_beaks_do_not() {
+fn arrows_reach_inland_but_boarders_do_not() {
     let siege = |k: UnitKind| {
         let mut w = quiet(MapKind::MiddleSea, 4);
         let (_, ship) = port(&mut w, 0, k);
@@ -256,19 +256,20 @@ fn barges_reach_inland_but_beaks_do_not() {
         run(&mut w, 6);
         w.step(&[(0, Cmd::Attack { units: vec![ship], target: Target::Building(house), queue: false })]);
         run(&mut w, 3600);
-        (w.bldgs.get(house).is_none(), w.units.get(ship).map(|u| u.order))
+        let whole = BuildingKind::Dwelling.def().hp;
+        (w.bldgs.get(house).map_or(whole, |b| whole - b.hp), w.units.get(ship).map(|u| u.order))
     };
-    let (razed, _) = siege(UnitKind::StoneBarge);
-    assert!(razed, "stones reach over the beach");
-    let (razed, order) = siege(UnitKind::Prowbreaker);
-    assert!(!razed);
+    let (hurt, _) = siege(UnitKind::Galley);
+    assert!(hurt > 0 && hurt < 300, "arrows reach over the beach but level nothing: {hurt}");
+    let (hurt, order) = siege(UnitKind::BoardingShip);
+    assert_eq!(hurt, 0);
     assert_eq!(order, Some(Order::Idle), "gives up on what it cannot touch");
 }
 
 #[test]
 fn a_harbour_mends_ships_beside_it() {
     let mut w = quiet(MapKind::MiddleSea, 4);
-    let (_, ship) = port(&mut w, 0, UnitKind::Longoar);
+    let (_, ship) = port(&mut w, 0, UnitKind::Galley);
     w.units.get_mut(ship).unwrap().hp = 40;
     run(&mut w, 600);
     let u = w.units.get(ship).unwrap();
@@ -349,7 +350,7 @@ fn an_explorer_runs_from_soldiers() {
 fn a_longoar_explores_the_sea() {
     let mut w = World::new(cfg(MapKind::BrokenIsles, 3, false, None));
     let s = w.players[0].start;
-    let ship = launch(&mut w, 0, UnitKind::Longoar, V2::tile(s.0, s.1));
+    let ship = launch(&mut w, 0, UnitKind::Galley, V2::tile(s.0, s.1));
     w.step(&[(0, Cmd::Explore { units: vec![ship] })]);
     run(&mut w, 8 * 60 * TPS);
     let (seen, all) = (w.players[0].sight.iter().filter(|s| **s > 0).count(), w.players[0].sight.len());
@@ -374,8 +375,8 @@ fn a_builder_standing_on_the_site_steps_off_and_builds() {
 #[test]
 fn naval_orders_cannot_be_abused() {
     let mut w = quiet(MapKind::MiddleSea, 4);
-    let (_, foe) = port(&mut w, 1, UnitKind::Ferry);
-    let (h, own) = port(&mut w, 0, UnitKind::Longoar);
+    let (_, foe) = port(&mut w, 1, UnitKind::Merchantman);
+    let (h, own) = port(&mut w, 0, UnitKind::Galley);
     let crew = mine(&w, UnitKind::Settler);
     let before = w.hash();
     let mut twin = w.clone();

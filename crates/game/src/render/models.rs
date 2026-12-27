@@ -244,7 +244,7 @@ fn unit(k: UnitKind) -> Model {
                 m.taper(h + vec3(0.0, -0.07, 0.29), (0.014, 0.022), (0.014, 0.035), 0.13, STEEL);
             });
         }
-        Cudgeler => {
+        Levy => {
             let l = Look { tunic: TEAMC, trim: LEATHER, legs: p(0x8b6a48), skin: SKIN };
             body(m0, &l, 0.0, false);
             m0.part(part::BODY).taper(vec3(0.0, 0.58, -0.01), (0.19, 0.115), (0.12, 0.085), 0.10, p(0x6e5844));
@@ -270,7 +270,7 @@ fn unit(k: UnitKind) -> Model {
                 m.spike(h + vec3(0.0, 0.0, 0.58), h + vec3(0.0, 0.0, 0.76), 0.034, 0.002, BRONZE);
             });
         }
-        Bladesman => {
+        Swordsman => {
             body(m0, &FOLK, 0.0, false);
             m0.part(part::BODY).taper(vec3(0.0, 0.44, 0.0), (0.124, 0.096), (0.165, 0.11), 0.21, BRONZE);
             head(m0, SKIN, 0.0, None);
@@ -278,7 +278,7 @@ fn unit(k: UnitKind) -> Model {
             arm(m0, false, &FOLK, 0.0, |m, h| round_shield(m, h + vec3(-0.05, 0.06, 0.02), 0.18, TEAMC, BRONZE));
             arm(m0, true, &FOLK, 0.0, |m, h| blade(m, h, 0.44, 0.024, BRONZE));
         }
-        CrownGuard => {
+        RoyalGuard => {
             let l = Look { tunic: TEAMC, trim: GOLD, legs: STEEL, skin: SKIN };
             body(m0, &l, 0.0, false);
             m0.part(part::BODY).taper(vec3(0.0, 0.43, 0.0), (0.135, 0.105), (0.18, 0.12), 0.23, STEEL);
@@ -315,8 +315,8 @@ fn unit(k: UnitKind) -> Model {
                 m.ball(h + vec3(0.0, -0.02, 0.28), vec3(0.036, 0.028, 0.045), 6, STONE);
             });
         }
-        Archer | Reedbow => {
-            let reed = k == Reedbow;
+        Archer | NubianBowman => {
+            let reed = k == NubianBowman;
             m0.kind |= 1;
             let l = if reed { Look { tunic: p(0x4f9a8a), trim: TEAMC, legs: LINEN, skin: SKIN } } else { FOLK };
             body(m0, &l, 0.0, false);
@@ -333,7 +333,7 @@ fn unit(k: UnitKind) -> Model {
                 m.rod(h, h + vec3(0.0, -0.24, 0.0), 0.007, PALEWOOD);
             });
         }
-        Thornguard => {
+        PanoplyBearer => {
             let l = Look { tunic: p(0x3f6b3a), trim: TEAMC, legs: LEATHER, skin: SKIN };
             body(m0, &l, 0.0, false);
             m0.part(part::BODY);
@@ -360,7 +360,7 @@ fn unit(k: UnitKind) -> Model {
                 m.taper(h + vec3(0.0, -0.13, 0.29), (0.010, 0.075), (0.012, 0.03), 0.13, BRONZE);
             });
         }
-        Hammerer => {
+        Sapper => {
             let l = Look { tunic: p(0x5d5148), trim: TEAMC, legs: p(0x4a3a30), skin: SKIN };
             body(m0, &l, 0.0, false);
             m0.part(part::BODY).taper(vec3(0.0, 0.33, 0.09), (0.09, 0.012), (0.10, 0.012), 0.28, LEATHER);
@@ -389,7 +389,7 @@ fn unit(k: UnitKind) -> Model {
                 m.spike(h + vec3(0.0, 0.0, 0.40), h + vec3(0.0, 0.0, 0.52), 0.024, 0.002, STEEL);
             });
         }
-        Lancer => {
+        Chariot => {
             horse(m0, p(0x3b2a20), p(0x1c1410), true);
             m0.part(part::BODY).with(Mat4::from_translation(vec3(0.0, 0.88, 0.56)) * Mat4::from_rotation_x(2.1), |m| {
                 m.taper(vec3(0.0, -0.06, 0.035), (0.064, 0.02), (0.04, 0.016), 0.22, BRONZE);
@@ -404,7 +404,7 @@ fn unit(k: UnitKind) -> Model {
                 m.spike(h + vec3(0.0, 0.0, 0.90), h + vec3(0.0, 0.0, 1.08), 0.034, 0.002, STEEL);
             });
         }
-        Windrider => {
+        Maryannu => {
             m0.kind |= 1;
             horse(m0, p(0xd6c3a0), p(0xf0e6d0), false);
             m0.part(part::BODY).taper(vec3(0.0, 0.46, -0.02), (0.170, 0.13), (0.152, 0.13), 0.205, TEAMC);
@@ -441,7 +441,7 @@ fn unit(k: UnitKind) -> Model {
             m0.rod(vec3(0.0, 0.44, -0.55), vec3(0.0, 0.44, 0.85), 0.095, PALEWOOD);
             m0.spike(vec3(0.0, 0.44, 0.82), vec3(0.0, 0.44, 1.06), 0.125, 0.05, BRONZE);
         }
-        Thrower => {
+        SiegeTower => {
             for z in [-0.36, 0.42] {
                 for x in [-0.36, 0.36] {
                     m0.pivot(if z < 0.0 { part::AXLE_B } else { part::AXLE_F }, vec3(0.0, 0.18, z));
@@ -462,7 +462,7 @@ fn unit(k: UnitKind) -> Model {
             m0.lathe(vec3(0.0, 1.13, 0.02), &[(0.06, 0.0), (0.12, 0.08)], 8, LEATHER);
             m0.ball(vec3(0.0, 1.22, 0.02), Vec3::splat(0.09), 7, STONE);
         }
-        Elk => {
+        Gazelle => {
             horse(m0, p(0x8a6a4a), p(0x4a3728), false);
             m0.part(part::BODY);
             for s in [-1.0f32, 1.0] {
@@ -606,7 +606,7 @@ fn building(kind: BuildingKind, late: bool) -> Model {
     let k = arch(late);
     let b = &mut m;
     match kind {
-        Hearthhall => {
+        Palace => {
             b.lathe(vec3(0.0, -0.4, 0.0), &[(1.92, 0.0), (1.86, 0.52)], 20, k.base);
             b.lathe(vec3(0.0, 0.12, 0.0), &[(1.34, 0.0), (1.26, 0.95)], 18, k.wall);
             // Great round roof with a smoke crown.
@@ -759,7 +759,7 @@ fn building(kind: BuildingKind, late: bool) -> Model {
             fence(b, vec3(-0.1, 0.0, -1.34), vec3(1.34, 0.0, -1.34), 0.36);
             b.banner(vec3(-0.05, 0.0, 1.30), 1.4, 0.46, k.beam);
         }
-        HorsePens => {
+        Stables => {
             b.cube(vec3(0.0, -0.25, 0.0), 2.86, 0.27, 2.86, p(0xb39a62));
             house(b, vec3(-0.35, 0.0, -0.85), 2.0, 0.85, 0.78, 0.46, &k);
             for i in 0..3 {
@@ -814,7 +814,7 @@ fn building(kind: BuildingKind, late: bool) -> Model {
             b.lathe(vec3(0.0, 0.04, 0.04), &[(0.22, 0.0), (0.18, 0.12), (0.06, 0.18), (0.05, 0.95)], 10, k.base);
             b.banner(vec3(0.0, 0.9, 0.04), 1.05, 0.5, k.beam);
         }
-        EngineWorks => {
+        SiegeYard => {
             b.cube(vec3(0.0, -0.25, 0.0), 2.86, 0.27, 2.86, p(0xa18a64));
             house(b, vec3(-0.55, 0.0, -0.45), 1.6, 1.8, 1.0, 0.56, &k);
             b.cube(vec3(-0.55, 0.05, 0.46), 0.95, 0.74, 0.04, DARK);
@@ -1242,7 +1242,7 @@ fn prop(q: Prop) -> Model {
                 b.rod(vec3(-0.28, 0.0, 0.0), vec3(0.18, 0.82, 0.0), 0.04, WOOD);
                 b.spike(vec3(0.18, 0.80, 0.0), vec3(-0.26, 0.82, 0.0), 0.06, 0.005, STEEL).spike(vec3(0.14, 0.80, 0.0), vec3(0.48, 0.46, 0.0), 0.06, 0.005, STEEL);
             }
-            Tech::Handcarts => {
+            Tech::OxCarts => {
                 b.taper(vec3(0.0, 0.22, 0.0), (0.30, 0.20), (0.38, 0.26), 0.24, WOOD);
                 wheel(b, vec3(0.30, 0.18, 0.0), 0.20);
                 wheel(b, vec3(-0.30, 0.18, 0.0), 0.20);
@@ -1250,7 +1250,7 @@ fn prop(q: Prop) -> Model {
                 b.ball(vec3(0.0, 0.46, 0.0), vec3(0.28, 0.13, 0.18), 8, THATCH);
             }
             Tech::ForgedBlades => sword(b, -0.45, BRONZE),
-            Tech::TemperedBlades => {
+            Tech::TinBronze => {
                 b.at(vec3(-0.1, 0.0, 0.0), |m| sword(m, -0.45, STEEL));
                 b.at(vec3(0.25, 0.0, -0.06), |m| sword(m, 0.35, STEEL));
             }
@@ -1259,13 +1259,13 @@ fn prop(q: Prop) -> Model {
                 plate(b, STEEL);
                 for y in 0..3 { for x in 0..3 { b.cube(vec3(-0.13 + 0.13 * x as f32, 0.20 + 0.10 * y as f32, 0.13 + 0.02 * y as f32), 0.10, 0.08, 0.06, BRONZE); } }
             }
-            Tech::TrueFletching => {
+            Tech::ReedArrows => {
                 b.with(Mat4::from_rotation_z(-0.7) * Mat4::from_rotation_x(-FRAC_PI_2) * Mat4::from_scale(Vec3::splat(2.0)), |m| {
                     m.rod(vec3(0.0, 0.0, -0.22), vec3(0.0, 0.0, 0.2), 0.014, PALEWOOD).spike(vec3(0.0, 0.0, 0.2), vec3(0.0, 0.0, 0.31), 0.04, 0.002, STEEL);
                     m.cube(vec3(0.0, -0.05, -0.17), 0.008, 0.10, 0.11, TEAMC).cube(vec3(0.0, -0.004, -0.17), 0.10, 0.008, 0.11, TEAMC);
                 });
             }
-            Tech::LongLimbs => {
+            Tech::CompositeBows => {
                 b.with(Mat4::from_translation(vec3(0.0, 0.45, 0.0)) * Mat4::from_rotation_z(-0.45) * Mat4::from_cols(Vec4::X * 0.0 + Vec4::Z, Vec4::X, Vec4::Y, Vec4::W), |m| {
                     for i in 0..10 {
                         let at = |t: f32| vec3(0.0, 0.34 * (1.0 - t * t) - 0.1, t * 0.5);
@@ -1275,7 +1275,7 @@ fn prop(q: Prop) -> Model {
                     m.rod(vec3(0.0, 0.18, 0.0), vec3(0.0, -0.32, 0.0), 0.016, PALEWOOD).spike(vec3(0.0, 0.24, 0.0), vec3(0.0, 0.40, 0.0), 0.05, 0.003, STEEL);
                 });
             }
-            Tech::FiredBrick => {
+            Tech::StoneFootings => {
                 for (x, y) in [(-0.17, 0.0), (0.17, 0.0), (0.0, 0.17), (-0.34, 0.17), (0.34, 0.17), (-0.17, 0.34), (0.17, 0.34)] { b.cube(vec3(x, y, 0.0), 0.31, 0.145, 0.22, if (x * 10.0) as i32 % 2 == 0 { BRICK } else { p(0xc0714a) }); }
             }
             Tech::HorseBreeding => horse(b, p(0x9b6b42), p(0x3a271a), false),

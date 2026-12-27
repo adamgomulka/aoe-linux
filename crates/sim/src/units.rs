@@ -307,7 +307,7 @@ impl World {
                 let shot = if game && u.kind == UnitKind::Settler { Some(ShotKind::Javelin) } else { d.shot };
                 let blow = Blow { atk: self.unit_attack(u.owner, u.kind), dmg: d.dmg, bonus: Bonus::Of(u.kind), owner: u.owner, from: Some(u.id) };
                 match shot {
-                    Some(k) => self.shoot(k, u.pos, target, at, blow, d.splash),
+                    Some(k) => self.shoot(k, u.pos, target, at, blow),
                     None => {
                         self.events.push(Event::Hit { at, blade: d.dmg == Dmg::Blade });
                         self.strike(target, blow);
@@ -739,7 +739,7 @@ impl World {
         if (self.tick + u.id.0) % 24 == 0 {
             self.events.push(Event::Work { at: u.pos, pose: Pose::Hammer });
         }
-        let quick = if self.players[u.owner as usize].civ == Civ::Velmar { 125 } else { 100 };
+        let quick = if self.players[u.owner as usize].civ == Civ::Mycenae { 125 } else { 100 };
         let t = self.bldgs.get_mut(b).unwrap();
         // Extra hands help less than the first.
         let effort = if t.crew == 0 { 1000 } else { 550 } * quick / 100;

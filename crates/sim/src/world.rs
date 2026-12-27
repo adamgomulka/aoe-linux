@@ -118,6 +118,9 @@ pub struct Blow {
     pub owner: u8,
     pub from: Option<Id>,
 }
+/// Percent of a building's cost that Assyrians carry off when they destroy it.
+const PLUNDER: i32 = 35;
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Shot {
     pub kind: ShotKind,
@@ -127,7 +130,6 @@ pub struct Shot {
     pub lands: u32,
     pub target: Target,
     pub blow: Blow,
-    pub splash: i32,
 }
 
 #[derive(Clone, Default, Debug, Serialize, Deserialize)]
@@ -253,7 +255,7 @@ impl World {
         let map = map::generate(cfg.map, cfg.size, cfg.seats.len(), cfg.seed);
         let nn = (map.n * map.n) as usize;
         let players = cfg.seats.iter().zip(&map.starts).map(|(s, st)| Player {
-            civ: s.civ, era: Era::Hearth, stock: [220, 220, 120, 0], techs: 0, pop: 0, pop_cap: 0, defeated: false, glut: [0; 4],
+            civ: s.civ, era: Era::Early, stock: [220, 220, 120, 0], techs: 0, pop: 0, pop_cap: 0, defeated: false, glut: [0; 4],
             sight: vec![if cfg.reveal { 2 } else { 0 }; nn], start: *st, stats: Stats::default(), alarm_at: 0,
         });
         let mut w = World {
@@ -264,14 +266,14 @@ impl World {
         };
         for p in 0..w.players.len() as u8 {
             let (sx, sy) = w.players[p as usize].start;
-            w.found(p, BuildingKind::Hearthhall, sx - 2, sy - 2, true);
+            w.found(p, BuildingKind::Palace, sx - 2, sy - 2, true);
             for (dx, dy) in [(-3, 1), (-3, 3), (3, 0), (3, 2), (0, 4)] {
                 w.spawn_near(p, UnitKind::Settler, sx + dx, sy + dy);
             }
             w.spawn_near(p, UnitKind::Outrunner, sx + 4, sy - 3);
         }
-        for e in w.map.elk.clone() {
-            w.spawn(GAIA, UnitKind::Elk, e);
+        for e in w.map.herd.clone() {
+            w.spawn(GAIA, UnitKind::Gazelle, e);
         }
         w.recount();
         w.index_units();
@@ -328,17 +330,32 @@ impl World {
         }
     }
     pub fn unit_cost(&self, p: u8, k: UnitKind) -> Cost {
-        let c = k.def().cost;
-        if self.players[p as usize].civ == Civ::Tamrek && k.def().class == Class::Rider { c.map(|v| v * 85 / 100) } else { c }
+        let cheap = match self.players[p as usize].civ {
+            Civ::Hatti => k.def().class == Class::Rider,
+            Civ::Mycenae => k.sea(),
+            _ => false,
+        };
+        k.def().cost.map(|v| if cheap { v * 85 / 100 } else { v })
+    }
+    pub fn building_cost(&self, p: u8, k: BuildingKind) -> Cost {
+        let half = self.players[p as usize].civ == Civ::Crete && k == BuildingKind::Harbour;
+        k.def().cost.map(|v| if half { v / 2 } else { v })
+    }
+    pub fn tech_cost(&self, p: u8, t: Tech) -> Cost {
+        let less = self.players[p as usize].civ == Civ::Cyprus && t.def().at == BuildingKind::Smithy;
+        t.def().cost.map(|v| if less { v * 3 / 4 } else { v })
     }
     pub fn train_time(&self, p: u8, k: UnitKind) -> u32 {
         let t = k.def().train;
-        if self.players[p as usize].civ == Civ::Tamrek && k.def().from == BuildingKind::HorsePens { t * 4 / 5 } else { t }
+        if self.players[p as usize].civ == Civ::Hatti && k.def().from == BuildingKind::Stables { t * 4 / 5 } else { t }
+    }
+    pub fn tech_time(&self, p: u8, t: Tech) -> u32 {
+        if self.players[p as usize].civ == Civ::Babylon { t.def().time * 7 / 10 } else { t.def().time }
     }
     pub fn job_cost(&self, p: u8, w: Work) -> Cost {
         match w {
             Work::Train(k) => self.unit_cost(p, k),
-            Work::Tech(t) => t.def().cost,
+            Work::Tech(t) => self.tech_cost(p, t),
             Work::Era(e) => e.advance().0,
         }
     }
@@ -349,8 +366,8 @@ impl World {
         match d.class {
             Class::Siege | Class::Worker | Class::Beast => {}
             Class::Ship if d.dmg != Dmg::Pierce => {}
-            _ if d.dmg == Dmg::Pierce => a += pl.has(Tech::TrueFletching) as i32 + pl.has(Tech::LongLimbs) as i32,
-            _ => a += pl.has(Tech::ForgedBlades) as i32 + 2 * pl.has(Tech::TemperedBlades) as i32,
+            _ if d.dmg == Dmg::Pierce => a += pl.has(Tech::ReedArrows) as i32 + pl.has(Tech::CompositeBows) as i32,
+            _ => a += pl.has(Tech::ForgedBlades) as i32 + 2 * pl.has(Tech::TinBronze) as i32,
         }
         a
     }
@@ -358,7 +375,7 @@ impl World {
         let d = k.def();
         let Some(pl) = self.players.get(p as usize) else { return d.range };
         let far = d.dmg == Dmg::Pierce && d.shot.is_some();
-        d.range + if far { (pl.has(Tech::TrueFletching) as i32 + pl.has(Tech::LongLimbs) as i32) * ONE / 2 } else { 0 }
+        d.range + if far { (pl.has(Tech::ReedArrows) as i32 + pl.has(Tech::CompositeBows) as i32) * ONE / 2 } else { 0 }
     }
     pub fn unit_armor(&self, p: u8, k: UnitKind) -> [i32; 2] {
         let d = k.def();
@@ -369,7 +386,7 @@ impl World {
             a[0] += h + s;
             a[1] += h + 2 * s;
         }
-        if pl.civ == Civ::Kethrun && matches!(d.class, Class::Infantry | Class::Spear) {
+        if pl.civ == Civ::Assyria && matches!(d.class, Class::Infantry | Class::Spear) {
             a[0] += 1;
             a[1] += 1;
         }
@@ -379,30 +396,31 @@ impl World {
         let Some(pl) = self.players.get(p as usize) else { return k.def().hp };
         match k.def().class {
             Class::Rider if pl.has(Tech::HorseBreeding) => k.def().hp + 15,
-            Class::Ship if pl.has(Tech::TarredHulls) => k.def().hp * 5 / 4,
+            Class::Ship if pl.has(Tech::CedarHulls) => k.def().hp * 5 / 4,
             _ => k.def().hp,
         }
     }
     pub fn unit_speed(&self, p: u8, k: UnitKind) -> i32 {
         let s = k.def().speed;
         let Some(pl) = self.players.get(p as usize) else { return s };
-        if k == UnitKind::Settler && pl.has(Tech::Handcarts) {
-            s * 11 / 10
-        } else if k.sea() && pl.has(Tech::BroadSails) {
-            s * 23 / 20
+        let pct = if k == UnitKind::Settler {
+            10 * pl.has(Tech::OxCarts) as i32
+        } else if k.sea() {
+            15 * pl.has(Tech::BrailedSails) as i32 + 15 * (pl.civ == Civ::Crete) as i32
         } else {
-            s
-        }
+            0
+        };
+        s * (100 + pct) / 100
     }
     pub fn building_hp(&self, p: u8, k: BuildingKind) -> i32 {
         let h = k.def().hp;
-        if self.players[p as usize].has(Tech::FiredBrick) { h * 5 / 4 } else { h }
+        if self.players[p as usize].has(Tech::StoneFootings) { h * 5 / 4 } else { h }
     }
     pub fn carry_cap(&self, p: u8, k: UnitKind) -> i32 {
-        if k == UnitKind::Netter {
+        if k == UnitKind::FishingBoat {
             return if self.players[p as usize].has(Tech::DragNets) { 30 } else { 20 };
         }
-        if self.players[p as usize].has(Tech::Handcarts) { 15 } else { 10 }
+        if self.players[p as usize].has(Tech::OxCarts) { 15 } else { 10 }
     }
     pub fn field_food(&self, p: u8) -> i32 {
         let pl = &self.players[p as usize];
@@ -410,7 +428,7 @@ impl World {
         if pl.has(Tech::SeedStores) {
             f = f * 3 / 2;
         }
-        if pl.civ == Civ::Oshari { f * 7 / 5 } else { f }
+        if matches!(pl.civ, Civ::Egypt | Civ::Babylon) { f * 7 / 5 } else { f }
     }
     /// Thousandths of a resource per tick.
     pub fn gather_rate(&self, p: u8, r: Res, from: Option<NodeKind>) -> i32 {
@@ -425,22 +443,24 @@ impl World {
             Res::Metal => 19,
         };
         match r {
-            Res::Food if from == Some(NodeKind::Fish) => pct += 15 * (pl.civ == Civ::Oshari) as i32 + 25 * pl.has(Tech::DragNets) as i32,
-            Res::Food => pct += 15 * (pl.civ == Civ::Oshari) as i32 + 15 * pl.has(Tech::Irrigation) as i32,
-            Res::Timber => pct += 20 * (pl.civ == Civ::Velmar) as i32 + 20 * pl.has(Tech::SharpAxes) as i32,
-            Res::Clay => pct += 15 * (pl.civ == Civ::Kethrun) as i32 + 20 * pl.has(Tech::KilnWorks) as i32,
-            Res::Metal => pct += 15 * (pl.civ == Civ::Kethrun) as i32 + 20 * pl.has(Tech::DeepShafts) as i32,
+            Res::Food if from == Some(NodeKind::Fish) => pct += 15 * (pl.civ == Civ::Egypt) as i32 + 25 * (pl.civ == Civ::Crete) as i32 + 25 * pl.has(Tech::DragNets) as i32,
+            Res::Food => pct += 15 * (pl.civ == Civ::Egypt) as i32 + 15 * pl.has(Tech::Irrigation) as i32,
+            Res::Timber => pct += 20 * (pl.civ == Civ::Canaan) as i32 + 20 * pl.has(Tech::SharpAxes) as i32,
+            Res::Clay => pct += 25 * (pl.civ == Civ::Babylon) as i32 + 20 * pl.has(Tech::KilnWorks) as i32,
+            Res::Metal => pct += 25 * (pl.civ == Civ::Cyprus) as i32 + 20 * pl.has(Tech::DeepShafts) as i32,
         }
         base * pct / 100
     }
     /// How much of `buy` 100 of `sell` fetches at an Exchange.
     pub fn trade_rate(&self, p: u8, sell: Res, buy: Res) -> i32 {
-        let g = &self.players[p as usize].glut;
-        ((72 - g[sell as usize] + g[buy as usize]) * [100, 100, 95, 85][buy as usize] / 100).clamp(14, 110)
+        let pl = &self.players[p as usize];
+        let g = &pl.glut;
+        let par = if matches!(pl.civ, Civ::Cyprus | Civ::Canaan) { 84 } else { 72 };
+        ((par - g[sell as usize] + g[buy as usize]) * [100, 100, 95, 85][buy as usize] / 100).clamp(14, 110)
     }
     pub fn can_train(&self, p: u8, k: UnitKind) -> Result<(), No> {
         let (d, pl) = (k.def(), &self.players[p as usize]);
-        if k == UnitKind::Elk || d.civ.is_some_and(|c| c != pl.civ) {
+        if k == UnitKind::Gazelle || d.civ.is_some_and(|c| c != pl.civ) {
             return Err(No::People);
         }
         if pl.era < d.era { Err(No::Era(d.era)) } else { Ok(()) }
@@ -469,7 +489,7 @@ impl World {
         let mut kinds = 0u32;
         for b in self.bldgs.iter() {
             let k = b.kind;
-            let minor = matches!(k, BuildingKind::Palisade | BuildingKind::Gate | BuildingKind::Field | BuildingKind::Hearthhall | BuildingKind::Dwelling);
+            let minor = matches!(k, BuildingKind::Palisade | BuildingKind::Gate | BuildingKind::Field | BuildingKind::Palace | BuildingKind::Dwelling);
             if b.owner == p && b.done && k.def().era == era && !minor {
                 kinds |= 1 << k as u32;
             }
@@ -477,7 +497,7 @@ impl World {
         kinds.count_ones() as usize
     }
     pub fn era_needs(&self, p: u8) -> usize {
-        if self.players[p as usize].era == Era::Bronze { 1 } else { 2 }
+        if self.players[p as usize].era == Era::Late { 1 } else { 2 }
     }
     pub fn can_advance(&self, p: u8) -> Result<Era, No> {
         let next = self.players[p as usize].era.next().ok_or(No::Last)?;
@@ -538,14 +558,10 @@ impl World {
         id
     }
 
-    pub(crate) fn shoot(&mut self, kind: ShotKind, from: V2, target: Target, at: V2, blow: Blow, splash: i32) {
-        let speed = match kind {
-            ShotKind::Boulder => ONE * 7 / 20,
-            _ => ONE * 14 / 20,
-        };
-        let t = (from.dist(at) / speed).max(2) as u32;
+    pub(crate) fn shoot(&mut self, kind: ShotKind, from: V2, target: Target, at: V2, blow: Blow) {
+        let t = (from.dist(at) / (ONE * 14 / 20)).max(2) as u32;
         self.events.push(Event::Loose { kind, at: from });
-        self.shots.push(Shot { kind, from, to: at, born: self.tick, lands: self.tick + t, target, blow, splash });
+        self.shots.push(Shot { kind, from, to: at, born: self.tick, lands: self.tick + t, target, blow });
     }
 
     pub(crate) fn strike(&mut self, t: Target, b: Blow) {
@@ -604,9 +620,16 @@ impl World {
                 };
                 t.hp -= base.max(1) + extra;
                 t.hurt_at = tick;
-                let (owner, at, dead) = (t.owner, t.rect().center(), t.hp <= 0);
+                let (kind, owner, at, dead) = (t.kind, t.owner, t.rect().center(), t.hp <= 0);
                 if dead {
-                    self.players[b.owner as usize].stats.razed += 1;
+                    let cost = self.building_cost(owner, kind);
+                    let pl = &mut self.players[b.owner as usize];
+                    pl.stats.razed += 1;
+                    if pl.civ == Civ::Assyria && b.owner != owner {
+                        for (s, c) in pl.stock.iter_mut().zip(cost) {
+                            *s += c * PLUNDER / 100;
+                        }
+                    }
                 }
                 self.alarm(owner, at);
             }
@@ -742,7 +765,7 @@ impl World {
         if d.atk > 0 && b.cooldown == 0 && self.tick % 4 == 0 {
             let c = b.rect().center();
             let pl = &self.players[b.owner as usize];
-            let up = pl.has(Tech::TrueFletching) as i32 + pl.has(Tech::LongLimbs) as i32;
+            let up = pl.has(Tech::ReedArrows) as i32 + pl.has(Tech::CompositeBows) as i32;
             let range = d.range + up * ONE / 2 + d.size * ONE / 2;
             let mut best: Option<(i64, Id, V2)> = None;
             self.near(c, range, |u| {
@@ -756,7 +779,7 @@ impl World {
             if let Some((_, id, at)) = best {
                 b.cooldown = 32;
                 let blow = Blow { atk: d.atk + up, dmg: Dmg::Pierce, bonus: Bonus::None, owner: b.owner, from: None };
-                self.shoot(ShotKind::Arrow, c, Target::Unit(id), at, blow, 0);
+                self.shoot(ShotKind::Arrow, c, Target::Unit(id), at, blow);
             }
         }
         if b.kind == BuildingKind::Harbour && self.tick.is_multiple_of(20) {
@@ -816,7 +839,7 @@ impl World {
             b.max_hp = m;
         };
         match t {
-            Tech::FiredBrick => {
+            Tech::StoneFootings => {
                 grow(at);
                 self.bldgs.iter_mut().filter(|b| b.owner == p).for_each(grow);
             }
@@ -832,7 +855,7 @@ impl World {
                     ride(u);
                 }
             }
-            Tech::TarredHulls => {
+            Tech::CedarHulls => {
                 for u in self.units.iter_mut().filter(|u| u.owner == p && u.kind.sea()) {
                     let more = u.kind.def().hp / 4;
                     u.hp += more;
@@ -863,9 +886,7 @@ impl World {
     fn step_shots(&mut self) {
         let mut shots = std::mem::take(&mut self.shots);
         for s in &mut shots {
-            // Arrows track; boulders fall where they were aimed.
-            if s.kind != ShotKind::Boulder
-                && let Target::Unit(id) = s.target
+            if let Target::Unit(id) = s.target
                 && let Some(u) = self.units.get(id)
             {
                 s.to = u.pos;
@@ -874,24 +895,7 @@ impl World {
                 continue;
             }
             self.events.push(Event::Land { kind: s.kind, at: s.to });
-            if s.splash > 0 {
-                let mut hit = Vec::new();
-                self.near(s.to, s.splash, |u| {
-                    if u.owner != s.blow.owner && u.owner != GAIA {
-                        hit.push((u.id, u.pos.dist(s.to)));
-                    }
-                });
-                hit.sort();
-                for (id, d) in hit {
-                    let fall = 100 - 55 * d / s.splash;
-                    self.strike(Target::Unit(id), Blow { atk: s.blow.atk * fall / 100, ..s.blow });
-                }
-                if let Target::Building(_) = s.target {
-                    self.strike(s.target, s.blow);
-                }
-            } else {
-                self.strike(s.target, s.blow);
-            }
+            self.strike(s.target, s.blow);
         }
         shots.retain(|s| self.tick < s.lands);
         shots.append(&mut self.shots);
@@ -907,7 +911,7 @@ impl World {
                 self.units.forget(c.id);
             }
             self.events.push(Event::Died { kind, owner, at, face });
-            if kind == UnitKind::Elk {
+            if kind == UnitKind::Gazelle {
                 if let Some((x, y)) = self.map.nearest_free(at.tx(), at.ty(), None, 2) {
                     self.map.add_node(NodeKind::Carcass, x, y);
                 }
@@ -1078,12 +1082,12 @@ impl World {
     // ---- persistence ---------------------------------------------------------------
 
     pub fn save(&self) -> Vec<u8> {
-        let mut v = b"CCSAVE02".to_vec();
+        let mut v = b"CCSAVE03".to_vec();
         v.extend(postcard::to_allocvec(self).expect("world serialises"));
         v
     }
     pub fn load(b: &[u8]) -> Result<World, String> {
-        let body = b.strip_prefix(b"CCSAVE02").ok_or("not a Clay & Crown save, or from another version")?;
+        let body = b.strip_prefix(b"CCSAVE03").ok_or("not a Clay & Crown save, or from another version")?;
         let mut w: World = postcard::from_bytes(body).map_err(|e| format!("damaged save: {e}"))?;
         w.map.refresh_comp();
         w.index_units();
