@@ -26,6 +26,8 @@ pub const WHITE: Rgba = [1.0; 4];
 #[derive(Clone, PartialEq, Debug)]
 pub enum Go {
     To(Screen),
+    /// Open the Archive at this page.
+    LookUp(super::archive::Entry),
     Back,
     Begin,
     /// Play a story.

@@ -1068,6 +1068,59 @@ fn quick_save_restores_the_moment_and_the_end_is_shown() {
     assert_eq!(b.c.screen, Screen::Title);
 }
 
+/// Every page of the Archive opens, fits, and has something standing beside it.
+#[test]
+fn everything_can_be_looked_up() {
+    use crate::client::archive::{Entry, SHELVES, shelf};
+    let mut b = Bot::new("archive", 1920, 1080, true);
+    b.run(2);
+    b.press("The Archive");
+    let shown = ["Spearman", "War Chariot", "Royal Guard of Egypt", "Galley", "Raiders' Ship", "Palace", "Gate", "Harbour", "Tin Bronze", "Minoans", "Babylonians", "King", "Siege Tower", "Caravan", "Drought", "The Sea Peoples", "Earthquakes"];
+    for (i, s) in SHELVES.into_iter().enumerate() {
+        b.press(s);
+        for e in shelf(i) {
+            let name = e.name();
+            b.press(&name);
+            b.run(2);
+            assert_eq!(b.c.archive.entry(), e);
+            assert!(b.c.archive.spare > 44.0, "{name}: the text runs {} over", 44.0 - b.c.archive.spare);
+            let w = &b.c.archive.game().unwrap().w;
+            assert!(w.units.len() + w.bldgs.len() > 0, "{name}: an empty stage");
+            if shown.contains(&name.as_str()) {
+                b.run(50);
+                b.shot(&format!("archive-{}", name.replace([' ', '\''], "-").to_lowercase()));
+            }
+        }
+    }
+    // The largest letters leave the least room.
+    b.c.set.zoom = 1.2;
+    for (i, s) in SHELVES.into_iter().enumerate() {
+        b.press(s);
+        for e in shelf(i) {
+            b.press(&e.name());
+            b.run(1);
+            assert!(b.c.archive.spare > 44.0, "{}: the text runs {} over", e.name(), 44.0 - b.c.archive.spare);
+        }
+    }
+    b.c.set.zoom = 1.0;
+    b.key(KeyCode::Escape);
+    assert_eq!(b.c.screen, Screen::Title);
+    b.run(2);
+    b.shot("archive-title");
+    // From a match it opens on whatever is selected, and leads back to the match.
+    b.c.start(World::new(Config { seed: 4, map: MapKind::Riverlands, size: 96, reveal: false, collapse: false, seats: vec![Seat { civ: Civ::Egypt, ai: None }] }));
+    b.run(3);
+    b.key(KeyCode::KeyH);
+    b.key(KeyCode::F2);
+    b.run(2);
+    assert_eq!(b.c.archive.entry(), Entry::Building(BuildingKind::Palace));
+    b.press("Back");
+    b.run(2);
+    assert_eq!(b.c.screen, Screen::Play);
+    assert!(b.c.archive.game().is_none());
+    b.shot("archive-back");
+}
+
 #[test]
 fn every_land_and_shadow_mode_draws() {
     let mut b = Bot::new("lands", 1600, 900, true);

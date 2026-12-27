@@ -668,7 +668,7 @@ impl Game {
         cx.ui.fill(R::new(0.0, 0.0, w, h), fade(INK, 0.45), 0.0);
         cx.over = true;
         let again = self.w.story.as_ref().map(|s| Go::Tell(s.tale, s.level));
-        let hh = if again.is_some() { 666.0 } else { 600.0 };
+        let hh = if again.is_some() { 732.0 } else { 666.0 };
         let q = R::new(w / 2.0 - 210.0, h / 2.0 - hh / 2.0, 420.0, hh);
         cx.banded(q);
         cx.center(Font::Title, 40.0, w / 2.0, q.y + 30.0, BONE, if self.net.is_some() { "Menu" } else { "Paused" });
@@ -676,7 +676,7 @@ impl Game {
         let live = self.outcome.is_none();
         for (label, on, act) in [
             ("Resume", true, None), ("Save Game", live, Some(Go::Save(Slot::New))), ("Load Game", true, Some(Go::To(Screen::Load))), ("Settings", true, Some(Go::To(Screen::Settings))),
-            ("How to Play", true, Some(Go::To(Screen::Help))), ("Start Again", again.is_some(), again), ("Resign", live, None), ("Main Menu", true, Some(Go::Leave)),
+            ("How to Play", true, Some(Go::To(Screen::Help))), ("The Archive", true, Some(Go::To(Screen::Archive))), ("Start Again", again.is_some(), again), ("Resign", live, None), ("Main Menu", true, Some(Go::Leave)),
         ] {
             if !on {
                 continue;

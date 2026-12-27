@@ -4,6 +4,8 @@ Clay & Crown is set in the eastern Mediterranean and Near East of the Bronze Age
 in the collapse of about 1200 to 1150 BC. This page records what each part of the game
 rests on, so that a claim can be checked and corrected.
 
+The Archive in the game carries a short form of these notes.
+
 Three grades are used:
 
 - **Attested**: shown in texts, pictures or finds of the period.

@@ -1,12 +1,14 @@
 //! The game client. It knows nothing about windows: input arrives as plain events and
 //! frames go to any texture, so tests can play it exactly as a person would.
 
+pub mod archive;
 pub mod coach;
 mod court;
 pub mod cx;
 pub mod friends;
 pub mod game;
 pub mod hud;
+mod lore;
 pub mod menu;
 pub mod store;
 pub mod tales;
@@ -56,7 +58,15 @@ pub enum Screen {
     Load,
     Settings,
     Help,
+    Archive,
     Play,
+}
+
+impl Screen {
+    /// Opened from a match as well as from the title, and left for wherever that was.
+    fn aside(self) -> bool {
+        matches!(self, Screen::Settings | Screen::Help | Screen::Load | Screen::Archive)
+    }
 }
 
 pub struct Client {
@@ -78,6 +88,7 @@ pub struct Client {
     demo_rx: Option<std::sync::mpsc::Receiver<World>>,
     pub setup: Setup,
     pub party: friends::Party,
+    pub archive: archive::Archive,
     pub wants: Vec<Want>,
     pub time: f32,
     pub timings: bool,
@@ -131,7 +142,7 @@ impl Client {
         Client {
             g, r, ui, au, hush: Audio::new(true), io: Io { focus: true, ..Default::default() }, set, store, screen: Screen::Title, back: Screen::Title, game: None, demo: None, demo_rx: None,
             setup: Setup { tale: Tale::LESSON, civ: Civ::Egypt, map: MapKind::Riverlands, size: 128, foes: 1, level: Difficulty::Steady, reveal: false, collapse: true, allies: 0, envoys: true, seed },
-            party: friends::Party::default(), wants: Vec::new(), time: 0.0, timings: false, spots: Vec::new(), frame_ms: [0.0; 120], frame_i: 0, cpu_ms: 0.0, shown_map: 0, maps: 0, notice: None,
+            party: friends::Party::default(), archive: archive::Archive::default(), wants: Vec::new(), time: 0.0, timings: false, spots: Vec::new(), frame_ms: [0.0; 120], frame_i: 0, cpu_ms: 0.0, shown_map: 0, maps: 0, notice: None,
         }
     }
 
@@ -231,7 +242,9 @@ impl Client {
         self.time += dt;
         self.frame_ms[self.frame_i % 120] = dt * 1000.0;
         self.frame_i += 1;
-        self.ui.begin(w, h, self.set.zoom);
+        // The pages of the menu are laid out for 1000 lines or more.
+        let zoom = if self.screen == Screen::Play { self.set.zoom } else { self.set.zoom.min(1.08) };
+        self.ui.begin(w, h, zoom);
         let evs = std::mem::take(&mut self.io.queue);
         self.spots.clear();
         self.run_demo();
@@ -260,7 +273,7 @@ impl Client {
                 game.frame(&mut cx, &self.io, &self.set, &self.r, dt, &mut go);
             }
         } else {
-            menu::draw(&mut cx, self.screen, &mut self.setup, &mut self.set, &mut self.store, &mut self.party, self.g.rt, self.game.is_some(), &mut go);
+            menu::draw(&mut cx, self.screen, &mut self.setup, &mut self.set, &mut self.store, &mut self.party, &mut self.archive, self.g.rt, self.game.is_some(), &mut go);
         }
         if self.timings {
             hud::timings(&mut cx, &self.r, &self.g, &self.frame_ms, self.cpu_ms, self.game.as_ref().or(self.demo.as_ref()));
@@ -325,8 +338,12 @@ impl Client {
     fn dispatch(&mut self, go: Vec<Go>) {
         for a in go {
             match a {
+                Go::LookUp(e) => {
+                    self.archive.look_up(e);
+                    self.dispatch(vec![Go::To(Screen::Archive)]);
+                }
                 Go::To(s) => {
-                    if matches!(s, Screen::Settings | Screen::Help | Screen::Load) && !matches!(self.screen, Screen::Settings | Screen::Help | Screen::Load) {
+                    if s.aside() && !self.screen.aside() {
                         self.back = self.screen;
                     }
                     self.screen = s;
@@ -406,11 +423,19 @@ impl Client {
 
     fn render(&mut self, out: &TextureView, w: u32, h: u32, dt: f32) {
         let mut enc = self.g.device.create_command_encoder(&CommandEncoderDescriptor { label: Some("frame") });
-        let live = self.game.is_some();
+        let reading = self.screen == Screen::Archive;
+        if reading {
+            let size = self.ui.size;
+            self.archive.play(dt, self.time, &self.r, &mut self.hush, size, &mut self.maps);
+        } else {
+            self.archive.close();
+        }
+        let live = self.game.is_some() && !reading;
         let playing = self.screen == Screen::Play;
-        match self.game.as_mut().or(self.demo.as_mut()) {
+        let shown = if reading { self.archive.game() } else { self.game.as_mut().or(self.demo.as_mut()) };
+        match shown {
             Some(game) => {
-                if !live {
+                if !live && !reading {
                     game.drift(dt);
                     game.advance(dt, &self.r, &mut self.hush, self.time);
                 }
@@ -419,6 +444,7 @@ impl Client {
                     self.shown_map = game.serial;
                     self.r.set_map(&self.g, &game.w.map);
                 }
+                let fresh = std::mem::take(&mut game.fresh) || fresh;
                 self.r.grid = playing && game.placing();
                 game.present(&self.g, &mut self.r, &mut self.ui, self.time, dt, fresh, live);
                 let f = Frame { cam: game.view(), dry: game.w.dryness(), dusk: game.w.dusk(), time: self.time, moving: &game.scene.moving, decals: &game.scene.decals, fog: live && !game.w.cfg.reveal && !game.watching };

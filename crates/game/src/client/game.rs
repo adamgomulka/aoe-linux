@@ -1,5 +1,6 @@
 //! One match as seen by one player: camera, selection, orders and presentation.
 
+use super::archive::Entry;
 use super::cx::*;
 use super::store::{Settings, Slot};
 use super::{Io, KeyCode, Screen};
@@ -112,6 +113,8 @@ pub struct Game {
     pub w: World,
     pub me: u8,
     pub serial: u64,
+    /// Not drawn yet, so nothing on the ground is up to date.
+    pub fresh: bool,
     pub scene: Scene,
     pub cam: Camera,
     pub goal: Camera,
@@ -186,7 +189,7 @@ impl Game {
         let saved = w.tick;
         let heard = w.story.as_ref().map_or(0, |s| s.said.len());
         Game {
-            w, me, serial, scene: Scene::new(n), cam, goal: cam, sel: vec![], bsel: None, nsel: None, groups: Default::default(), mode: Mode::Normal, page: Page::Root,
+            w, me, serial, fresh: true, scene: Scene::new(n), cam, goal: cam, sel: vec![], bsel: None, nsel: None, groups: Default::default(), mode: Mode::Normal, page: Page::Root,
             cmds: vec![], acc: 0.0, speed: 1.0, paused: false, menu: false, notes: vec![], marks: vec![], pings: vec![], floats: vec![], envoy: None, letters: vec![], letter_at: None, greeted: 0, drag: None, last_click: (-9.0, None),
             last_group: (0, -9.0), sell: Res::Food, watching: false, outcome: None, idle_i: 0, mini_drag: false, over: false, screen: [1920.0, 1080.0], hover: Hit::Ground,
             ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, hungry: -99.0, shake: 0.0, tour: 0.0, heard, voice: None, noted: false, advice: None, net: None, held: None,
@@ -688,6 +691,13 @@ impl Game {
         }
         if cx.key(KeyCode::F1) {
             go.push(Go::To(Screen::Help));
+        }
+        if cx.key(KeyCode::F2) {
+            let unit = self.sel.first().and_then(|i| self.w.units.get(*i)).map(|u| Entry::Unit(u.kind, crate::scene::civ_of(&self.w, u.owner).unwrap_or(Civ::Hatti)));
+            go.push(match unit.or(self.building().map(|b| Entry::Building(b.kind))) {
+                Some(e) => Go::LookUp(e),
+                None => Go::To(Screen::Archive),
+            });
         }
         if cx.key(KeyCode::F5) && live {
             go.push(Go::Save(Slot::Quick));

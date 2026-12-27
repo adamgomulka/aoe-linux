@@ -10,11 +10,13 @@ use cc_sim::*;
 use winit::keyboard::KeyCode;
 
 #[allow(clippy::too_many_arguments)]
-pub fn draw(cx: &mut Cx, s: Screen, setup: &mut Setup, set: &mut Settings, store: &mut Store, party: &mut Party, rt: bool, busy: bool, go: &mut Vec<Go>) {
+pub fn draw(cx: &mut Cx, s: Screen, setup: &mut Setup, set: &mut Settings, store: &mut Store, party: &mut Party, archive: &mut super::archive::Archive, rt: bool, busy: bool, go: &mut Vec<Go>) {
     let [w, h] = cx.ui.size;
     cx.over = true;
-    // A soft edge keeps text readable over the battle behind.
-    cx.ui.gradient(R::new(0.0, 0.0, w, h), fade(INK, if s == Screen::Title { 0.25 } else { 0.55 }), fade(INK, 0.70));
+    // A soft edge keeps text readable over the battle behind. The Archive has a stage there instead.
+    if s != Screen::Archive {
+        cx.ui.gradient(R::new(0.0, 0.0, w, h), fade(INK, if s == Screen::Title { 0.25 } else { 0.55 }), fade(INK, 0.70));
+    }
     if s != Screen::Title && cx.key(KeyCode::Escape) {
         go.push(Go::Back);
     }
@@ -25,6 +27,7 @@ pub fn draw(cx: &mut Cx, s: Screen, setup: &mut Setup, set: &mut Settings, store
         Screen::Load => load(cx, store, go),
         Screen::Settings => settings(cx, set, rt, go),
         Screen::Help => help(cx, !busy, go),
+        Screen::Archive => archive.page(cx, go),
         Screen::Together => {
             let seed = setup.seed;
             party.page(cx, &mut setup.civ, seed, go);
@@ -50,8 +53,8 @@ fn title(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
     let saves = store.list();
     let newest = saves.iter().find(|s| !s.foreign);
     let mut item = |cx: &mut Cx, label: &str| {
-        let hit = cx.button(R::new(c - bw / 2.0, by, bw, 54.0), label, false);
-        by += 66.0;
+        let hit = cx.button(R::new(c - bw / 2.0, by, bw, 50.0), label, false);
+        by += 60.0;
         hit
     };
     if let Some(s) = newest
@@ -76,11 +79,14 @@ fn title(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
         store.rescan();
         go.push(Go::To(Screen::Load));
     }
-    if item(cx, "Settings") {
-        go.push(Go::To(Screen::Settings));
+    if item(cx, "The Archive") {
+        go.push(Go::To(Screen::Archive));
     }
     if item(cx, "How to Play") {
         go.push(Go::To(Screen::Help));
+    }
+    if item(cx, "Settings") {
+        go.push(Go::To(Screen::Settings));
     }
     if item(cx, "Quit") {
         go.push(Go::Quit);
@@ -343,6 +349,7 @@ fn help(cx: &mut Cx, fresh: bool, go: &mut Vec<Go>) {
         ("Delete", "Destroy what is selected"),
         ("Click a rival's score", "Send gifts or offer a treaty"),
         ("P, + and -", "Pause; change game speed"),
+        ("F2", "Look up what is selected in the Archive"),
         ("F5, F9", "Quick save, quick load"),
         ("F3, F11", "Frame timings, fullscreen"),
         ("Esc", "Cancel, or open the menu"),

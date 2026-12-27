@@ -188,6 +188,15 @@ Until the roads are cut, a Merchants' Quarter brings tin and makes bronze arms 1
 How hard the troubles strike follows how each people really fared. *Collapse: Never* in the New Game
 menu turns it all off.
 
+### The Archive
+
+![The Archive, open at the Chariot, with a team walking on the stage beside the page](docs/archive.jpg)
+
+The Archive on the title page describes every soldier, ship, building, craft and people, and each
+trouble of the collapse. Its figures come from the game's own rules: what a unit is worth, whom it
+beats and who beats it. Below them stands what is known of the real thing, how sure that is, and
+whose work it follows. Select anything during a match and press F2 to read about it.
+
 ### Controls
 
 | Input | Action |
@@ -210,6 +219,7 @@ menu turns it all off.
 | Click a rival's score | Send gifts or offer a treaty |
 | P, + and - | Pause; change game speed |
 | F5, F9 | Quick save, quick load |
+| F1, F2 | Help; look up what is selected in the Archive |
 | F3, F11 | Frame timings, fullscreen |
 | Esc | Cancel, or open the menu |
 
@@ -261,7 +271,7 @@ draws on the processor, which works but is far too slow to play.
 | `crates/sim/src/fall.rs` | The collapse |
 | `crates/sim/src/story/` | The stories and the first lesson |
 | `docs/history.md` | What each part of the game rests on |
-| `crates/game/src/client` | Menus, heads-up display, orders, saves, the lesson's hints |
+| `crates/game/src/client` | Menus, heads-up display, orders, saves, the lesson's hints, the Archive |
 | `crates/game/src/render` | Vulkan renderer (wgpu) and models built in code |
 | `crates/game/src/net.rs` | Matches over a network |
 | `crates/game/src/audio.rs` | Synthesised effects and music |
