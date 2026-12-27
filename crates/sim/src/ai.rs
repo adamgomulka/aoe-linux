@@ -79,7 +79,7 @@ impl Ai {
             Difficulty::Steady => 24,
             Difficulty::Fierce => 12,
         };
-        if (w.tick + self.me as u32 * 7) % pace != 0 {
+        if !(w.tick + self.me as u32 * 7).is_multiple_of(pace) {
             return Vec::new();
         }
         let v = self.survey(w);
@@ -212,7 +212,7 @@ impl Ai {
                 out.push(Cmd::Work { units: vec![h], building: b.id, queue: false });
             }
         }
-        if sites >= 1 + n / 14 {
+        if sites > n / 14 {
             return;
         }
         use BuildingKind::*;

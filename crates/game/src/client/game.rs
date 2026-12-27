@@ -951,8 +951,8 @@ impl Game {
     }
     fn square(&mut self, q: Rect, c: Rgba, fill: f32) {
         let (x, z) = q.center().to_f32();
-        let s = (q.x1 - q.x0) as f32 / 2.0 + if fill > 0.0 { 0.0 } else { 0.12 };
-        self.scene.decals.push(Decal { pos: [x, z], size: [s, s], color: c, kind: 1, a: if fill > 0.0 { 0.05 } else { 0.08 }, b: fill, c: 0.0 });
+        let s = (q.x1 - q.x0) as f32 / 2.0 + if fill > 0.0 { 0.0 } else { 0.34 };
+        self.scene.decals.push(Decal { pos: [x, z], size: [s, s], color: c, kind: 1, a: if fill > 0.0 { 0.05 } else { 0.1 }, b: fill, c: 0.0 });
     }
     fn hue(&self, owner: u8) -> Rgba {
         if owner == self.me { [0.95, 0.90, 0.70, 0.95] } else if owner == GAIA { [0.9, 0.7, 0.25, 0.9] } else { [0.95, 0.22, 0.10, 0.95] }

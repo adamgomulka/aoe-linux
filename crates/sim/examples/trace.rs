@@ -10,7 +10,7 @@ fn main() {
     });
     while w.tick < minutes * 60 * TPS && w.winner.is_none() {
         w.step(&[]);
-        if w.tick % (60 * TPS) == 0 {
+        if w.tick.is_multiple_of(60 * TPS) {
             for p in 0..2u8 {
                 let pl = &w.players[p as usize];
                 let us: Vec<_> = w.units.iter().filter(|u| u.owner == p).collect();

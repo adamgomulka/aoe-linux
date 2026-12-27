@@ -11,6 +11,8 @@ use winit::application::ApplicationHandler;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, OwnedDisplayHandle};
 use winit::keyboard::PhysicalKey;
+use winit::platform::wayland::WindowAttributesExtWayland;
+use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
 use winit::window::{Fullscreen, Window, WindowId};
 
 #[derive(Copy, Clone)]
@@ -26,6 +28,9 @@ struct Live {
     surface: Surface<'static>,
     cfg: SurfaceConfiguration,
     modes: Vec<PresentMode>,
+    wayland: bool,
+    /// Entirely covered or minimised.
+    hidden: bool,
     client: Client,
     last: Instant,
 }
@@ -36,15 +41,24 @@ struct Shell {
     display: OwnedDisplayHandle,
 }
 
-fn present_mode(vsync: bool, have: &[PresentMode]) -> PresentMode {
-    // Fifo is always offered. Mailbox keeps latency low without tearing.
-    let want: &[PresentMode] = if vsync { &[PresentMode::Fifo] } else { &[PresentMode::Mailbox, PresentMode::Immediate, PresentMode::Fifo] };
+/// Fifo is always offered. Mailbox keeps latency low without tearing. On Wayland the compositor
+/// says when to draw, so Mailbox is already in step with the screen there; Fifo on top of that
+/// waits twice a frame with NVIDIA's driver (half speed), and can wait forever.
+fn present_mode(vsync: bool, wayland: bool, have: &[PresentMode]) -> PresentMode {
+    let want: &[PresentMode] = match (vsync, wayland) {
+        (true, false) => &[PresentMode::Fifo],
+        (true, true) => &[PresentMode::Mailbox, PresentMode::Fifo],
+        (false, _) => &[PresentMode::Mailbox, PresentMode::Immediate, PresentMode::Fifo],
+    };
     want.iter().copied().find(|m| have.contains(m)).unwrap_or(PresentMode::Fifo)
 }
 
 impl Live {
     fn open(el: &ActiveEventLoop, opt: Options, display: OwnedDisplayHandle) -> Result<Live, String> {
-        let window = Arc::new(el.create_window(Window::default_attributes().with_title("Clay & Crown").with_inner_size(winit::dpi::LogicalSize::new(1600, 900))).map_err(|e| format!("cannot open a window: {e}"))?);
+        // The name ties the window to its desktop entry and icon, on Wayland and X11 alike.
+        let look = Window::default_attributes().with_title("Clay & Crown").with_inner_size(winit::dpi::LogicalSize::new(1600, 900)).with_name("clay-and-crown", "clay-and-crown");
+        let window = Arc::new(el.create_window(look).map_err(|e| format!("cannot open a window: {e}"))?);
+        let wayland = display.display_handle().is_ok_and(|h| matches!(h.as_raw(), RawDisplayHandle::Wayland(_)));
         let mut d = InstanceDescriptor::new_with_display_handle(Box::new(display));
         d.backends = Backends::VULKAN;
         let instance = Instance::new(d);
@@ -58,13 +72,13 @@ impl Live {
         let size = window.inner_size();
         let cfg = SurfaceConfiguration {
             usage: TextureUsages::RENDER_ATTACHMENT, format: client.g.out, color_space: SurfaceColorSpace::Auto, width: size.width.max(1), height: size.height.max(1),
-            present_mode: present_mode(client.set.vsync, &caps.present_modes), desired_maximum_frame_latency: 2, alpha_mode: CompositeAlphaMode::Auto, view_formats: vec![],
+            present_mode: present_mode(client.set.vsync, wayland, &caps.present_modes), desired_maximum_frame_latency: 2, alpha_mode: CompositeAlphaMode::Auto, view_formats: vec![],
         };
         surface.configure(&client.g.device, &cfg);
         if client.set.fullscreen {
             window.set_fullscreen(Some(Fullscreen::Borderless(None)));
         }
-        Ok(Live { window, surface, cfg, modes: caps.present_modes, client, last: Instant::now() })
+        Ok(Live { window, surface, cfg, modes: caps.present_modes, wayland, hidden: false, client, last: Instant::now() })
     }
 
     fn resize(&mut self, w: u32, h: u32) {
@@ -75,6 +89,10 @@ impl Live {
     }
 
     fn draw(&mut self, el: &ActiveEventLoop) {
+        if self.hidden {
+            std::thread::sleep(std::time::Duration::from_millis(30));
+            return;
+        }
         let tex = match self.surface.get_current_texture() {
             CurrentSurfaceTexture::Success(t) => t,
             CurrentSurfaceTexture::Suboptimal(t) => {
@@ -96,7 +114,10 @@ impl Live {
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
         self.client.frame(&view(&tex.texture), self.cfg.width, self.cfg.height, dt);
-        self.window.pre_present_notify();
+        if self.cfg.present_mode == PresentMode::Mailbox && self.client.set.vsync {
+            // Hold the next redraw until the compositor asks for it.
+            self.window.pre_present_notify();
+        }
         self.client.g.queue.present(tex);
         for w in std::mem::take(&mut self.client.wants) {
             match w {
@@ -107,7 +128,7 @@ impl Live {
                     }
                 }
                 Want::Vsync(v) => {
-                    let m = present_mode(v, &self.modes);
+                    let m = present_mode(v, self.wayland, &self.modes);
                     if m != self.cfg.present_mode {
                         self.cfg.present_mode = m;
                         self.surface.configure(&self.client.g.device, &self.cfg);
@@ -142,6 +163,7 @@ impl ApplicationHandler for Shell {
                 l.draw(el);
                 l.window.request_redraw();
             }
+            WindowEvent::Occluded(h) => l.hidden = h,
             WindowEvent::Focused(f) => l.client.event(Ev::Focus(f)),
             WindowEvent::CursorEntered { .. } => l.client.event(Ev::Here(true)),
             WindowEvent::CursorLeft { .. } => l.client.event(Ev::Here(false)),

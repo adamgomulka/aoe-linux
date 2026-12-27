@@ -638,7 +638,7 @@ impl World {
                 }
             }
         }
-        if self.tick % (30 * crate::TPS) == 0 {
+        if self.tick.is_multiple_of(30 * crate::TPS) {
             self.sample();
         }
         self.judge();

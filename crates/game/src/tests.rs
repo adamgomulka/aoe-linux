@@ -117,6 +117,7 @@ impl Bot {
         }
         assert!(seen.len() > 40, "{name} looks blank: {} colours", seen.len());
         if let Some(d) = std::env::var_os("CC_SHOTS") {
+            std::fs::create_dir_all(&d).unwrap();
             let f = std::fs::File::create(PathBuf::from(d).join(format!("{name}.png"))).unwrap();
             let mut e = png::Encoder::new(std::io::BufWriter::new(f), self.w, self.h);
             e.set_color(png::ColorType::Rgba);

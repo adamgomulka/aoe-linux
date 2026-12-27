@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Clay & Crown
+Comment=Raise a people from the first hearth to the bronze crown
+Exec=clay-and-crown
+Icon=clay-and-crown
+Terminal=false
+Categories=Game;StrategyGame;
+Keywords=strategy;history;settlers;battle;
+StartupWMClass=clay-and-crown

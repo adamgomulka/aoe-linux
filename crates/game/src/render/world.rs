@@ -857,12 +857,12 @@ impl World3d {
             quad(enc, "bloom up", &t.bloom_v[i], &self.up_p, &t.up[i], LoadOp::Load, None);
         }
         quad(enc, "tone", out, &self.tone_p, &t.tone, clear, edge(false));
-        if let Some(c) = &self.clock {
-            if c.busy.load(std::sync::atomic::Ordering::Acquire) == 0 {
-                enc.resolve_query_set(&c.set, 0..PASSES.len() as u32 * 2, &c.resolve, 0);
-                enc.copy_buffer_to_buffer(&c.resolve, 0, &c.read, 0, Some(PASSES.len() as u64 * 16));
-                c.busy.store(1, std::sync::atomic::Ordering::Release);
-            }
+        if let Some(c) = &self.clock
+            && c.busy.load(std::sync::atomic::Ordering::Acquire) == 0
+        {
+            enc.resolve_query_set(&c.set, 0..PASSES.len() as u32 * 2, &c.resolve, 0);
+            enc.copy_buffer_to_buffer(&c.resolve, 0, &c.read, 0, Some(PASSES.len() as u64 * 16));
+            c.busy.store(1, std::sync::atomic::Ordering::Release);
         }
     }
 

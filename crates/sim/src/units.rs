@@ -149,11 +149,12 @@ impl World {
             Order::Idle => {
                 if u.owner == GAIA {
                     self.graze(u);
-                } else if u.kind.military() && (self.tick as usize + i) % 10 == 0 {
-                    if let Some(t) = self.acquire(u, u.kind.def().sight * ONE) {
-                        u.order = Order::Attack { target: t, home: Some(u.pos) };
-                        u.halt();
-                    }
+                } else if u.kind.military()
+                    && (self.tick as usize + i).is_multiple_of(10)
+                    && let Some(t) = self.acquire(u, u.kind.def().sight * ONE)
+                {
+                    u.order = Order::Attack { target: t, home: Some(u.pos) };
+                    u.halt();
                 }
             }
             Order::Move { .. } => {

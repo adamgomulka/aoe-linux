@@ -3,6 +3,7 @@
 use super::mesh::*;
 use cc_sim::{BuildingKind, NodeKind, ShotKind, Tech, UnitKind};
 use glam::{Vec4, Mat4, Vec3, vec3};
+use std::f32::consts::FRAC_PI_2;
 
 const fn p(c: u32) -> Paint {
     Paint(c, PLAIN)
@@ -483,7 +484,7 @@ fn wheel(m: &mut Model, at: Vec3, r: f32) {
     m.with(Mat4::from_translation(at + vec3(-0.03, 0.0, 0.0)) * Mat4::from_rotation_z(-std::f32::consts::FRAC_PI_2), |m| {
         m.lathe(O, &[(r, 0.0), (r, 0.06)], 12, DARKWOOD);
         m.lathe(vec3(0.0, -0.012, 0.0), &[(r * 0.78, 0.0), (r * 0.78, 0.084)], 12, WOOD);
-        for q in [0.0, 1.5708] {
+        for q in [0.0, FRAC_PI_2] {
             m.with(Mat4::from_rotation_y(q), |m| { m.cube(vec3(0.0, -0.022, 0.0), r * 1.6, 0.104, r * 0.22, PALEWOOD); });
         }
         m.lathe(vec3(0.0, -0.03, 0.0), &[(r * 0.22, 0.0), (r * 0.22, 0.12)], 8, BRONZE);
@@ -836,7 +837,7 @@ fn building(kind: BuildingKind, late: bool) -> Model {
             band(b, vec3(0.0, 1.55, 0.0), 0.515, 0.515, 0.24, TEAMC);
             b.cube(vec3(0.0, 2.0, 0.0), 1.34, 0.10, 1.34, k.beam);
             for i in 0..4 {
-                b.with(Mat4::from_rotation_y(i as f32 * 1.5708), |m| {
+                b.with(Mat4::from_rotation_y(i as f32 * FRAC_PI_2), |m| {
                     m.cube(vec3(0.0, 2.10, 0.62), 1.3, 0.26, 0.06, k.beam);
                     m.post(vec3(0.58, 2.1, 0.58), 0.045, 0.72, k.beam);
                     m.rod(vec3(0.0, 1.55, 0.50), vec3(0.0, 2.0, 0.64), 0.035, k.beam);
@@ -896,7 +897,7 @@ fn scaffold(s: u8) -> Model {
     let top = 0.5 + s as f32 * 0.28;
     let n = s as usize + 1;
     for i in 0..4 {
-        m.with(Mat4::from_rotation_y(i as f32 * 1.5708), |m| {
+        m.with(Mat4::from_rotation_y(i as f32 * FRAC_PI_2), |m| {
             for j in 0..n {
                 let x = -h + 2.0 * h * j as f32 / n as f32;
                 m.post(vec3(x, -0.2, h), 0.028, top + 0.3, PALEWOOD);
@@ -1122,7 +1123,7 @@ fn load(i: u8) -> Model {
 fn axe(m: &mut Model, c: Paint) {
     m.rod(vec3(-0.25, 0.0, 0.0), vec3(0.22, 0.9, 0.0), 0.04, WOOD);
     m.with(Mat4::from_translation(vec3(0.16, 0.76, 0.0)) * Mat4::from_rotation_z(-0.5), |m| {
-        m.with(Mat4::from_rotation_z(-1.5708), |m| {
+        m.with(Mat4::from_rotation_z(-FRAC_PI_2), |m| {
             m.taper(vec3(0.0, 0.0, 0.0), (0.09, 0.035), (0.22, 0.006), 0.30, c);
         });
     });
@@ -1259,7 +1260,7 @@ fn prop(q: Prop) -> Model {
                 for y in 0..3 { for x in 0..3 { b.cube(vec3(-0.13 + 0.13 * x as f32, 0.20 + 0.10 * y as f32, 0.13 + 0.02 * y as f32), 0.10, 0.08, 0.06, BRONZE); } }
             }
             Tech::TrueFletching => {
-                b.with(Mat4::from_rotation_z(-0.7) * Mat4::from_rotation_x(-1.5708) * Mat4::from_scale(Vec3::splat(2.0)), |m| {
+                b.with(Mat4::from_rotation_z(-0.7) * Mat4::from_rotation_x(-FRAC_PI_2) * Mat4::from_scale(Vec3::splat(2.0)), |m| {
                     m.rod(vec3(0.0, 0.0, -0.22), vec3(0.0, 0.0, 0.2), 0.014, PALEWOOD).spike(vec3(0.0, 0.0, 0.2), vec3(0.0, 0.0, 0.31), 0.04, 0.002, STEEL);
                     m.cube(vec3(0.0, -0.05, -0.17), 0.008, 0.10, 0.11, TEAMC).cube(vec3(0.0, -0.004, -0.17), 0.10, 0.008, 0.11, TEAMC);
                 });

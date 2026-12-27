@@ -1,5 +1,6 @@
 //! Turns the simulation into things to draw: interpolation, animation, effects.
 
+use std::f32::consts::TAU;
 use crate::audio::{Audio, Sfx};
 use crate::render::gpu::Gpu;
 use crate::render::models::Id as M;
@@ -87,7 +88,7 @@ impl Scene {
         let s = 1.0 + 0.45 * unit_f(h.rotate_left(17));
         let warm = (unit_f(h.rotate_left(31)) - 0.5) * 50.0;
         let tint = 0xff00_0000 | ((132.0 + warm) as u32) << 16 | 128 << 8 | ((118.0 - warm * 0.4) as u32);
-        (v, unit_f(h.rotate_left(7)) * 6.28, s, tint)
+        (v, unit_f(h.rotate_left(7)) * TAU, s, tint)
     }
 
     /// Rebuild the slow-changing instances when anything in them changed.
@@ -142,7 +143,7 @@ impl Scene {
                 return clear.then(|| Inst { pos, yaw, mesh: r_.mesh(M::Stump), scale: scale * 0.9, ..Default::default() });
             }
             let var = if nd.kind == NodeKind::Carcass { 0 } else { (h % 2) as u8 };
-            (nd.amount > 0).then(|| Inst { pos: [fx, ground(m, fx, fz), fz], yaw: unit_f(h) * 6.28, mesh: r_.mesh(M::Node(nd.kind, var)), scale: 1.02, ..Default::default() })
+            (nd.amount > 0).then(|| Inst { pos: [fx, ground(m, fx, fz), fz], yaw: unit_f(h) * TAU, mesh: r_.mesh(M::Node(nd.kind, var)), scale: 1.02, ..Default::default() })
         }));
         // Loose ground cover, thinner on big maps to stay within the instance budget.
         let thin = (128.0 * 128.0) / (m.n * m.n) as f32;
@@ -176,7 +177,7 @@ impl Scene {
                 if kind == 4 && gy < WATER - 0.22 {
                     return None;
                 }
-                Some(Inst { pos: [fx, gy, fz], yaw: unit_f(h.rotate_left(41)) * 6.28, mesh: r_.mesh(M::Decor(kind)), scale: 0.8 + 0.6 * unit_f(h.rotate_left(50)), ..Default::default() })
+                Some(Inst { pos: [fx, gy, fz], yaw: unit_f(h.rotate_left(41)) * TAU, mesh: r_.mesh(M::Decor(kind)), scale: 0.8 + 0.6 * unit_f(h.rotate_left(50)), ..Default::default() })
             })
         }));
         if built {
@@ -187,7 +188,7 @@ impl Scene {
 
     pub fn puff(&mut self, at: Vec3, n: usize, color: [f32; 4], size: f32, speed: f32, life: f32, up: f32, fall: f32, now: f32) {
         for _ in 0..n {
-            let a = self.rng.unit() * 6.283;
+            let a = self.rng.unit() * TAU;
             let s = speed * (0.4 + 0.6 * self.rng.unit());
             let j = 0.75 + 0.5 * self.rng.unit();
             self.parts.push(Particle {

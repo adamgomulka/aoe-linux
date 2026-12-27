@@ -7,3 +7,6 @@ edition.workspace = true
 serde.workspace = true
 postcard.workspace = true
 rayon.workspace = true
+
+[lints]
+workspace = true
