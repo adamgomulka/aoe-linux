@@ -24,8 +24,10 @@ Two more are used to check and correct them:
   all antiquity, written before much of the climate evidence. Its account of a Dorian
   invasion is not followed: Cline finds no evidence for one [C2, prologue].
 
-Thirteen more settle particular points:
+Fifteen more settle particular points:
 
+- M. C. Astour, "New Evidence on the Last Days of Ugarit", *American Journal of Archaeology* 69
+  (1965): **[A]**. The first survey of the last letters, so parts of it are out of date.
 - R. H. Beal, *The Organisation of the Hittite Military* (Heidelberg, 1992), cited by page:
   **[BE]**.
 - R. Drews, "Medinet Habu: Oxcarts, Ships, and Migration Theories", *Journal of Near Eastern
@@ -40,6 +42,8 @@ Thirteen more settle particular points:
   Oriental Research* 357 (2010): **[MO]**.
 - J. Neumann and S. Parpola, "Climatic Change and the Eleventh-Tenth-Century Eclipse of
   Assyria and Babylonia", *Journal of Near Eastern Studies* 46 (1987): **[NP]**.
+- A. T. Olmstead, "Tiglath-Pileser I and His Wars", *Journal of the American Oriental Society*
+  37 (1917), cited by page: **[OL]**. Old, but it follows the king's own annals closely.
 - E. D. Oren (ed.), *The Sea Peoples and Their World: A Reassessment* (University Museum,
   Philadelphia, 2000), cited by page: **[O]**. Its authors do not all agree. Those used most are
   I. Singer (pp. 21-33), D. O'Connor (pp. 85-102), S. Wachsmann (pp. 103-143), P. Betancourt
@@ -79,8 +83,8 @@ The eight are the societies Cline calls the "G8" of their time [C2, preface].
 | Mycenaeans | Building and ships; Panoply Bearer | Large palace building works [C2, ch. 6]; rower tablets from Pylos; bronze armour from Dendra. A replica of about 15 kg could be fought in on foot [M]. How common such armour was is debated |
 | Minoans | Ships and fishing; Great Shield | "Keftiu-ships" in Egyptian records. Their rule of the seas is a later Greek claim, now questioned [C1, ch. 1]; Molloy finds it plausible but speculative [M]. Debated. The shield is attested, see below |
 | Cypriots | Copper, trade, metalwork | Some thirty thousand pounds of copper in one shipment to Egypt [C1, ch. 2]; early lead in ironworking [C2, ch. 3] |
-| Canaanites | Timber, trade; Maryannu | Cedar fetched from Lebanon [C1, ch. 1]; the merchants of Ugarit [C1, ch. 3 and 4]. A king's charter made a man a *maryannu*, just below the nobility. They are known from Mittanni and lands once under it, Ugarit among them. Many fought from chariots, but not all [BE, p. 180] |
-| Assyrians | Armour, plunder; Sapper | Took what they needed by conquest and tribute [C2, ch. 6; PO]. Tunnels at sieges are known from the Mari age and from the Hittites, one of whose commanders wrote that he could not take a city by battering, undermining or a ramp [BE, p. 402]. Tiglath-Pileser I (about 1100 BC) had a mountain road cut with bronze picks [B, ch. 41]. That Assyrians dug under walls in this period is an inference |
+| Canaanites | Timber, trade; Maryannu | Cedar fetched from Lebanon [C1, ch. 1]; the merchants of Ugarit [C1, ch. 3 and 4], who sold purple cloth and made swords for the pharaoh [A]. A king's charter made a man a *maryannu*, just below the nobility. They are known from Mittanni and lands once under it, Ugarit among them. Many fought from chariots, but not all [BE, p. 180]. The viceroy at Carchemish accused Ugarit of keeping the best of them for itself [O, p. 22] |
+| Assyrians | Armour, plunder; Sapper | Took what they needed by conquest and tribute [C2, ch. 6; PO]. Tunnels at sieges are known from the Mari age and from the Hittites, one of whose commanders wrote that he could not take a city by battering, undermining or a ramp [BE, p. 402]. Tiglath-Pileser I (about 1100 BC) had mountain roads cut with bronze picks or axes [B, ch. 41; OL, pp. 171, 175], and took a city behind a triple wall of burnt brick, though how is not said [OL, p. 179]. That Assyrians dug under walls in this period is an inference |
 | Babylonians | Fields, learning, clay | River farming and scribes. Ruled by the Kassites in this period [C1, ch. 1] |
 
 Simplified: each strength stands for one thing a people was known for. None was alone in it.
@@ -143,6 +147,9 @@ Simplified: each strength stands for one thing a people was known for. None was 
   Drews and Schulman, thinks the third was a runner who fought on foot beside the chariot. Beal
   finds that most unlikely: the pharaoh had runners of his own, yet three men to a chariot
   surprised him [BE, p. 202].
+- **Chariots need open ground.** Tiglath-Pileser I left his behind when he climbed into the
+  mountains, and went on with foot soldiers alone. For one such war he had set out with only
+  thirty [OL, pp. 172-174]. Simplified: in the game chariots go wherever people can walk.
 - **Outrunners** are mounted scouts. Attested for Egypt: three of the four Egyptian riders in
   Ramses II's pictures of Qadesh are labelled as scouts. All carry whips, and some bows and
   quivers [S]. Giving them to every people is simplified, though Hittite messengers rode too. They do
@@ -183,6 +190,14 @@ game a people fields a hundred or two.
   Cyprus three times, burned them on the water, then fought a crowd of enemies ashore. His
   father had conquered the island and set it a tribute of gold and copper [C1, ch. 3; B, ch. 41;
   G]. Attested. Whether he fought Cypriots or invaders who had taken Cyprus is left open [G].
+  Astour thinks it was invaders, because Cyprus and Ugarit were on good terms [A].
+- **Assyrians at sea.** Assyria had no coast. Its soldiers crossed the Euphrates on rafts of
+  blown-up skins, and when Tiglath-Pileser I reached the Mediterranean he went out in ships of
+  Arvad [OL, pp. 177, 180]. Letting Assyrians build a fleet is simplified.
+- **Ugarit was strong** at sea and on land. Going by the call for 150 ships, Astour ranks its
+  fleet above that of any Greek state before classical times. An officer there had 2,000 horses in
+  his care, enough for a thousand chariots by his count [A]. The viceroy at Carchemish was less
+  impressed: he complained of poor chariots and starved horses [O, p. 22].
 - **Loose-footed sails** are shown on both sides' ships in the same relief. Attested.
 - **The raiders' ship** follows Wachsmann. The relief shows five of them, all drawn after one
   model. He takes it for a galley of the Mycenaean kind: open along the sides where the rowers
@@ -247,32 +262,42 @@ What the sources say:
   Habu are people of the Levant fleeing the army Ramses III sent to punish them [D]. Cifola sees
   many small clashes, which the Egyptians told as two great battles. O'Connor thinks the reliefs
   can be trusted further than that, and that the invasion was planned [O, pp. 94-97]. Debated.
-- **Famine.** A Hittite king pressed Ugarit for grain as a matter of life or death, and
-  Egypt shipped grain to Hatti and Ugarit [C1, ch. 5]. One shipment was of 450 tons [B, ch.
-  38]. At Emar on the Euphrates years were named after the price of grain: a shekel of silver
-  bought three measures, then two, then one. In the last of those years a horde besieged the
-  town, which fell about 1185 BC. Singer thinks Aramaeans likelier there than Sea Peoples [O, pp.
-  24-25].
+- **Famine.** Egypt shipped grain to Hatti and Ugarit [C1, ch. 5]. A letter from the Hittite court
+  tells Ugarit to find a ship for 2,000 measures of grain, as a matter of life or death. That
+  has been reckoned at 450 tons. It was to go from Mukish, just north of Ugarit, to a port in
+  Cilicia [A], and not from Egypt, as Bauer implies [B, ch. 38]. At Emar on the Euphrates years
+  were named after the price of grain: a shekel of silver bought three measures, then two, then
+  one. In the last of those years a horde besieged the town, which fell about 1185 BC. Singer
+  thinks Aramaeans likelier there than Sea Peoples [O, pp. 24-25].
 - **Assyria and Babylonia** held on for another century, then met the same troubles from another
   side. A chronicle has famine in Assyria in 1082 BC so bad that people ate each other, while
   Aramaeans took the roads and towns. The harvest failed again about 1080. Between 1068 and 1047
   Aramaeans and Sutians plundered Babylonia [NP; B, ch. 41; C2, ch. 2]. Before that,
-  Tiglath-Pileser I had beaten 20,000 Mushki who came down from the north [B, ch. 41]. Postgate
-  also blames the Aramaeans for the loss of Assyria's provinces. Poor rain may have worked twice
-  over, by weakening its farms and by driving them north for pasture [PO].
+  Tiglath-Pileser I had beaten 20,000 Mushki under five kings. They had come down to the upper
+  Tigris while Assyria was weak, over some fifty years. The next year he drove out Kaska, Urumi
+  and men of Hatti, the last probably left over from the fallen empire, and took 120 chariots
+  [OL, pp. 169-173]. In one later year he fought Aramaeans almost month by month. Olmstead gives
+  their advance as the chief cause of Assyria's fall [OL, pp. 180-182]. Postgate also blames the
+  Aramaeans for the loss of Assyria's provinces. Poor rain may have worked twice over, by
+  weakening its farms and by driving them north for pasture [PO].
 - **Hatti** ended with two men calling themselves Great King, one at the capital and one in the
   south [O, p. 26].
 - **The Mycenaean palaces** ran a tight economy of farming and trade. Betancourt suggests that a
   few bad harvests in one region could bring it down, and that war and migration came after [O,
   pp. 297-301].
-- **Ugarit fell** about 1190 to 1185 BC. Its letter about enemy ships may belong to the
-  earlier wave, and was not found in a kiln as was long said [C1, ch. 4].
+- **Ugarit fell** about 1190 to 1185 BC. Its king wrote to Cyprus that enemy ships were burning
+  his towns while his army was in Hatti and his fleet in Lycia [A]. The letter may belong to the
+  earlier wave, and was not found in a kiln as was long said [C1, ch. 4]. Other letters were
+  thought to have been left baking when the city fell, which Astour took as proof of how suddenly
+  the end came [A]. That kiln now looks like the rubble of an upper floor [O, p. 40]. Many houses
+  were never burned, only left [A].
 - **Earthquakes** may have struck over a span of years, not in one blow [C1, ch. 3 to 5].
   Others reject such a run of them for want of firm evidence at the sites [KM].
 - **Climate** grew drier between the 13th and 10th centuries, but Knapp and Manning see it as
   a catalyst, not the one cause, and the dating as too loose to order the events [KM].
 - **Embargo.** A Hittite treaty shut Mycenaean ships out of the way to Assyria [C1, ch. 3].
-- **Iron** spread after the collapse. It was a response, not a cause [C2, ch. 3].
+- **Iron** spread after the collapse. It was a response, not a cause [C2, ch. 3]. About 1100 BC
+  the king of Assyria mentions killing wild bulls with an iron spear [OL, p. 178].
 
 What the game makes of it:
 
@@ -283,11 +308,12 @@ What the game makes of it:
 | Drought first, famine next | Debated | Dry climate is well supported. Its dates, and how much it explains, are argued over [KM] |
 | Sea Peoples come twice, the second time by land and sea | Debated | The common reading of Ramses III's account. Some doubt that an invasion of that kind took place [KM; D] |
 | Sea Peoples strike six of the eight peoples | Simplified | They are recorded on some coasts only |
-| Mushki, Aramaeans and Sutians strike Assyria and Babylonia overland | Attested | About a century later than the Sea Peoples. Simplified: here it all happens at once. On the Broken Isles, which have no way in by land, they get the Sea Peoples too |
+| Mushki, Kaska, Aramaeans and Sutians strike Assyria and Babylonia overland | Attested | The Mushki moved in within a few decades of the Sea Peoples, the Aramaeans about a century after them. Simplified: here it all happens at once. On the Broken Isles, which have no way in by land, they get the Sea Peoples too |
 | Feathered crowns or horned helmets, round shields, long swords | Attested | At Medinet Habu. Simplified: both kinds fight alike, all carry swords, and the whole first wave wears horns because the Sherden were in it. What the Eqwesh, Lukka and Teresh wore is not settled |
 | No archers among the Sea Peoples | Attested | They are never shown with a bow [O, p. 85] |
 | Archers among the overland raiders | Simplified | Nothing found either way |
-| Long robes, beards and bound hair on overland raiders | Simplified | No picture of Aramaeans or Mushki of this period was found. The dress is how Egyptians drew their eastern neighbours |
+| A few chariots in the first raid on Assyria | Attested | Kaska, Urumi and men of Hatti lost 120 to Tiglath-Pileser I [OL, p. 173] |
+| Long robes, beards and bound hair on overland raiders | Simplified | No picture of Aramaeans, Mushki or Kaska of this period was found. The dress is how Egyptians drew their eastern neighbours |
 | Ships with a bird's head at each end, one people to a crew | Attested | At Medinet Habu |
 | Raiders come without carts or chariots | Simplified | The battle on land shows both, with women and children in the carts [O, p. 95] |
 | Each town shakes at its own time | Debated | A run of earthquakes, not one, if they came at all |
@@ -315,7 +341,7 @@ Simplified: the game treats all Canaanites as level 1. Ugarit itself was destroy
 - The six lands are types of country, not real places.
 - Dress and arms of Kassite Babylonia and Middle Assyria, which are thinly recorded.
 - Siege tunnels: a text for Assyria itself in this period. The Hittites have one.
-- What Aramaeans, Sutians and Mushki wore and carried.
+- What Aramaeans, Sutians, Mushki and Kaska wore and carried, chariots aside.
 - What the third man in a Hittite chariot did.
 - Whether Aegean warriors ever fought from their chariots.
 - What crews manned the chariots of Cyprus and Crete.

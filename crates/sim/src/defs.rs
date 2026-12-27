@@ -333,7 +333,7 @@ static UNITS: [UnitDef; 28] = [
         cost: [95, 0, 0, 60], train: 600, era: Era::Late, from: BuildingKind::Stables, civ: Some(Civ::Hatti), ..BASE },
     UnitDef { name: "Feathered Raider", desc: "Of the Peleset, the Tjekker or their allies, with a long slashing sword. Nobody knows whence.", ..RAIDER },
     UnitDef { name: "Raiders' Ship", desc: "A bird's head at either end, and ten feathered raiders aboard.", ..RAIDERS_SHIP },
-    UnitDef { name: "Overland Raider", desc: "Out of the dry lands or the mountains: Aramaean, Sutian or Mushki.", hp: 76, atk: 9, armor: [1, 2],
+    UnitDef { name: "Overland Raider", desc: "Out of the dry lands or the mountains: Aramaean, Sutian, Mushki or Kaska.", hp: 76, atk: 9, armor: [1, 2],
         range: ONE * 75 / 100, speed: spd(120), bonus: &[(Class::Rider, 6), (Class::Building, 6)], cost: [55, 0, 0, 20], era: Era::Great, ..BASE },
     UnitDef { name: "Chariot Warrior", desc: "Rides to the fight, then steps down with spear and shield. Runs down archers.", class: Class::Rider, hp: 110,
         atk: 9, range: ONE * 75 / 100, reload: 32, armor: [1, 2], speed: spd(185), sight: 8, radius: 390,

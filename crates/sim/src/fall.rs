@@ -260,6 +260,8 @@ impl World {
     /// The reliefs at Medinet Habu show no bow among the Sea Peoples. In the battle on land all
     /// wear feathers; at sea three crews do and two wear horns, never mixed aboard one ship.
     /// The first wave, led by the Sherden, comes in horns.
+    ///
+    /// Tiglath-Pileser I took 120 chariots from the Kaska and others who had come down on Assyria.
     pub fn send_raiders(&mut self, p: u8, wave: i32) {
         let pl = &self.players[p as usize];
         let start = V2::tile(pl.start.0, pl.start.1);
@@ -308,7 +310,9 @@ impl World {
             _ => return,
         };
         let who = self.raiders();
+        let hills = tribes && wave == 1 && pl.civ == Civ::Assyria;
         let kind = |i: i32| match tribes {
+            true if hills && i % 6 == 5 => UnitKind::Chariot,
             true if i % 4 == 3 => UnitKind::Archer,
             true => UnitKind::LandRaider,
             false if wave == 1 => UnitKind::HornedRaider,

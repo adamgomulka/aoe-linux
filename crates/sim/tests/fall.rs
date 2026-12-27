@@ -239,6 +239,24 @@ fn assyria_and_babylonia_are_raided_overland() {
     }
 }
 
+/// The hill peoples who came down on Assyria had chariots. The herders of the steppe did not.
+#[test]
+fn chariots_come_down_on_assyria_from_the_hills() {
+    for (civ, wave, some) in [(Civ::Assyria, 1, true), (Civ::Assyria, 2, false), (Civ::Babylon, 1, false), (Civ::Egypt, 1, false)] {
+        let mut w = world(MapKind::OpenSteppe, [civ, Civ::Hatti], true);
+        for i in 0..60 {
+            let s = w.players[0].start;
+            let (x, y) = w.map.nearest_free(s.0 + i % 9, s.1 + i / 9, None, 30).unwrap();
+            w.spawn(0, UnitKind::Settler, V2::tile(x, y));
+        }
+        w.step(&[]);
+        w.send_raiders(0, wave);
+        let n = |k: UnitKind| w.units.iter().filter(|u| u.owner == w.raiders() && u.kind == k).count();
+        assert_eq!(n(UnitKind::Chariot) > 0, some, "{civ:?} wave {wave}");
+        assert!(n(UnitKind::Chariot) * 3 < n(UnitKind::LandRaider) + n(UnitKind::HornedRaider), "most come on foot");
+    }
+}
+
 /// Every ship at Medinet Habu carries one people: three crews in feathers, two in horns. On land all wear feathers.
 #[test]
 fn each_ship_of_raiders_has_a_crew_of_one_dress() {

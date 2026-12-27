@@ -435,7 +435,7 @@ impl Game {
             Woe::Raiders(wave) => {
                 let civ = self.w.players[self.me as usize].civ;
                 self.note(match (self.w.overland(self.me), wave) {
-                    (true, 1) if civ == Civ::Assyria => "Raiders set out: the Mushki, down from the northern mountains",
+                    (true, 1) if civ == Civ::Assyria => "Raiders set out: Mushki and Kaska, down from the northern mountains",
                     (true, 1) => "Raiders set out: the Aramaeans, from the dry lands to the west",
                     (true, _) if civ == Civ::Assyria => "More raiders: the Aramaeans, driven on by drought",
                     (true, _) => "More raiders: the Aramaeans, and the Sutians with them",
