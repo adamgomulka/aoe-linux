@@ -6,6 +6,7 @@
 
 mod eighth_year;
 mod kashiari;
+mod megiddo;
 mod qadesh;
 mod ugarit;
 
@@ -26,16 +27,18 @@ pub enum Tale {
     Ugarit,
     EighthYear,
     Kashiari,
+    Megiddo,
 }
 impl Tale {
     /// In the order they happened.
-    pub const ALL: [Tale; 4] = [Tale::Qadesh, Tale::Ugarit, Tale::EighthYear, Tale::Kashiari];
+    pub const ALL: [Tale; 5] = [Tale::Megiddo, Tale::Qadesh, Tale::Ugarit, Tale::EighthYear, Tale::Kashiari];
     pub fn def(self) -> &'static TaleDef {
         match self {
             Tale::Qadesh => &qadesh::TALE,
             Tale::Ugarit => &ugarit::TALE,
             Tale::EighthYear => &eighth_year::TALE,
             Tale::Kashiari => &kashiari::TALE,
+            Tale::Megiddo => &megiddo::TALE,
         }
     }
 }

@@ -347,6 +347,26 @@ words are written for the game, though many follow a letter or an inscription.
 A king is one unit, and losing him loses the story. Kings of the time did lead in person, or said
 that they had.
 
+**The Road through Aruna**
+
+The king had his annals carved at Karnak, and this story follows them closely [BR 2, §§ 420-435].
+The date is Cline's in 2014 [C1, ch. 2]. Many others prefer 1457 BC.
+
+| In the game | Grade | Note |
+|---|---|---|
+| Three roads, a council, and a king who picks the narrow one so as not to look afraid | Attested | [BR 2, §§ 420-422] |
+| Two enemy wings, at Taanach and in the north, and nobody at the exit | Attested | The southern wing was at Taanach. Where the northern one stood is partly lost [BR 2, § 426] |
+| Men in the hills strike the rear | Debated | Some lines are missing. Breasted reads a skirmish in the mountains there [BR 2, § 426] |
+| The king waits at the exit until everyone is through | Attested | [BR 2, § 427]. It took much of a day |
+| They guess your road if you are slow | Invented | |
+| The battle follows within a minute | Simplified | There was a night in camp first, and the Egyptians attacked at dawn [BR 2, §§ 429-430] |
+| The beaten are hauled up the walls by their clothes, leaving their chariots | Attested | [BR 2, § 430] |
+| The army stops to plunder and the chance is lost | Attested | In the game it is yours to take. The annals think it could have been done [BR 2, §§ 430-431] |
+| A wall is built round the city | Attested | Of the town's own fruit trees, and named after the king [BR 2, § 433] |
+| Hunger opens the gates in four minutes | Simplified | Seven months [B, ch. 28] |
+| Sorties against the wall | Invented | The annals say people came out only to give themselves up |
+| The king of Qadesh is caught in the city | Debated | He was hauled in, but he is not named among the captives, and Thutmose fought Qadesh again |
+
 **The Battle of Qadesh**
 
 | In the game | Grade | Note |

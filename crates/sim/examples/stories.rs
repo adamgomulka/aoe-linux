@@ -36,7 +36,32 @@ fn general(w: &World, tale: Tale, march: &mut u32) -> Vec<(u8, Cmd)> {
     if !w.tick.is_multiple_of(20) {
         return out;
     }
-    let home = V2::tile(w.players[0].start.0, w.players[0].start.1);
+    let stage = w.story.as_ref().unwrap().stage;
+    let mut home = V2::tile(w.players[0].start.0, w.players[0].start.1);
+    if tale == Tale::Megiddo {
+        // Everyone through the narrow road, the king last, then stand by the brook.
+        let road = [(48, 75), (56, 64), (74, 51)];
+        home = V2::tile(road[2].0, road[2].1);
+        if w.tick == TPS * 30 {
+            let all = |king: bool| w.units.iter().filter(|u| u.owner == 0 && (u.kind == UnitKind::King) == king).map(|u| u.id).collect::<Vec<_>>();
+            for who in [all(false), all(true)] {
+                for (i, (x, y)) in road.into_iter().enumerate() {
+                    out.push((0, Cmd::Move { units: who.clone(), to: V2::tile(x, y), attack: true, queue: i > 0 }));
+                }
+            }
+        }
+        if stage == 0 {
+            return out;
+        }
+        if stage == 3 || stage == 7 {
+            let men: Vec<Id> = w.units.iter().filter(|u| u.owner == 0 && u.kind != UnitKind::King && !matches!(u.order, Order::Attack { .. })).map(|u| u.id).collect();
+            match w.bldgs.iter().filter(|b| b.owner == 1 && b.kind == BuildingKind::Gate).max_by_key(|b| b.y) {
+                Some(g) if w.bldgs.iter().filter(|b| b.owner == 1 && b.kind == BuildingKind::Gate).count() == 2 => out.push((0, Cmd::Attack { units: men, target: units::Target::Building(g.id), queue: false })),
+                _ => out.push((0, Cmd::Move { units: men, to: V2::tile(89, 32), attack: false, queue: false })),
+            }
+            return out;
+        }
+    }
     let king = w.units.iter().find(|u| u.owner == 0 && u.kind == UnitKind::King);
     if let Some(k) = king.filter(|k| k.pos.dist(home) > 6 * ONE && !matches!(k.order, Order::Board { .. })) {
         out.push((0, Cmd::Move { units: vec![k.id], to: home, attack: false, queue: false }));
@@ -57,9 +82,10 @@ fn general(w: &World, tale: Tale, march: &mut u32) -> Vec<(u8, Cmd)> {
             return out;
         }
     }
+    let reach = if tale == Tale::Megiddo { 12 * ONE } else { 26 * ONE };
     for id in idle {
         let u = w.units.get(id).unwrap();
-        let near = foes.iter().filter(|f| f.kind.sea() == u.kind.sea() && f.pos.dist(home) < 26 * ONE).min_by_key(|f| f.pos.dist2(u.pos));
+        let near = foes.iter().filter(|f| f.kind.sea() == u.kind.sea() && f.pos.dist(home) < reach).min_by_key(|f| f.pos.dist2(u.pos));
         if let Some(f) = near.filter(|f| f.pos.dist(u.pos) < 30 * ONE) {
             out.push((0, Cmd::Move { units: vec![id], to: f.pos, attack: true, queue: false }));
         }

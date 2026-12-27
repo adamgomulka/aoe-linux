@@ -48,6 +48,7 @@ goals, people who speak, and events that come when they came:
 
 | Story | When | You are | What you must do |
 |---|---|---|---|
+| **The Road through Aruna** | 1479 BC | Thutmose III | Slip through the hills to Megiddo, win the battle, take the city |
 | **The Battle of Qadesh** | 1274 BC | Ramses II | Hold the camp against the chariots until help comes |
 | **The Last Days of Ugarit** | About 1190 BC | King Ammurapi | Bring your people away by sea before the city falls |
 | **The Eighth Year** | 1177 BC | Ramses III | Stop the Sea Peoples by land and at the river mouths |
