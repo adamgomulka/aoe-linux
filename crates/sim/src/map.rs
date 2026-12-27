@@ -142,6 +142,9 @@ pub struct Map {
     pub sea_ok: bool,
 }
 
+/// Room a ship keeps from the next one along a shore.
+const BERTH: i32 = ONE * 9 / 4;
+
 impl Map {
     pub fn at(&self, x: i32, y: i32) -> usize {
         (y * self.n + x) as usize
@@ -290,16 +293,21 @@ impl Map {
     /// Where a ship in sea region `s` can set people down in land region `c`, as close to
     /// `near` as possible: the ship's tile and the landing tile.
     pub fn landing(&self, s: u16, c: u16, near: V2) -> Option<((i32, i32), (i32, i32))> {
+        self.berth(s, c, near, &[], self.n)
+    }
+    /// The same, clear of ships that already lie somewhere, looking no further than `max` tiles.
+    pub fn berth(&self, s: u16, c: u16, near: V2, taken: &[V2], max: i32) -> Option<((i32, i32), (i32, i32))> {
         if s == 0 || c == 0 {
             return None;
         }
         let (nx, ny) = (near.tx(), near.ty());
-        for r in 0..self.n {
+        let clear = |x: i32, y: i32| taken.iter().all(|t| t.dist(V2::tile(x, y)) >= BERTH);
+        for r in 0..max {
             let best = crate::cmd::ring(nx, ny, r)
                 .filter(|(x, y)| self.comp_at(*x, *y) == c)
                 .filter_map(|(x, y)| {
                     let hull = Rect::sized(x, y, 1).grow(2);
-                    let t = hull.tiles().filter(|(a, b)| self.region(true, *a, *b) == s).min_by_key(|(a, b)| ((a - x).pow(2) + (b - y).pow(2), *a, *b))?;
+                    let t = hull.tiles().filter(|(a, b)| self.region(true, *a, *b) == s && clear(*a, *b)).min_by_key(|(a, b)| ((a - x).pow(2) + (b - y).pow(2), *a, *b))?;
                     Some((V2::tile(x, y).dist2(near), t, (x, y)))
                 })
                 .min();

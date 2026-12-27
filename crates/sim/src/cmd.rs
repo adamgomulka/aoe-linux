@@ -125,10 +125,8 @@ impl World {
             }
             Cmd::Board { units, ship, queue } => self.fill(p, &units, ship, queue),
             Cmd::Land { units, to, queue } => {
-                for id in self.own_units(p, &units) {
-                    if let Some((at, to)) = self.landing_for(id, to) {
-                        self.give(id, Order::Land { at, to }, queue);
-                    }
+                for (id, at, to) in self.berths(p, &units, to) {
+                    self.give(id, Order::Land { at, to }, queue);
                 }
             }
             Cmd::Place { kind, x, y, units, queue } => {
@@ -293,6 +291,33 @@ impl World {
         let to = if (x, y) == (to.tx(), to.ty()) { to } else { V2::tile(x, y) };
         let ((ax, ay), _) = self.map.landing(self.region_of(s), self.map.comp_at(x, y), to)?;
         Some((V2::tile(ax, ay), to))
+    }
+
+    /// A stretch of shore for each of several ships, so that they lie side by side.
+    fn berths(&self, p: u8, ids: &[Id], to: V2) -> Vec<(Id, V2, V2)> {
+        let mut fleet: Vec<(i64, Id)> = self.own_units(p, ids).into_iter().map(|i| (self.units.get(i).unwrap().pos.dist2(to), i)).collect();
+        fleet.sort();
+        let mut taken: Vec<V2> = self
+            .units
+            .iter()
+            .filter(|u| u.owner == p && u.kind.sea() && !ids.contains(&u.id))
+            .filter_map(|u| match u.order {
+                Order::Land { at, .. } => Some(at),
+                Order::Idle => Some(u.pos),
+                _ => None,
+            })
+            .collect();
+        let mut out = Vec::new();
+        for (_, id) in fleet {
+            let Some((first, to)) = self.landing_for(id, to) else { continue };
+            let (s, c) = (self.region_of(self.units.get(id).unwrap()), self.map.comp_at(to.tx(), to.ty()));
+            // On a crowded shore they lie as they can.
+            let far = (first.dist(to) / ONE + 16).min(self.map.n);
+            let at = self.map.berth(s, c, to, &taken, far).map_or(first, |((x, y), _)| V2::tile(x, y));
+            taken.push(at);
+            out.push((id, at, to));
+        }
+        out
     }
 
     fn own_units(&self, p: u8, ids: &[Id]) -> Vec<Id> {
