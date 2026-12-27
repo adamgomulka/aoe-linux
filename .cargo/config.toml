@@ -1,0 +1,3 @@
+# heidegger is a Haswell Xeon (E5-2690 v3): AVX2, FMA and BMI2 are available.
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "target-cpu=haswell"]

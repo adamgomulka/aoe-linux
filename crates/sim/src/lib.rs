@@ -1,0 +1,25 @@
+//! Clay & Crown rules engine.
+//!
+//! Everything in here is deterministic: integer positions, a seeded generator, and
+//! parallel stages that are pure functions of the previous state. The same config and
+//! the same command stream always produce the same world, whatever the thread count.
+
+pub mod ai;
+pub mod cmd;
+pub mod defs;
+pub mod map;
+pub mod math;
+pub mod path;
+pub mod pool;
+pub mod units;
+pub mod world;
+
+pub use cmd::Cmd;
+pub use defs::*;
+pub use map::{Map, MapKind, Node, NodeKind, Terrain};
+pub use math::{ONE, Rng, V2};
+pub use pool::{Id, Pool};
+pub use world::*;
+
+/// Simulation steps per second.
+pub const TPS: u32 = 20;
