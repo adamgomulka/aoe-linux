@@ -42,10 +42,14 @@ pub enum Id {
     Afoot,
     /// Egypt's Royal Guard: Sherden taken into the king's service.
     Sherden,
+    /// A king in the dress of his own people.
+    King(Civ),
     /// Early or late architecture.
     Building(BuildingKind, bool),
     Scaffold(u8),
     Rubble(u8),
+    /// A length of the shield wall round an Egyptian camp, facing +z.
+    Shields,
     /// Kind and variant.
     Node(NodeKind, u8),
     Stump,
@@ -77,10 +81,14 @@ impl Id {
     pub fn of(k: UnitKind, civ: Option<Civ>) -> Id {
         match (k, civ) {
             (UnitKind::RoyalGuard, Some(Civ::Egypt)) => Id::Sherden,
+            (UnitKind::King, Some(c)) if DRESSED.contains(&c) => Id::King(c),
             _ => Id::Unit(k),
         }
     }
 }
+
+/// Peoples whose kings have a look of their own; the rest wear a cap and a long mantle.
+const DRESSED: [Civ; 3] = [Civ::Egypt, Civ::Canaan, Civ::Assyria];
 
 /// All models in a fixed order; the position is the GPU mesh index.
 pub fn all() -> Vec<(Id, Model)> {
@@ -94,6 +102,9 @@ pub fn all() -> Vec<(Id, Model)> {
     let mut m = Model::default();
     sherden(&mut m, true);
     v.push((Id::Sherden, m));
+    for c in DRESSED {
+        v.push((Id::King(c), king(c)));
+    }
     for b in BuildingKind::ALL {
         for late in [false, true] {
             v.push((Id::Building(b, late), building(b, late)));
@@ -103,6 +114,7 @@ pub fn all() -> Vec<(Id, Model)> {
         v.push((Id::Scaffold(s), scaffold(s)));
         v.push((Id::Rubble(s), rubble(s)));
     }
+    v.push((Id::Shields, shields()));
     for i in 0..5 {
         v.push((Id::Node(NodeKind::Tree, i), tree(i)));
     }
@@ -231,7 +243,7 @@ fn quiver(m: &mut Model, lift: f32) {
     });
 }
 fn horse(m: &mut Model, coat: Paint, mane: Paint, cloth: bool) {
-    m.kind |= 4;
+    m.kind |= 4 | 16;
     for (x, z, h) in [(-0.10, 0.27, part::HOOF_FL), (0.10, 0.27, part::HOOF_FR), (-0.10, -0.27, part::HOOF_BL), (0.10, -0.27, part::HOOF_BR)] {
         m.pivot(h, vec3(x, 0.40, z));
         m.taper(vec3(x, 0.05, z), (0.030, 0.034), (0.052, 0.066), 0.37, coat);
@@ -341,6 +353,106 @@ fn aegean_chariot(m0: &mut Model, afoot: bool) {
             });
         });
     }
+}
+/// A king in his chariot. The plumes on the horses' heads are his alone: in Egyptian battle
+/// scenes nobody else's teams wear them.
+fn king(c: Civ) -> Model {
+    let mut m0 = Model::default();
+    m0.kind |= 1;
+    const BLUE: Paint = p(0x2f5f9e);
+    let (coat, mane) = match c {
+        Civ::Egypt => (p(0xd9cdb8), p(0xf0e8d8)),
+        Civ::Canaan => (p(0xb08a5c), p(0x3a271a)),
+        Civ::Assyria => (p(0x3a2a20), p(0x14100c)),
+        _ => (p(0x7a4a30), p(0x2a1810)),
+    };
+    m0.with(Mat4::from_scale(Vec3::splat(0.94)), |m| {
+        car(m, coat, mane, -0.56, 0.26);
+        m.part(part::BODY);
+        // Sheets of gold on the front of the box, and a trapping across the horses' chests.
+        m.cube(vec3(0.0, 0.31, -0.168), 0.44, 0.20, 0.016, GOLD);
+        m.ball(vec3(0.0, 0.41, -0.158), vec3(0.075, 0.075, 0.014), 10, TEAMC);
+        for x in [-0.19f32, 0.19] {
+            m.cube(vec3(x, 0.44, 0.846), 0.13, 0.05, 0.02, GOLD);
+            for i in 0..5 {
+                let a = (i as f32 - 2.0) * 0.020;
+                m.spike(vec3(x + a * 0.4, 0.79, 0.90), vec3(x + a * 1.9, 1.00 - a.abs() * 1.2, 0.86), 0.010, 0.017, if i % 2 == 0 { TEAMC } else { LINEN });
+            }
+        }
+        let driver = Look { tunic: LINEN, trim: TEAMC, legs: SKIN, skin: SKIN };
+        crew(m, vec3(-0.13, 0.27, -0.29), 0.0, &driver, [Some(vec3(-0.12, 0.42, 0.26)), Some(vec3(0.10, 0.42, 0.26))], |m| {
+            if c == Civ::Egypt {
+                // His shield: straight below, round at the top.
+                m.taper(vec3(-0.17, 0.16, 0.10), (0.012, 0.10), (0.012, 0.11), 0.30, TEAMC);
+                m.taper(vec3(-0.17, 0.46, 0.10), (0.012, 0.11), (0.012, 0.05), 0.09, GOLD);
+            }
+        });
+        let l = match c {
+            Civ::Egypt => Look { tunic: GOLD, trim: BLUE, legs: SKIN, skin: SKIN },
+            Civ::Canaan => Look { tunic: p(0x7a2f4e), trim: GOLD, legs: LINEN, skin: SKIN },
+            Civ::Assyria => Look { tunic: p(0x8c2f28), trim: GOLD, legs: p(0x8c2f28), skin: SKIN },
+            _ => Look { tunic: p(0x5a3f6b), trim: GOLD, legs: p(0x5a3f6b), skin: SKIN },
+        };
+        m.at(vec3(0.10, 0.29, -0.50), |m| {
+            crew(m, O, 0.0, &l, [None, None], |m| match c {
+                Civ::Egypt => {
+                    // The blue crown, tall and rounded, with a rearing cobra at the brow.
+                    m.taper(vec3(0.0, 0.20, 0.0), (0.150, 0.112), (0.118, 0.088), 0.20, LINEN);
+                    m.with(Mat4::from_translation(vec3(0.0, 0.79, 0.0)) * Mat4::from_rotation_x(-0.30), |m| {
+                        m.lathe(O, &[(0.112, 0.0), (0.128, 0.10), (0.122, 0.17), (0.080, 0.235), (0.02, 0.255)], 12, BLUE);
+                        m.lathe(vec3(0.0, -0.005, 0.0), &[(0.116, 0.0), (0.119, 0.030)], 12, GOLD);
+                    });
+                    m.spike(vec3(0.0, 0.83, 0.115), vec3(0.0, 0.93, 0.135), 0.016, 0.008, GOLD);
+                    m.lathe(vec3(0.0, 0.625, 0.0), &[(0.125, 0.0), (0.075, 0.045)], 12, BLUE);
+                }
+                Civ::Canaan => {
+                    // A tall smooth cap and a robe with a thick rolled hem.
+                    m.taper(vec3(0.0, 0.04, 0.0), (0.150, 0.115), (0.118, 0.090), 0.36, p(0x7a2f4e));
+                    m.taper(vec3(0.0, 0.04, 0.0), (0.160, 0.124), (0.158, 0.122), 0.045, GOLD);
+                    m.spike(vec3(-0.14, 0.64, 0.09), vec3(0.12, 0.43, 0.10), 0.034, 0.030, GOLD);
+                    m.lathe(vec3(0.0, 0.82, 0.0), &[(0.106, 0.0), (0.100, 0.12), (0.070, 0.21), (0.015, 0.25)], 11, LINEN);
+                    m.lathe(vec3(0.0, 0.82, 0.0), &[(0.112, 0.0), (0.111, 0.03)], 11, GOLD);
+                    m.taper(vec3(0.0, 0.62, 0.070), (0.020, 0.012), (0.070, 0.038), 0.14, HAIR);
+                }
+                Civ::Assyria => {
+                    // A flat-topped cap with a point, a long square beard and a fringed robe.
+                    m.taper(vec3(0.0, 0.03, 0.0), (0.160, 0.122), (0.118, 0.090), 0.37, p(0x8c2f28));
+                    for y in [0.03f32, 0.17] {
+                        m.taper(vec3(0.0, y, 0.0), (0.168 - 0.10 * y, 0.130 - 0.08 * y), (0.164 - 0.10 * y, 0.126 - 0.08 * y), 0.035, LINEN);
+                    }
+                    m.spike(vec3(0.14, 0.64, 0.09), vec3(-0.12, 0.43, 0.10), 0.034, 0.030, GOLD);
+                    m.lathe(vec3(0.0, 0.83, 0.0), &[(0.116, 0.0), (0.092, 0.15), (0.03, 0.158)], 11, LINEN);
+                    m.lathe(vec3(0.0, 0.83, 0.0), &[(0.121, 0.0), (0.116, 0.035)], 11, GOLD);
+                    m.spike(vec3(0.0, 0.98, 0.0), vec3(0.0, 1.05, 0.0), 0.022, 0.004, GOLD);
+                    m.taper(vec3(0.0, 0.54, 0.085), (0.055, 0.018), (0.074, 0.040), 0.22, HAIR);
+                }
+                _ => {
+                    // A close round cap and a long mantle over one shoulder.
+                    m.taper(vec3(0.0, 0.03, 0.0), (0.156, 0.120), (0.118, 0.090), 0.37, p(0x5a3f6b));
+                    m.spike(vec3(-0.15, 0.64, 0.07), vec3(0.13, 0.36, 0.10), 0.050, 0.044, TEAMC);
+                    m.taper(vec3(0.0, 0.10, -0.125), (0.13, 0.010), (0.12, 0.010), 0.54, TEAMC);
+                    m.lathe(vec3(0.0, 0.81, 0.0), &[(0.112, 0.0), (0.108, 0.06), (0.070, 0.115), (0.01, 0.13)], 11, OCHRE_WOOD);
+                    m.lathe(vec3(0.0, 0.81, 0.0), &[(0.118, 0.0), (0.117, 0.032)], 11, GOLD);
+                }
+            });
+            arm(m, false, &l, 0.0, |m, h| bow(m, h, 0.36, GOLD));
+            arm(m, true, &l, 0.0, |m, h| { m.rod(h, h + vec3(0.0, -0.24, 0.0), 0.007, PALEWOOD); });
+        });
+        m.part(part::BODY).with(Mat4::from_translation(vec3(0.295, 0.27, -0.44)) * Mat4::from_rotation_x(0.55), |m| {
+            m.lathe(O, &[(0.040, 0.0), (0.054, 0.34)], 7, GOLD);
+            m.cube(vec3(0.0, 0.33, 0.0), 0.05, 0.11, 0.05, LINEN);
+        });
+        // His standard, so that friend and foe can find him.
+        m.rod(vec3(-0.26, 0.28, -0.62), vec3(-0.27, 1.30, -0.68), 0.013, WOOD);
+        m.with(Mat4::from_translation(vec3(-0.27, 1.38, -0.68)) * Mat4::from_rotation_x(FRAC_PI_2), |m| { m.lathe(vec3(0.0, -0.012, 0.0), &[(0.085, 0.0), (0.085, 0.024)], 14, GOLD); });
+        m.part(part::CLOTH);
+        let from = m.verts.len();
+        m.cube(vec3(-0.27, 1.00, -0.85), 0.010, 0.26, 0.30, TEAMC);
+        for v in &mut m.verts[from..] {
+            v.col[0] = ((-0.70 - v.pos[2]) * 160.0).max(0.0) as u8;
+        }
+    });
+    m0
 }
 /// Stiff feathers, or reeds, standing up from a band.
 fn feathers(m: &mut Model, n: usize) {
@@ -873,6 +985,7 @@ fn unit(k: UnitKind) -> Model {
                 m.part(part::BODY).with(Mat4::from_translation(vec3(0.27, 0.34, -0.34)) * Mat4::from_rotation_x(0.5), |m| { m.lathe(O, &[(0.05, 0.0), (0.06, 0.34)], 7, TEAMC); });
             });
         }
+        King => *m0 = king(Civ::Hatti),
         Ram => {
             for z in [-0.48, 0.48] {
                 for x in [-0.36, 0.36] {
@@ -1532,6 +1645,54 @@ fn building(kind: BuildingKind, late: bool) -> Model {
                 b.at(vec3(x, 0.32, z), |m| brazier(m, O));
             }
         }
+        Tent => {
+            // The king's tent stands in the middle of the camp, a long room and a porch.
+            let cloth = p(0xd8c49a);
+            b.taper(vec3(0.0, 0.0, -0.25), (0.98, 0.72), (0.95, 0.69), 0.66, cloth);
+            for i in 0..7 {
+                b.cube(vec3(-0.84 + 0.28 * i as f32, 0.0, 0.455), 0.10, 0.66, 0.03, TEAMC);
+                b.cube(vec3(-0.84 + 0.28 * i as f32, 0.0, -0.955), 0.10, 0.66, 0.03, TEAMC);
+            }
+            for s in [-1.0f32, 1.0] {
+                for i in 0..4 {
+                    b.cube(vec3(s * 0.965, 0.0, -0.75 + 0.33 * i as f32), 0.03, 0.66, 0.10, TEAMC);
+                }
+            }
+            // Roof in two pitches, with a scalloped edge and gilded poles.
+            b.taper(vec3(0.0, 0.64, -0.25), (1.14, 0.88), (0.80, 0.40), 0.34, TEAMC);
+            b.taper(vec3(0.0, 0.98, -0.25), (0.80, 0.40), (0.60, 0.03), 0.34, cloth);
+            b.taper(vec3(0.0, 0.60, -0.25), (1.15, 0.89), (1.15, 0.89), 0.055, GOLD);
+            for x in [-0.60, 0.60] {
+                b.rod(vec3(x, 1.2, -0.25), vec3(x, 1.52, -0.25), 0.020, WOOD);
+                b.ball(vec3(x, 1.55, -0.25), Vec3::splat(0.055), 8, GOLD);
+            }
+            b.cube(vec3(0.0, 0.0, 0.475), 0.44, 0.58, 0.03, DARK);
+            b.spike(vec3(-0.20, 0.56, 0.50), vec3(-0.30, 0.04, 0.52), 0.05, 0.03, cloth).spike(vec3(0.20, 0.56, 0.50), vec3(0.30, 0.04, 0.52), 0.05, 0.03, cloth);
+            // Porch on four poles.
+            for (x, z) in [(-0.52, 1.18), (0.52, 1.18), (-0.52, 0.62), (0.52, 0.62)] {
+                b.post(vec3(x, -0.1, z), 0.030, 0.86, GOLD);
+            }
+            b.taper(vec3(0.0, 0.74, 0.88), (0.64, 0.44), (0.58, 0.36), 0.09, TEAMC);
+            b.taper(vec3(0.0, 0.72, 0.88), (0.65, 0.45), (0.65, 0.45), 0.03, GOLD);
+            // A carpet to the door and a chair on it.
+            b.cube(vec3(0.0, -0.02, 0.92), 0.70, 0.045, 0.90, p(0x8c2f28));
+            b.cube(vec3(0.0, -0.02, 0.92), 0.54, 0.052, 0.76, p(0xc08a3e));
+            b.cube(vec3(0.0, 0.02, 0.72), 0.24, 0.22, 0.22, GOLD).cube(vec3(0.0, 0.24, 0.63), 0.24, 0.24, 0.04, GOLD);
+            // Ropes and pegs.
+            for s in [-1.0f32, 1.0] {
+                for z in [-0.95, -0.25, 0.45] {
+                    b.rod(vec3(s * 1.12, 0.64, z), vec3(s * 1.42, 0.0, z * 1.15), 0.010, LEATHER);
+                    b.post(vec3(s * 1.42, -0.1, z * 1.15), 0.022, 0.20, WOOD);
+                }
+                brazier(b, vec3(s * 0.92, 0.0, 1.14));
+            }
+            b.banner(vec3(-1.28, 0.0, 1.05), 1.7, 0.55, WOOD);
+            b.banner(vec3(1.28, 0.0, 1.05), 1.7, 0.55, WOOD);
+            pots(b, vec3(1.18, 0.0, -1.18), 3, 0.12);
+            if late {
+                logs(b, vec3(-1.15, 0.0, -1.20), 1.2, 0.5);
+            }
+        }
     }
     m
 }
@@ -1554,6 +1715,30 @@ fn scaffold(s: u8) -> Model {
         });
     }
     m.cube(vec3(0.0, -0.18, 0.0), h * 2.0, 0.20, h * 2.0, p(0x8a6a48));
+    m
+}
+/// Egyptian shields set up side by side: straight below, round at the top, faced with hide.
+fn shields() -> Model {
+    let mut m = Model::default();
+    let hides = [p(0xe2d3b4), p(0x8a5a36), p(0xc9b48c), p(0x5a3b28)];
+    m.rod(vec3(-0.5, 0.42, -0.10), vec3(0.5, 0.42, -0.10), 0.025, DARKWOOD);
+    for (i, x) in [-0.375f32, -0.125, 0.125, 0.375].into_iter().enumerate() {
+        m.rod(vec3(x, -0.25, -0.30), vec3(x, 0.50, -0.08), 0.02, WOOD);
+        let hide = hides[i];
+        let spots = hides[(i + 1) % 4];
+        m.with(Mat4::from_translation(vec3(x, -0.03, 0.02 * (i % 2) as f32)) * Mat4::from_rotation_x(-0.13), |m| {
+            m.with(Mat4::from_translation(vec3(0.0, 0.52, 0.0)) * Mat4::from_rotation_x(FRAC_PI_2), |m| {
+                m.lathe(vec3(0.0, -0.02, 0.0), &[(0.128, 0.0), (0.128, 0.035), (0.11, 0.045)], 14, TEAMC);
+                m.lathe(vec3(0.0, 0.012, 0.0), &[(0.106, 0.0), (0.100, 0.022)], 14, hide);
+            });
+            m.taper(vec3(0.0, 0.0, 0.0), (0.105, 0.018), (0.128, 0.020), 0.53, TEAMC);
+            m.taper(vec3(0.0, 0.025, 0.014), (0.084, 0.018), (0.105, 0.018), 0.50, hide);
+            for (a, b, r) in [(-0.03f32, 0.14f32, 0.040f32), (0.045, 0.30, 0.034), (-0.04, 0.42, 0.030)] {
+                m.ball(vec3(a, b, 0.030), vec3(r, r * 1.3, 0.006), 8, spots);
+            }
+            m.ball(vec3(0.0, 0.52, 0.030), vec3(0.028, 0.028, 0.014), 8, BRONZE);
+        });
+    }
     m
 }
 fn rubble(s: u8) -> Model {

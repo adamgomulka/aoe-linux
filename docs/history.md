@@ -24,12 +24,15 @@ Two more are used to check and correct them:
   all antiquity, written before much of the climate evidence. Its account of a Dorian
   invasion is not followed: Cline finds no evidence for one [C2, prologue].
 
-Fifteen more settle particular points:
+Sixteen more settle particular points:
 
 - M. C. Astour, "New Evidence on the Last Days of Ugarit", *American Journal of Archaeology* 69
   (1965): **[A]**. The first survey of the last letters, so parts of it are out of date.
 - R. H. Beal, *The Organisation of the Hittite Military* (Heidelberg, 1992), cited by page:
   **[BE]**.
+- J. H. Breasted, *Ancient Records of Egypt* (Chicago, 1906), volumes 2 to 4, cited by paragraph:
+  **[BR]**. Translations of the inscriptions themselves. Old, and some readings have been improved
+  since.
 - R. Drews, "Medinet Habu: Oxcarts, Ships, and Migration Theories", *Journal of Near Eastern
   Studies* 59 (2000): **[D]**.
 - H. G. Güterbock, "The Hittite Conquest of Cyprus Reconsidered", *Journal of Near Eastern
@@ -332,6 +335,63 @@ revolt and lost trade strike it:
 | 5. Vanished or absorbed | Hittites, southern Canaanites |
 
 Simplified: the game treats all Canaanites as level 1. Ugarit itself was destroyed.
+
+## Stories
+
+Each story follows one recorded event. The two sides, the places, the order of events and the
+people named are as the sources have them, unless noted here. Three things are simplified in all
+of them: the land is drawn from descriptions and is far smaller than the real one, days pass in
+minutes, and a man in the game stands for a hundred or more. Nobody knows what was said. The
+words are written for the game, though many follow a letter or an inscription.
+
+A king is one unit, and losing him loses the story. Kings of the time did lead in person, or said
+that they had.
+
+**The Battle of Qadesh**
+
+| In the game | Grade | Note |
+|---|---|---|
+| Amun in camp, Re on the road, Ptah and Seth far behind | Attested | [SA; BR 3, §§ 298-351] |
+| Two Shosu mislead the king, two beaten spies tell the truth | Attested | [SA; BR 3, § 330] |
+| The camp has a wall of shields | Attested | Shown in the reliefs [BR 3, § 331], and drawn after Egyptian shields: straight below, round at the top, faced with hide |
+| The chariots strike Re on the march, then the camp | Attested | [SA] |
+| Some of Amun run away and come back | Debated | The king's own account complains of it [SA] |
+| The Ne'arin save the camp | Attested | Who they were is debated. They are drawn as Egyptians, so they are Egyptians here [SA] |
+| They come from the west, out of Amurru | Debated | The common view [SA] |
+| A second wave, then Ptah from the south | Attested | [SA] |
+| Hittite foot soldiers stay across the river | Attested | Why is not known [SA] |
+| Destroying every chariot wins | Simplified | The day ended with neither side beaten |
+
+**The Last Days of Ugarit**
+
+| In the game | Grade | Note |
+|---|---|---|
+| Seven ships, an army in Hatti and a fleet in Lukka | Attested | The king's letter to Cyprus [A; C1, prologue] |
+| Carchemish tells him to wall his towns and wait | Attested | [A] |
+| Grain burnt on the threshing floors | Attested | In another letter [C1, ch. 4] |
+| Seven raids, each stronger than the last | Simplified | The letters speak of 7 ships and of 20 [O, p. 105] |
+| The people leave by sea for Cyprus, their king with them | Invented | The houses were left and few came back [A]. Where they went is unknown |
+
+**The Eighth Year**
+
+| In the game | Grade | Note |
+|---|---|---|
+| A host by land with ox-carts, and a fleet | Debated | See *A migration or a raid?* above |
+| The river mouths made ready like a wall, archers on the banks | Attested | [BR 4, §§ 65, 74-75] |
+| Lands named as fallen before them | Debated | So the inscription says [BR 4, § 64]. Several of them did not fall to raiders, or not then |
+| The land battle is fought by the Nile | Simplified | Ramses speaks of his frontier in Djahi, in the southern Levant [BR 4, § 65] |
+| The last ships turn and flee | Invented | The inscription lets none escape |
+| No carts in the host | Simplified | They are spoken of, not shown |
+
+**Over Mount Kashiari**
+
+| In the game | Grade | Note |
+|---|---|---|
+| Five kings of the Mushki, in the first year of the reign | Attested | [OL, pp. 169-170] |
+| Over the Tigris to Shereshe, cutting a road with axes | Attested | [OL, p. 171] |
+| The Qurhi come to help and their chief Kili-Teshub is taken | Attested | [OL, p. 171]. In the game he holds the fortress. He was in fact caught in the battle outside it |
+| Each king has a town of his own | Simplified | The annals have one battle on the mountain, then the plunder of Qummuh |
+| The Mushki raid the camp | Invented | It keeps the player moving |
 
 ## Still open
 

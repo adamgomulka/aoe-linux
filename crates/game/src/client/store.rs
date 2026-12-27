@@ -1,7 +1,7 @@
 //! Settings and saved games on disk.
 
 use crate::render::world::Shadows;
-use cc_sim::World;
+use cc_sim::{Difficulty, Tale, World};
 use cc_sim::world::SAVE_TAG;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -35,6 +35,8 @@ pub struct Saved {
 }
 pub struct Store {
     config: PathBuf,
+    /// Stories won, and how hard each was.
+    tales: PathBuf,
     saves: PathBuf,
     cache: Option<Vec<std::rc::Rc<Saved>>>,
 }
@@ -47,7 +49,7 @@ impl Store {
             Some(d) => (d.clone(), d.join("saves")),
             None => (xdg("XDG_CONFIG_HOME", ".config"), xdg("XDG_DATA_HOME", ".local/share").join("saves")),
         };
-        Store { config: c.join("settings"), saves: s, cache: None }
+        Store { config: c.join("settings"), tales: c.join("stories"), saves: s, cache: None }
     }
     /// Unknown or damaged lines are ignored rather than fatal.
     pub fn settings(&self, rt: bool) -> Settings {
@@ -86,7 +88,11 @@ impl Store {
             Slot::Quick => "Quick save".to_string(),
             Slot::Auto => "Autosave".to_string(),
             Slot::New => {
-                let base = format!("{}, {}, {} min", w.players[me as usize].civ.name(), w.map.kind.name(), w.tick / cc_sim::TPS / 60);
+                let what = match &w.story {
+                    Some(s) => s.tale.def().name.to_string(),
+                    None => format!("{}, {}", w.players[me as usize].civ.name(), w.map.kind.name()),
+                };
+                let base = format!("{what}, {} min", w.tick / cc_sim::TPS / 60);
                 let mut n = base.clone();
                 let mut i = 2;
                 while self.saves.join(format!("{n}.ccsave")).exists() {
@@ -105,6 +111,20 @@ impl Store {
             }
         }
         put(&p, &w.save())
+    }
+    /// The hardest this story has been won at.
+    pub fn told(&self, t: Tale) -> Option<Difficulty> {
+        let text = std::fs::read_to_string(&self.tales).ok()?;
+        let won = text.lines().filter_map(|l| l.split_once('=')).filter(|(k, _)| k.trim() == format!("{t:?}"));
+        won.filter_map(|(_, v)| Difficulty::ALL.into_iter().find(|d| d.name() == v.trim())).max_by_key(|d| *d as u8)
+    }
+    pub fn tell(&self, t: Tale, at: Difficulty) -> Result<(), String> {
+        let list = Tale::ALL.into_iter().filter_map(|k| {
+            let had = self.told(k);
+            let best = if k == t { had.into_iter().chain([at]).max_by_key(|d| *d as u8) } else { had };
+            best.map(|d| format!("{k:?} = {}\n", d.name()))
+        });
+        put(&self.tales, list.collect::<String>().as_bytes())
     }
     pub fn load(&self, p: &Path) -> Result<World, String> {
         World::load(&std::fs::read(p).map_err(|e| e.to_string())?)

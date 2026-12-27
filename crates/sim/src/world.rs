@@ -7,6 +7,7 @@ use crate::fall::{Fall, Triumph, Woe};
 use crate::map::{self, B_BUILDING, B_GATE, Map, MapKind, NodeKind, Terrain};
 use crate::math::*;
 use crate::pool::{Id, Pool};
+use crate::story::{Mark, Story};
 use crate::units::*;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -20,7 +21,8 @@ pub(crate) const GRID: i32 = ONE * 2;
 pub(crate) const PATHS_PER_TICK: usize = 96;
 const MONUMENT_TICKS: u32 = 8 * 60 * crate::TPS;
 
-/// How a save of this version begins. Change it whenever `World` changes shape.
+/// How a save of this version begins. Change it whenever `World` changes shape, except by new
+/// fields at its end that start out as zero bytes: `World::load` supplies those to older saves.
 pub const SAVE_TAG: &[u8; 8] = b"CCSAVE04";
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -202,6 +204,14 @@ pub enum Event {
     Boarded { owner: u8, at: V2 },
     Landed { owner: u8, at: V2 },
     Woe { woe: Woe, owner: u8, at: V2 },
+    /// Someone in a story speaks: which of its lines.
+    Herald { line: u8 },
+    Goal { goal: u8, mark: Mark },
+}
+
+/// Seats that stand together. Everyone is their own ally.
+pub fn allied(pacts: &[u8; 8], a: u8, b: u8) -> bool {
+    a == b || a < 8 && b < 8 && pacts[a as usize] & 1 << b != 0
 }
 
 #[derive(Default, Debug, Clone)]
@@ -238,6 +248,10 @@ pub struct World {
     pub monument: Option<(u8, u32)>,
     pub fall: Option<Fall>,
     pub how: Option<Triumph>,
+    /// A bit for each ally of each seat.
+    pub pacts: [u8; 8],
+    /// The story being told, if this is not an open match.
+    pub story: Option<Story>,
     #[serde(skip)]
     pub events: Vec<Event>,
     #[serde(skip)]
@@ -268,21 +282,7 @@ impl World {
     pub fn new(cfg: Config) -> World {
         assert!((1..=MAX_PLAYERS).contains(&cfg.seats.len()), "1 to {MAX_PLAYERS} players");
         let map = map::generate(cfg.map, cfg.size, cfg.seats.len(), cfg.seed);
-        let nn = (map.n * map.n) as usize;
-        // The raiders have a seat of their own, after everyone else's.
-        let seats = cfg.seats.iter().map(|s| s.civ).zip(map.starts.iter().copied()).chain([(Civ::Babylon, (0, 0))]);
-        let players = seats.enumerate().map(|(i, (civ, start))| Player {
-            civ, era: Era::Early, stock: [220, 220, 120, 0], techs: 0, pop: 0, pop_cap: 0, defeated: false, glut: [0; 4],
-            sight: vec![if cfg.reveal || i == cfg.seats.len() { 2 } else { 0 }; nn], start, stats: Stats::default(), alarm_at: 0,
-            tin: false, unrest: 0,
-        });
-        let mut w = World {
-            players: players.collect(),
-            fall: None, how: None,
-            ais: cfg.seats.iter().enumerate().map(|(i, s)| s.ai.map(|d| Ai::new(i as u8, d))).collect(),
-            rng: Rng(cfg.seed ^ 0x5EED), tick: 0, map, units: Pool::default(), bldgs: Pool::default(), shots: Vec::new(),
-            ghosts: Vec::new(), winner: None, monument: None, events: Vec::new(), grid: Grid::default(), drops: Vec::new(), boarding: Vec::new(), cfg,
-        };
+        let mut w = World::bare(cfg, map);
         for p in 0..w.peoples() {
             let (sx, sy) = w.players[p as usize].start;
             w.found(p, BuildingKind::Palace, sx - 2, sy - 2, true);
@@ -294,15 +294,55 @@ impl World {
         for e in w.map.herd.clone() {
             w.spawn(GAIA, UnitKind::Gazelle, e);
         }
-        w.recount();
-        w.index_units();
-        w.look();
-        w.events.clear();
+        w.settle();
         w
+    }
+
+    /// A land with its seats taken and nothing on it yet.
+    pub(crate) fn bare(cfg: Config, map: Map) -> World {
+        let nn = (map.n * map.n) as usize;
+        // The raiders have a seat of their own, after everyone else's.
+        let seats = cfg.seats.iter().map(|s| s.civ).zip(map.starts.iter().copied()).chain([(Civ::Babylon, (0, 0))]);
+        let players = seats.enumerate().map(|(i, (civ, start))| Player {
+            civ, era: Era::Early, stock: [220, 220, 120, 0], techs: 0, pop: 0, pop_cap: 0, defeated: false, glut: [0; 4],
+            sight: vec![if cfg.reveal || i == cfg.seats.len() { 2 } else { 0 }; nn], start, stats: Stats::default(), alarm_at: 0,
+            tin: false, unrest: 0,
+        });
+        World {
+            players: players.collect(),
+            fall: None, how: None, pacts: [0; 8], story: None,
+            ais: cfg.seats.iter().enumerate().map(|(i, s)| s.ai.map(|d| Ai::new(i as u8, d))).collect(),
+            rng: Rng(cfg.seed ^ 0x5EED), tick: 0, map, units: Pool::default(), bldgs: Pool::default(), shots: Vec::new(),
+            ghosts: Vec::new(), winner: None, monument: None, events: Vec::new(), grid: Grid::default(), drops: Vec::new(), boarding: Vec::new(), cfg,
+        }
+    }
+
+    /// Bring everything derived up to date once a new land has been furnished.
+    pub(crate) fn settle(&mut self) {
+        self.map.pacts = self.pacts;
+        self.map.refresh_comp();
+        self.recount();
+        self.index_units();
+        self.look();
+        self.events.clear();
     }
 
     // ---- queries -------------------------------------------------------------------
 
+    pub fn friends(&self, a: u8, b: u8) -> bool {
+        allied(&self.pacts, a, b)
+    }
+    /// Would these two fight on sight? The wild is nobody's enemy.
+    pub fn foes(&self, a: u8, b: u8) -> bool {
+        a != GAIA && b != GAIA && !self.friends(a, b)
+    }
+    /// Make two seats allies, each opening its gates and sharing what it sees.
+    pub fn ally(&mut self, a: u8, b: u8) {
+        for (a, b) in [(a, b), (b, a)] {
+            self.pacts[a as usize] |= 1 << b;
+        }
+        self.map.pacts = self.pacts;
+    }
     pub fn visible(&self, p: u8, at: V2) -> bool {
         let (x, y) = (at.tx(), at.ty());
         self.map.inside(x, y) && self.players.get(p as usize).is_some_and(|pl| pl.sight[self.map.at(x, y)] == 2)
@@ -534,6 +574,9 @@ impl World {
         if self.players[p as usize].era < k.def().era {
             return Err(No::Era(k.def().era));
         }
+        if !k.built() {
+            return Err(No::People);
+        }
         let r = Rect::sized(x, y, k.def().size);
         if r.tiles().any(|(tx, ty)| self.map.inside(tx, ty) && !self.explored(p, tx, ty)) {
             return Err(No::Unexplored);
@@ -725,6 +768,7 @@ impl World {
         if self.tick.is_multiple_of(30 * crate::TPS) {
             self.sample();
         }
+        self.step_story();
         self.judge();
     }
 
@@ -794,7 +838,7 @@ impl World {
             let range = d.range + up * ONE / 2 + d.size * ONE / 2;
             let mut best: Option<(i64, Id, V2)> = None;
             self.near(c, range, |u| {
-                if u.owner != b.owner && u.owner != GAIA && u.hp > 0 {
+                if self.foes(b.owner, u.owner) && u.hp > 0 {
                     let s = u.pos.dist2(c);
                     if best.is_none_or(|x| s < x.0) {
                         best = Some((s, u.id, u.pos));
@@ -805,6 +849,19 @@ impl World {
                 b.cooldown = 32;
                 let blow = Blow { atk: d.atk + up, dmg: Dmg::Pierce, bonus: Bonus::None, owner: b.owner, from: None };
                 self.shoot(ShotKind::Arrow, c, Target::Unit(id), at, blow);
+            }
+        }
+        if b.kind == BuildingKind::Tent && self.tick.is_multiple_of(20) {
+            // The camp's physicians see to whoever rests beside the tent.
+            let mut hurt = Vec::new();
+            self.near(b.rect().center(), 6 * ONE, |u| {
+                if self.friends(u.owner, b.owner) && !u.kind.sea() && u.kind.def().class != Class::Siege && u.hp > 0 && u.hp < u.max_hp && u.pose != Pose::Fight {
+                    hurt.push(u.id);
+                }
+            });
+            for id in hurt {
+                let u = self.units.get_mut(id).unwrap();
+                u.hp = (u.hp + 2).min(u.max_hp);
             }
         }
         if b.kind == BuildingKind::Harbour && self.tick.is_multiple_of(20) {
@@ -1001,7 +1058,7 @@ impl World {
             }
             return;
         }
-        let (units, bldgs, n, peoples) = (&self.units, &self.bldgs, self.map.n, self.peoples() as usize);
+        let (units, bldgs, n, peoples, pacts) = (&self.units, &self.bldgs, self.map.n, self.peoples() as usize, self.pacts);
         self.players[..peoples].par_iter_mut().enumerate().for_each(|(p, pl)| {
             for s in &mut pl.sight {
                 *s = (*s).min(1);
@@ -1020,10 +1077,10 @@ impl World {
                     }
                 }
             };
-            for u in units.iter().filter(|u| u.owner as usize == p) {
+            for u in units.iter().filter(|u| allied(&pacts, p as u8, u.owner)) {
                 disc(u.pos, u.kind.def().sight);
             }
-            for b in bldgs.iter().filter(|b| b.owner as usize == p) {
+            for b in bldgs.iter().filter(|b| allied(&pacts, p as u8, b.owner)) {
                 disc(b.rect().center(), if b.done { b.kind.def().sight + b.kind.def().size / 2 } else { 2 });
             }
         });
@@ -1068,7 +1125,8 @@ impl World {
     }
 
     fn judge(&mut self) {
-        if self.winner.is_some() {
+        // A story says for itself how it ends.
+        if self.winner.is_some() || self.story.is_some() {
             return;
         }
         if let Some((p, at)) = self.monument {
@@ -1098,9 +1156,11 @@ impl World {
                 self.defeat(p);
             }
         }
-        let mut left = (0..self.peoples()).filter(|p| !self.players[*p as usize].defeated);
-        if let (Some(p), None) = (left.next(), left.next()) {
-            self.win(p, Triumph::Conquest);
+        let left: Vec<u8> = (0..self.peoples()).filter(|p| !self.players[*p as usize].defeated).collect();
+        if let Some(p) = left.first()
+            && left.iter().all(|o| self.friends(*p, *o))
+        {
+            self.win(*p, Triumph::Conquest);
         }
     }
 
@@ -1120,7 +1180,10 @@ impl World {
     }
     pub fn load(b: &[u8]) -> Result<World, String> {
         let body = b.strip_prefix(&SAVE_TAG[..]).ok_or("not a Clay & Crown save, or from another version")?;
-        let mut w: World = postcard::from_bytes(body).map_err(|e| format!("damaged save: {e}"))?;
+        // Fields added since this save was made start out empty.
+        let body = [body, &[0; 64]].concat();
+        let mut w: World = postcard::from_bytes(&body).map_err(|e| format!("damaged save: {e}"))?;
+        w.map.pacts = w.pacts;
         w.map.refresh_comp();
         w.index_units();
         w.list_drops();

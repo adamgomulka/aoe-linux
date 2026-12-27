@@ -87,8 +87,15 @@ fn place(v: VIn, i: Inst) -> VOut {
     }
     if anim == DIE {
         let k = clamp(i.phase, 0.0, 1.0);
-        let a = -1.5 * k * k;
-        p = rx(p, a); n = rx(n, a);
+        if (m.kind & 20u) == 4u {
+            let a = -1.5 * k * k;
+            p = rx(p, a); n = rx(n, a);
+        } else {
+            // Whatever has wheels or hooves rolls onto its side.
+            let a = -1.42 * k * k;
+            let c = vec3f(0.36, 0.0, 0.0);
+            p = rz(p - c, a) + c; n = rz(n, a);
+        }
         p.y -= max(i.phase - 2.5, 0.0) * 0.12;
     }
     var out: VOut;

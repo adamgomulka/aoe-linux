@@ -558,8 +558,30 @@ pub fn team_rgb(p: u8) -> [u8; 3] {
 
 pub fn building_inst(r: &World3d, w: &World, kind: BuildingKind, owner: u8, x: f32, z: f32, progress: f32) -> Inst {
     let late = w.players[owner as usize].era >= Era::Late;
+    if shield_wall(w, kind, owner) {
+        return Inst { pos: [x, floor(&w.map, kind, x, z), z], yaw: outward(w, owner, x, z), mesh: r.mesh(M::Shields), flags: owner as u32, progress, ..Default::default() };
+    }
     let yaw = if kind == BuildingKind::Harbour { seaward(&w.map, x, z) } else { 0.0 };
     Inst { pos: [x, floor(&w.map, kind, x, z), z], yaw, mesh: r.mesh(M::Building(kind, late)), flags: owner as u32, progress, ..Default::default() }
+}
+/// At Qadesh the king's camp was fenced with shields, not stakes.
+pub fn shield_wall(w: &World, kind: BuildingKind, owner: u8) -> bool {
+    kind == BuildingKind::Palisade && owner == 0 && w.story.as_ref().is_some_and(|s| s.tale == cc_sim::story::Tale::Qadesh)
+}
+/// The turn that makes a length of a camp's wall face away from the tent.
+fn outward(w: &World, owner: u8, x: f32, z: f32) -> f32 {
+    let Some(c) = w.bldgs.iter().find(|b| b.owner == owner && b.kind == BuildingKind::Tent).map(|b| b.rect().center()) else { return 0.0 };
+    let (dx, dz) = (x - c.x as f32 / ONE as f32, z - c.y as f32 / ONE as f32);
+    let wall = |dx: i32, dz: i32| {
+        let (a, b) = (x.floor() as i32 + dx, z.floor() as i32 + dz);
+        w.map.inside(a, b) && w.bldgs.iter().any(|q| q.kind == BuildingKind::Palisade && (q.x, q.y) == (a, b))
+    };
+    let (along_x, along_z) = (wall(1, 0) || wall(-1, 0), wall(0, 1) || wall(0, -1));
+    match (along_x, along_z) {
+        (true, false) => if dz > 0.0 { 0.0 } else { std::f32::consts::PI },
+        (false, true) => std::f32::consts::FRAC_PI_2 * dx.signum(),
+        _ => dx.signum().atan2(dz.signum()),
+    }
 }
 /// The quarter turn that points a Harbour's quay at the most open water.
 fn seaward(m: &Map, x: f32, z: f32) -> f32 {

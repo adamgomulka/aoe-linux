@@ -26,12 +26,31 @@ fn keep(name: &str, w: u32, h: u32, px: &[u8]) {
     }
 }
 
+/// A place at the graphics card. Each test fills some 700 MB of it, so only a few may at once.
+struct Permit;
+static TAKEN: (std::sync::Mutex<u32>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
+impl Permit {
+    fn wait() -> Permit {
+        let mut n = TAKEN.1.wait_while(TAKEN.0.lock().unwrap(), |n| *n >= 8).unwrap();
+        *n += 1;
+        Permit
+    }
+}
+impl std::ops::Drop for Permit {
+    fn drop(&mut self) {
+        *TAKEN.0.lock().unwrap() -= 1;
+        TAKEN.1.notify_one();
+    }
+}
+
 struct Bot {
     c: Client,
     out: Texture,
     w: u32,
     h: u32,
     dir: PathBuf,
+    /// Given back last of all.
+    _permit: Permit,
 }
 
 fn soft() -> bool {
@@ -40,11 +59,12 @@ fn soft() -> bool {
 
 impl Bot {
     fn new(name: &str, w: u32, h: u32, rt: bool) -> Bot {
+        let _permit = Permit::wait();
         let dir = std::env::temp_dir().join(format!("cc-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let g = Gpu::new(instance(), None, soft(), rt).expect("a Vulkan device");
         let out = g.texture("test", w, h, g.out, TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, 1, 1);
-        Bot { c: Client::new(g, Some(dir.clone()), true), out, w, h, dir }
+        Bot { c: Client::new(g, Some(dir.clone()), true), out, w, h, dir, _permit }
     }
     fn play(name: &str, cfg: Config) -> Bot {
         let mut b = Bot::new(name, 1920, 1080, true);
@@ -454,6 +474,18 @@ fn every_unit_and_building_can_be_seen() {
     let mid = V2::tile(x, y);
     b.c.start(w.clone());
     look(&mut b, mid, 11.0, "parade-units");
+    // Kings, each in the dress of his own people.
+    let civs = [Civ::Egypt, Civ::Hatti, Civ::Canaan, Civ::Assyria];
+    let mut w = World::new(Config { seats: civs.map(|civ| Seat { civ, ai: None }).to_vec(), size: 176, ..w.cfg.clone() });
+    let (kx, ky) = (5..14).rev().find_map(|r| clear(&w, r)).expect("open ground");
+    for p in 0..4 {
+        let c = p as i32 * 2 - 3;
+        w.spawn(p, UnitKind::King, V2 { x: kx * ONE + c * 900, y: ky * ONE - c * 900 });
+    }
+    b.c.start(w);
+    b.game().paused = true;
+    look(&mut b, V2::tile(kx, ky), 9.0, "parade-kings");
+    let w = World::new(Config { seed: 4, map: MapKind::OpenSteppe, size: 128, reveal: true, collapse: false, seats: seats() });
     for (n, set) in BuildingKind::ALL.chunks(6).enumerate() {
         let mut w = World::new(w.cfg.clone());
         for (i, k) in set.iter().filter(|k| **k != BuildingKind::Harbour).enumerate() {
@@ -751,7 +783,7 @@ fn unit_pictures_fill_their_buttons() {
     let (w, h) = (sheet.width(), sheet.height());
     let px = b.c.g.read(&sheet, 4);
     keep("pictures", w, h, &px);
-    for (k, id) in UnitKind::ALL.map(|k| (k, M::Unit(k))).into_iter().chain([(UnitKind::RoyalGuard, M::Sherden)]) {
+    for (k, id) in UnitKind::ALL.map(|k| (k, M::Unit(k))).into_iter().chain([(UnitKind::RoyalGuard, M::Sherden)]).chain([Civ::Egypt, Civ::Canaan, Civ::Assyria].map(|c| (UnitKind::King, M::King(c)))) {
         let c = cells[&id];
         let (x0, y0) = ((c[0] * w as f32).round() as u32, (c[1] * h as f32).round() as u32);
         let drawn = |x: u32, y: u32| px[(((y0 + y) * w + x0 + x) * 4 + 3) as usize] > 8;
@@ -761,6 +793,84 @@ fn unit_pictures_fill_their_buttons() {
         let cols = (0..ICON).filter(|x| (0..ICON).any(|y| drawn(*x, y))).count();
         assert!(rows.max(cols) as u32 > ICON * 6 / 10, "the {} is small on its button: {cols} x {rows}", k.def().name);
     }
+}
+
+/// From the menu into a story, through its goals and voices, to both of its ends.
+#[test]
+fn stories_are_chosen_told_and_ended() {
+    let mut b = Bot::new("stories", 1920, 1080, true);
+    b.run(2);
+    b.press("Stories");
+    b.shot("stories-page");
+    b.press("The Eighth Year");
+    b.press("Gentle");
+    b.shot("stories-page-2");
+    for t in Tale::ALL {
+        if b.c.game.is_some() {
+            b.key(KeyCode::Escape);
+            b.press("Main Menu");
+            b.press("Stories");
+        }
+        b.press(t.def().name);
+        b.press("Begin");
+        b.run(20);
+        assert!(b.c.screen == Screen::Play && b.has("Goals"));
+        b.pass(3);
+        b.run(12);
+        assert!(b.has("Voice"), "{t:?}: nobody speaks");
+        b.shot(&format!("story-{t:?}-1"));
+        // Clicking someone away lets the next one speak.
+        b.press("Voice");
+        assert!(!b.has("Voice"));
+        b.pass(75);
+        b.run(20);
+        b.shot(&format!("story-{t:?}-2"));
+    }
+    // A king is left behind by a sweep over his army, and cannot be dismissed.
+    let king = |b: &mut Bot| b.game().w.units.iter().find(|u| u.owner == 0 && u.kind == UnitKind::King).unwrap().clone();
+    let k = king(&mut b);
+    let (x, y) = b.aim(k.pos);
+    b.drag([x - 300.0, y - 200.0], [x + 300.0, y + 200.0]);
+    assert!(b.game().sel.len() > 3 && !b.game().sel.contains(&k.id));
+    let k = king(&mut b);
+    b.game().sel = vec![k.id];
+    b.run(2);
+    assert!(b.has("Attack-move") && !b.has("Dismiss"));
+    b.shot("story-king");
+    // Saved and opened again, it goes on as a story.
+    b.key(KeyCode::F5);
+    b.key(KeyCode::F9);
+    assert!(b.has("Goals") && b.game().w.story.is_some());
+    // Lost with its king.
+    let k = king(&mut b);
+    b.game().w.units.get_mut(k.id).unwrap().hp = 0;
+    b.pass(1);
+    assert_eq!(b.game().outcome, Some(false));
+    b.shot("story-lost");
+    b.press("Play Again");
+    assert!(b.game().outcome.is_none() && b.game().w.tick < 5);
+    // Won: every enemy of the first story struck down as it comes.
+    b.key(KeyCode::Escape);
+    b.press("Main Menu");
+    b.press("Stories");
+    b.press(Tale::Qadesh.def().name);
+    b.press("Begin");
+    for _ in 0..90 {
+        for u in b.game().w.units.iter_mut().filter(|u| u.owner == 1 && u.pos.tx() < 60) {
+            u.hp = 0;
+        }
+        b.pass(5);
+        if b.game().outcome.is_some() {
+            break;
+        }
+    }
+    assert_eq!(b.game().outcome, Some(true));
+    b.run(3);
+    b.shot("story-won");
+    assert!(b.c.store.told(Tale::Qadesh).is_some() && b.c.store.told(Tale::Ugarit).is_none());
+    b.press("Next Story");
+    assert!(b.c.screen == Screen::Stories && b.c.setup.tale == Tale::Ugarit);
+    b.shot("stories-page-won");
 }
 
 /// Two dresses among the Sea Peoples, as on the walls of Medinet Habu, and one of them in the Pharaoh's guard.

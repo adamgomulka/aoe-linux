@@ -157,6 +157,7 @@ pub enum UnitKind {
     GreatShield,
     HornedRaider,
     HornedShip,
+    King,
 }
 
 pub struct UnitDef {
@@ -205,20 +206,20 @@ const SHIP: UnitDef = UnitDef {
 pub const RADIUS_MAX: i32 = 640;
 
 impl UnitKind {
-    pub const ALL: [UnitKind; 28] = [
+    pub const ALL: [UnitKind; 29] = [
         UnitKind::Settler, UnitKind::Levy, UnitKind::Spearman, UnitKind::Swordsman, UnitKind::RoyalGuard,
         UnitKind::Slinger, UnitKind::Archer, UnitKind::Outrunner, UnitKind::Chariot, UnitKind::Ram,
         UnitKind::SiegeTower, UnitKind::NubianBowman, UnitKind::PanoplyBearer, UnitKind::Sapper, UnitKind::Maryannu,
         UnitKind::Gazelle, UnitKind::FishingBoat, UnitKind::Merchantman, UnitKind::Galley, UnitKind::BoardingShip, UnitKind::HeavyChariot,
         UnitKind::SeaRaider, UnitKind::RaiderShip, UnitKind::LandRaider, UnitKind::ChariotWarrior, UnitKind::GreatShield,
-        UnitKind::HornedRaider, UnitKind::HornedShip,
+        UnitKind::HornedRaider, UnitKind::HornedShip, UnitKind::King,
     ];
     pub fn def(self) -> &'static UnitDef {
         &UNITS[self as usize]
     }
     /// Peoples train it. The rest are wild, or come uninvited.
     pub fn trained(self) -> bool {
-        !matches!(self, UnitKind::Gazelle | UnitKind::LandRaider) && !self.sea_people()
+        !matches!(self, UnitKind::Gazelle | UnitKind::LandRaider | UnitKind::King) && !self.sea_people()
     }
     /// One of the Sea Peoples, or a ship of theirs.
     pub fn sea_people(self) -> bool {
@@ -272,7 +273,7 @@ const RAIDERS_SHIP: UnitDef = UnitDef {
     cost: [0, 100, 0, 0], era: Era::Great, ..SHIP
 };
 
-static UNITS: [UnitDef; 28] = [
+static UNITS: [UnitDef; 29] = [
     UnitDef { name: "Settler", desc: "Gathers, builds and repairs. The root of everything.", class: Class::Worker, hp: 32,
         speed: spd(115), sight: 6, atk: 3, reload: 32, bonus: &[(Class::Beast, 5)], radius: 260, cost: [50, 0, 0, 0],
         train: 380, from: BuildingKind::Palace, ..BASE },
@@ -343,6 +344,9 @@ static UNITS: [UnitDef; 28] = [
         era: Era::Middle, civ: Some(Civ::Crete), ..BASE },
     UnitDef { name: "Horned Raider", desc: "Of the Sherden, or perhaps the Shekelesh, with a long tapering sword. Nobody knows whence.", ..RAIDER },
     UnitDef { name: "Raiders' Ship", desc: "A bird's head at either end, and ten horned raiders aboard.", ..RAIDERS_SHIP },
+    UnitDef { name: "King", desc: "The king himself in his chariot, with the best team in the land. If he falls, all is lost.", class: Class::Rider, hp: 420,
+        atk: 15, dmg: Dmg::Pierce, range: ONE * 9 / 2, reload: 24, shot: Some(ShotKind::Arrow), armor: [4, 6], speed: spd(195), sight: 10,
+        radius: 400, bonus: &[(Class::Archer, 5)], cost: [0; 4], era: Era::Great, from: BuildingKind::Palace, ..BASE },
 ];
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -363,6 +367,7 @@ pub enum BuildingKind {
     Gate,
     Monument,
     Harbour,
+    Tent,
 }
 
 pub struct BuildingDef {
@@ -387,14 +392,18 @@ const BB: BuildingDef = BuildingDef {
 };
 
 impl BuildingKind {
-    pub const ALL: [BuildingKind; 16] = [
+    pub const ALL: [BuildingKind; 17] = [
         BuildingKind::Palace, BuildingKind::Dwelling, BuildingKind::Granary, BuildingKind::Storehouse, BuildingKind::Field,
         BuildingKind::MusterYard, BuildingKind::BowLodge, BuildingKind::Stables, BuildingKind::Smithy, BuildingKind::Exchange,
         BuildingKind::SiegeYard, BuildingKind::Watchtower, BuildingKind::Palisade, BuildingKind::Gate, BuildingKind::Monument,
-        BuildingKind::Harbour,
+        BuildingKind::Harbour, BuildingKind::Tent,
     ];
     pub fn def(self) -> &'static BuildingDef {
         &BUILDINGS[self as usize]
+    }
+    /// Settlers can raise it. The rest is there from the start.
+    pub fn built(self) -> bool {
+        self != BuildingKind::Tent
     }
     /// Units can walk across it.
     pub fn walkable(self) -> bool {
@@ -408,7 +417,7 @@ impl BuildingKind {
     }
 }
 
-static BUILDINGS: [BuildingDef; 16] = [
+static BUILDINGS: [BuildingDef; 17] = [
     BuildingDef { name: "Palace", desc: "Seat of rule, stores and scribes. Trains settlers, takes every resource.", size: 4, hp: 2400,
         cost: [0, 350, 250, 0], build: 2400, era: Era::Late, sight: 9, pop: 6, atk: 5, range: ONE * 6, armor: [3, 16], drop: 0b1111 },
     BuildingDef { name: "House", desc: "Houses six people.", size: 2, hp: 450, cost: [0, 35, 0, 0], build: 420, sight: 4, pop: 6, ..BB },
@@ -434,6 +443,7 @@ static BUILDINGS: [BuildingDef; 16] = [
         build: 7200, era: Era::Great, sight: 8, armor: [3, 18], ..BB },
     BuildingDef { name: "Harbour", desc: "Built on the shore. Launches ships, mends them, takes in food.", hp: 850, cost: [0, 120, 0, 0], build: 760,
         sight: 8, armor: [1, 12], drop: 0b0001, ..BB },
+    BuildingDef { name: "Royal Tent", desc: "The heart of a camp. Physicians mend whoever rests beside it.", hp: 900, sight: 8, armor: [0, 10], ..BB },
 ];
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]

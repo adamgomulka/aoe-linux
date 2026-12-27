@@ -28,6 +28,12 @@ pub enum Go {
     To(Screen),
     Back,
     Begin,
+    /// Play a story.
+    Tell(Tale, Difficulty),
+    /// Leave for the page of stories, with this one open.
+    Choose(Tale),
+    /// Remember that a story was won.
+    Won(Tale, Difficulty),
     Leave,
     Quit,
     Apply,

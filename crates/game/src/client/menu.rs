@@ -20,6 +20,7 @@ pub fn draw(cx: &mut Cx, s: Screen, setup: &mut Setup, set: &mut Settings, store
     match s {
         Screen::Title => title(cx, store, go),
         Screen::Setup => new_game(cx, setup, go),
+        Screen::Stories => super::tales::page(cx, setup, store, go),
         Screen::Load => load(cx, store, go),
         Screen::Settings => settings(cx, set, rt, go),
         Screen::Help => help(cx, go),
@@ -55,6 +56,9 @@ fn title(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
     }
     if item(cx, "New Game") {
         go.push(Go::To(Screen::Setup));
+    }
+    if item(cx, "Stories") {
+        go.push(Go::To(Screen::Stories));
     }
     if !saves.is_empty() && item(cx, "Load Game") {
         store.rescan();
@@ -293,6 +297,7 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
         ("Wheel", "Zoom"),
         ("Middle drag", "Pull the view"),
         ("[ and ]", "Turn the view; Home resets it"),
+        ("Ctrl + drag", "Select everyone, settlers and the king too"),
         ("Ctrl + 1 to 9", "Make a group; the number recalls it"),
         ("D, with a scout", "Outrunners and Galleys explore by themselves"),
         (".", "Next idle settler or fishing boat"),
@@ -306,7 +311,7 @@ fn help(cx: &mut Cx, go: &mut Vec<Go>) {
     ] {
         cx.text(Font::Bold, 19.0, b, y, OCHRE, k);
         cx.text(Font::Body, 19.0, b + 200.0, y, BONE, d);
-        y += 32.5;
+        y += 31.0;
     }
     if cx.button(R::new(r.x + r.w - 200.0, r.y + r.h - 74.0, 164.0, 50.0), "Back", false) {
         go.push(Go::Back);

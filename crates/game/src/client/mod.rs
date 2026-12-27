@@ -6,6 +6,7 @@ pub mod game;
 pub mod hud;
 pub mod menu;
 pub mod store;
+pub mod tales;
 
 use crate::audio::{Audio, Sfx};
 use crate::render::{gpu::*, ui::*, world::*};
@@ -47,6 +48,7 @@ pub enum Want {
 pub enum Screen {
     Title,
     Setup,
+    Stories,
     Load,
     Settings,
     Help,
@@ -84,6 +86,7 @@ pub struct Client {
 }
 
 pub struct Setup {
+    pub tale: Tale,
     pub civ: Civ,
     pub map: MapKind,
     pub size: i32,
@@ -119,7 +122,7 @@ impl Client {
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
         Client {
             g, r, ui, au, hush: Audio::new(true), io: Io { focus: true, ..Default::default() }, set, store, screen: Screen::Title, back: Screen::Title, game: None, demo: None, demo_rx: None,
-            setup: Setup { civ: Civ::Egypt, map: MapKind::Riverlands, size: 128, foes: 1, level: Difficulty::Steady, reveal: false, collapse: true, seed },
+            setup: Setup { tale: Tale::Qadesh, civ: Civ::Egypt, map: MapKind::Riverlands, size: 128, foes: 1, level: Difficulty::Steady, reveal: false, collapse: true, seed },
             wants: Vec::new(), time: 0.0, timings: false, spots: Vec::new(), frame_ms: [0.0; 120], frame_i: 0, cpu_ms: 0.0, shown_map: 0, maps: 0, notice: None,
         }
     }
@@ -282,8 +285,22 @@ impl Client {
                     }
                     self.screen = s;
                 }
-                Go::Back => self.screen = if matches!(self.screen, Screen::Setup) { Screen::Title } else { self.back },
+                Go::Back => self.screen = if matches!(self.screen, Screen::Setup | Screen::Stories) { Screen::Title } else { self.back },
                 Go::Begin => self.new_game(),
+                Go::Tell(t, l) => {
+                    (self.setup.tale, self.setup.level) = (t, l);
+                    self.start(World::tell(t, l));
+                }
+                Go::Choose(t) => {
+                    self.leave();
+                    self.setup.tale = t;
+                    self.screen = Screen::Stories;
+                }
+                Go::Won(t, l) => {
+                    if let Err(e) = self.store.tell(t, l) {
+                        self.say(format!("Could not note this victory: {e}"));
+                    }
+                }
                 Go::Leave => self.leave(),
                 Go::Quit => self.wants.push(Want::Quit),
                 Go::Apply => {

@@ -141,13 +141,13 @@ impl Ai {
     /// No living rival can be reached on foot.
     fn overseas(&self, w: &World) -> bool {
         let home = Self::ground(w, self.me);
-        (0..w.peoples()).all(|p| p == self.me || w.players[p as usize].defeated || Self::ground(w, p) != home)
+        (0..w.peoples()).all(|p| w.friends(p, self.me) || w.players[p as usize].defeated || Self::ground(w, p) != home)
     }
 
     /// Has anyone else been seen afloat?
     fn sea_foe(&self, w: &World) -> bool {
-        w.bldgs.iter().any(|b| b.owner != self.me && b.kind == BuildingKind::Harbour && w.seen_building(self.me, b))
-            || w.units.iter().any(|u| u.owner != self.me && u.kind.sea() && w.visible(self.me, u.pos))
+        w.bldgs.iter().any(|b| w.foes(self.me, b.owner) && b.kind == BuildingKind::Harbour && w.seen_building(self.me, b))
+            || w.units.iter().any(|u| w.foes(self.me, u.owner) && u.kind.sea() && w.visible(self.me, u.pos))
     }
 
     /// Known fish that boats from a harbour here could work.
@@ -264,7 +264,7 @@ impl Ai {
             };
             let boats = v.netters.len() as i32 + coming(UnitKind::FishingBoat);
             // Boats sent out under enemy bows are timber thrown away: arm first.
-            let raided = w.units.iter().any(|u| u.owner != me && u.owner != GAIA && u.kind.sea() && u.kind.military() && w.visible(me, u.pos) && h.rect().dist(u.pos) < 16 * ONE);
+            let raided = w.units.iter().any(|u| w.foes(me, u.owner) && u.kind.sea() && u.kind.military() && w.visible(me, u.pos) && h.rect().dist(u.pos) < 16 * ONE);
             let nets = if raided { 0 } else { self.fish_near(w, h.rect().center(), 30).min([3, 6, 9][lv]).min(n / 3) };
             let lift = if !overseas || pl.era < Era::Middle { 0 } else { (v.army.len() as i32 / 9 + 1).min([1, 3, 5][lv]) };
             let ships = v.fleet.len() as i32 + [UnitKind::Galley, UnitKind::BoardingShip].into_iter().map(coming).sum::<i32>();
@@ -622,7 +622,7 @@ impl Ai {
         self.wave.extend(ashore);
         // Defence comes first: everyone at home answers a raid.
         let mut threat: Option<(i32, V2, bool)> = None;
-        for u in w.units.iter().filter(|u| u.owner != me && u.owner != GAIA && w.visible(me, u.pos)) {
+        for u in w.units.iter().filter(|u| w.foes(me, u.owner) && w.visible(me, u.pos)) {
             let near = w.bldgs.iter().filter(|b| b.owner == me).map(|b| b.rect().dist(u.pos)).min().unwrap_or(i32::MAX);
             let far = if u.kind.military() { 9 } else { 4 };
             if near < far * ONE && threat.is_none_or(|t| near < t.0) {
@@ -638,7 +638,7 @@ impl Ai {
             // A town with no soldiers defends itself with tools.
             if guard.is_empty() && v.army.is_empty() && !afloat {
                 let mob: Vec<Id> = v.settlers.iter().copied().filter(|s| w.units.get(*s).is_some_and(|u| u.pos.dist(at) < 7 * ONE && !matches!(u.order, Order::Attack { .. }))).take(8).collect();
-                let foe = w.units.iter().filter(|u| u.owner != me && u.owner != GAIA && w.visible(me, u.pos)).min_by_key(|u| (u.pos.dist(at), u.id));
+                let foe = w.units.iter().filter(|u| w.foes(me, u.owner) && w.visible(me, u.pos)).min_by_key(|u| (u.pos.dist(at), u.id));
                 if let Some(f) = foe && !mob.is_empty() {
                     out.push(Cmd::Attack { units: mob, target: Target::Unit(f.id), queue: false });
                 }
@@ -791,7 +791,7 @@ impl Ai {
             .filter_map(|p| w.map.landing(w.region_of(s), c, p))
             .map(|(at, to)| {
                 let (at, to) = (V2::tile(at.0, at.1), V2::tile(to.0, to.1));
-                let guns = w.bldgs.iter().filter(|b| b.owner != self.me && b.kind.def().atk > 0 && w.seen_building(self.me, b) && b.rect().dist(at) < b.kind.def().range + 2 * ONE).count() as i32;
+                let guns = w.bldgs.iter().filter(|b| w.foes(self.me, b.owner) && b.kind.def().atk > 0 && w.seen_building(self.me, b) && b.rect().dist(at) < b.kind.def().range + 2 * ONE).count() as i32;
                 (guns * 40 + (at.dist(aim) + at.dist(s.pos) / 2) / ONE, to)
             })
             .min_by_key(|b| (b.0, b.1.x, b.1.y))
@@ -807,7 +807,7 @@ impl Ai {
         let mine: Vec<V2> = w.units.iter().filter(|u| u.owner == me && u.kind.sea() && !u.kind.military()).map(|u| u.pos)
             .chain(w.bldgs.iter().filter(|b| b.owner == me).map(|b| b.rect().center())).collect();
         let foe = w.units.iter()
-            .filter(|u| u.owner != me && u.owner != GAIA && w.visible(me, u.pos) && w.engages(lead, Rect::sized(u.pos.tx(), u.pos.ty(), 1)))
+            .filter(|u| w.foes(me, u.owner) && w.visible(me, u.pos) && w.engages(lead, Rect::sized(u.pos.tx(), u.pos.ty(), 1)))
             .filter_map(|u| mine.iter().map(|m| m.dist(u.pos)).min().map(|d| (d, u.id, u.pos)))
             .filter(|f| f.0 < 10 * ONE)
             .min_by_key(|f| (f.0, f.1));
@@ -821,7 +821,7 @@ impl Ai {
         }
         self.sortie_next = w.tick + [4000, 2400, 1500][self.level as usize];
         let shore = w.bldgs.iter()
-            .filter(|b| b.owner != me && w.seen_building(me, b) && b.kind != BuildingKind::Palisade && w.engages(lead, b.rect()))
+            .filter(|b| w.foes(me, b.owner) && w.seen_building(me, b) && b.kind != BuildingKind::Palisade && w.engages(lead, b.rect()))
             .min_by_key(|b| (b.rect().dist(lead.pos), b.id))
             .map(|b| b.rect().center());
         let to = shore.or_else(|| {
@@ -845,7 +845,7 @@ impl Ai {
     /// what can be walked to from that region.
     fn pick_aim(&self, w: &World, from: V2, only: Option<u16>) -> Option<V2> {
         let near = |r: Rect| only.is_none_or(|c| w.map.touches(r, c));
-        if let Some((p, _)) = w.monument && p != self.me
+        if let Some((p, _)) = w.monument && w.foes(self.me, p)
             && let Some(b) = w.bldgs.iter().find(|b| b.kind == BuildingKind::Monument && b.owner == p && near(b.rect()))
         {
             return Some(b.rect().center());
@@ -853,7 +853,7 @@ impl Ai {
         let known = w
             .bldgs
             .iter()
-            .filter(|b| b.owner != self.me && w.seen_building(self.me, b) && b.kind != BuildingKind::Palisade && near(b.rect()))
+            .filter(|b| w.foes(self.me, b.owner) && w.seen_building(self.me, b) && b.kind != BuildingKind::Palisade && near(b.rect()))
             .min_by_key(|b| (b.rect().dist(from), b.id))
             .map(|b| b.rect().center());
         known.or_else(|| {

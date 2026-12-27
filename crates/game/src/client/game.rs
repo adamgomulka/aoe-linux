@@ -130,6 +130,10 @@ pub struct Game {
     hungry: f32,
     shake: f32,
     tour: f32,
+    /// How many lines of a story have been spoken, and the one being spoken.
+    pub heard: usize,
+    pub voice: Option<(u8, f32)>,
+    noted: bool,
 }
 
 fn seg_dist(p: Vec2, a: Vec2, b: Vec2) -> f32 {
@@ -148,11 +152,12 @@ impl Game {
         let cam = Camera { at: vec3(at.0, 0.0, at.1), dist: 26.0, yaw: HOME_YAW, pitch: 0.85 };
         let n = w.map.n;
         let saved = w.tick;
+        let heard = w.story.as_ref().map_or(0, |s| s.said.len());
         Game {
             w, me, serial, scene: Scene::new(n), cam, goal: cam, sel: vec![], bsel: None, nsel: None, groups: Default::default(), mode: Mode::Normal, page: Page::Root,
             cmds: vec![], acc: 0.0, speed: 1.0, paused: false, menu: false, notes: vec![], marks: vec![], pings: vec![], drag: None, last_click: (-9.0, None),
             last_group: (0, -9.0), sell: Res::Food, watching: false, outcome: None, idle_i: 0, mini_drag: false, over: false, screen: [1920.0, 1080.0], hover: Hit::Ground,
-            ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, hungry: -99.0, shake: 0.0, tour: 0.0,
+            ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, hungry: -99.0, shake: 0.0, tour: 0.0, heard, voice: None, noted: false,
         }
     }
     pub fn placing(&self) -> bool {
@@ -165,6 +170,13 @@ impl Game {
         }
     }
     pub fn pname(&self, p: u8) -> String {
+        if let Some(d) = self.tale() {
+            return match p.checked_sub(1).and_then(|i| d.sides.get(i as usize)) {
+                _ if p == self.me => "You".into(),
+                Some(n) => n.to_string(),
+                None => "Raiders".into(),
+            };
+        }
         if p == self.w.raiders() {
             return "Raiders".into();
         }
@@ -406,6 +418,24 @@ impl Game {
                     au.play(Sfx::Alarm);
                 }
                 Event::Woe { woe, owner, at } => self.woe(woe, owner, at),
+                Event::Goal { goal, mark } => {
+                    let t = self.tale().map_or("", |d| d.goals[goal as usize].text);
+                    match mark {
+                        story::Mark::Done => {
+                            self.note(format!("Done: {t}"), GOOD);
+                            au.play(Sfx::Learned);
+                        }
+                        story::Mark::Failed => {
+                            self.note(format!("Failed: {t}"), BAD);
+                            au.play(Sfx::Alarm);
+                        }
+                        story::Mark::Open if self.w.tick > TPS => {
+                            self.note(format!("New goal: {t}"), OCHRE);
+                            au.play(Sfx::Omen);
+                        }
+                        _ => {}
+                    }
+                }
                 Event::Explored { owner, .. } if owner == me => self.note("Exploring done: no new ground within reach", GOOD),
                 Event::Defeated { owner } if owner != me => self.note(format!("{} is defeated", self.pname(owner)), OCHRE),
                 Event::Fell { kind, owner, .. } if owner == me && kind != BuildingKind::Palisade => self.note(format!("{} lost", kind.def().name), BAD),
@@ -413,7 +443,7 @@ impl Game {
             }
         }
         if self.outcome.is_none() {
-            let end = if self.w.winner == Some(me) { Some(true) } else if self.w.winner.is_some() || self.w.players[me as usize].defeated { Some(false) } else { None };
+            let end = if self.w.winner.is_some_and(|p| self.w.friends(p, me)) { Some(true) } else if self.w.winner.is_some() || self.w.players[me as usize].defeated { Some(false) } else { None };
             if let Some(won) = end {
                 self.outcome = Some(won);
                 self.clear();
@@ -483,10 +513,19 @@ impl Game {
         self.advance(dt, r, cx.au, cx.time);
         self.tidy();
         self.overlays(cx, r);
+        self.labels(cx);
         cx.mute = modal;
         self.hud(cx, go);
         cx.mute = false;
-        if ended {
+        if self.outcome == Some(true) && !self.noted {
+            self.noted = true;
+            if let Some(s) = &self.w.story {
+                go.push(Go::Won(s.tale, s.level));
+            }
+        }
+        if ended && self.w.story.is_some() {
+            self.epilogue(cx, go);
+        } else if ended {
             self.ending(cx, go);
         } else if self.menu {
             self.pause_menu(cx, go);
@@ -581,7 +620,7 @@ impl Game {
             self.next_idle(cx);
         }
         if cx.key(KeyCode::KeyH) {
-            let halls: Vec<(Id, V2)> = self.w.bldgs.iter().filter(|b| b.owner == self.me && b.kind == BuildingKind::Palace).map(|b| (b.id, b.rect().center())).collect();
+            let halls: Vec<(Id, V2)> = self.w.bldgs.iter().filter(|b| b.owner == self.me && matches!(b.kind, BuildingKind::Palace | BuildingKind::Tent)).map(|b| (b.id, b.rect().center())).collect();
             if let Some((id, at)) = halls.iter().position(|h| Some(h.0) == self.bsel).map(|i| halls[(i + 1) % halls.len()]).or(halls.first().copied()) {
                 self.clear();
                 self.bsel = Some(id);
@@ -735,6 +774,10 @@ impl Game {
         if found.is_empty() {
             return;
         }
+        // A king is not swept off to battle by accident.
+        if !cx.ctrl && found.len() > 1 {
+            found.retain(|f| self.w.units.get(f.0).unwrap().kind != UnitKind::King);
+        }
         // A sweep over a mixed crowd means the soldiers, unless a lone guard stands among
         // many settlers. Hold Ctrl for everyone.
         let arms = found.iter().filter(|f| f.1).count();
@@ -847,12 +890,12 @@ impl Game {
         let (cmd, to, color) = match hit {
             Hit::Unit(id) => {
                 let u = self.w.units.get(id).unwrap();
-                if u.owner == self.me { (Cmd::Move { units, to: at, attack: false, queue }, at, GOOD) } else { (Cmd::Attack { units, target: Target::Unit(id), queue }, u.pos, BAD) }
+                if self.w.friends(u.owner, self.me) { (Cmd::Move { units, to: at, attack: false, queue }, at, GOOD) } else { (Cmd::Attack { units, target: Target::Unit(id), queue }, u.pos, BAD) }
             }
             Hit::Building(id) => {
                 let b = self.w.bldgs.get(id).unwrap();
                 let c = b.rect().center();
-                if b.owner == self.me { (Cmd::Work { units, building: id, queue }, c, GOOD) } else { (Cmd::Attack { units, target: Target::Building(id), queue }, c, BAD) }
+                if b.owner == self.me { (Cmd::Work { units, building: id, queue }, c, GOOD) } else if self.w.friends(b.owner, self.me) { (Cmd::Move { units, to: at, attack: false, queue }, at, GOOD) } else { (Cmd::Attack { units, target: Target::Building(id), queue }, c, BAD) }
             }
             Hit::Node(n) => (Cmd::Gather { units, node: n, queue }, self.w.map.nodes[n as usize].pos(), GOOD),
             Hit::Ground => (Cmd::Move { units, to: at, attack: false, queue }, at, GOOD),
@@ -878,8 +921,8 @@ impl Game {
     fn strike(&mut self, cx: &mut Cx, hit: Hit, at: V2) {
         let units = self.mine();
         let foe = match hit {
-            Hit::Unit(i) => self.w.units.get(i).filter(|u| u.owner != self.me).map(|u| Target::Unit(u.id)),
-            Hit::Building(i) => self.w.bldgs.get(i).filter(|b| b.owner != self.me).map(|b| Target::Building(b.id)),
+            Hit::Unit(i) => self.w.units.get(i).filter(|u| !self.w.friends(u.owner, self.me)).map(|u| Target::Unit(u.id)),
+            Hit::Building(i) => self.w.bldgs.get(i).filter(|b| !self.w.friends(b.owner, self.me)).map(|b| Target::Building(b.id)),
             _ => None,
         };
         self.cmds.push(match foe {
@@ -935,11 +978,17 @@ impl Game {
                         v.push(c);
                     }
                     v.push(cell(6, M::Prop(Prop::Stop), "Stop", "Drop every order.", Act::Stop));
-                    v.push(cell(14, M::Prop(Prop::Bin), "Dismiss", "Send one selected unit away for good.", Act::Delete));
+                    if !mine.iter().filter_map(|i| self.w.units.get(*i)).any(|u| u.kind == UnitKind::King) {
+                        v.push(cell(14, M::Prop(Prop::Bin), "Dismiss", "Send one selected unit away for good.", Act::Delete));
+                    }
                     &[]
                 }
             };
             for (i, k) in list.iter().enumerate() {
+                // A story ends in its own way, not with a temple.
+                if *k == BuildingKind::Monument && self.w.story.is_some() {
+                    continue;
+                }
                 let d = k.def();
                 let mut c = cell(i, M::Building(*k, late), d.name, d.desc, Act::Place(*k));
                 c.cost = Some(self.w.building_cost(self.me, *k));
@@ -1000,6 +1049,9 @@ impl Game {
                     }
                 }
             }
+        }
+        if b.kind == BuildingKind::Tent {
+            return v;
         }
         v.push(cell(14, M::Prop(Prop::Bin), if b.done { "Demolish" } else { "Cancel building" }, if b.done { "Pull this building down." } else { "Stop work and recover most of the cost." }, Act::Delete));
         v
@@ -1090,9 +1142,20 @@ impl Game {
         self.scene.decals.push(Decal { pos: [x, z], size: [s, s], color: c, kind: 1, a: if fill > 0.0 { 0.05 } else { 0.1 }, b: fill, c: lift });
     }
     fn hue(&self, owner: u8) -> Rgba {
-        if owner == self.me { [0.95, 0.90, 0.70, 0.95] } else if owner == GAIA { [0.9, 0.7, 0.25, 0.9] } else { [0.95, 0.22, 0.10, 0.95] }
+        if owner == self.me { [0.95, 0.90, 0.70, 0.95] } else if owner == GAIA { [0.9, 0.7, 0.25, 0.9] } else if self.w.friends(owner, self.me) { [0.45, 0.80, 0.55, 0.95] } else { [0.95, 0.22, 0.10, 0.95] }
     }
     fn adorn(&mut self, r: &World3d) {
+        // Stones around the places that matter in a story.
+        let places: Vec<(V2, i32)> = self.w.story.iter().flat_map(|s| s.places.iter().map(|p| (p.at, p.r))).collect();
+        for (at, r) in places {
+            let (x, z) = at.to_f32();
+            let n = (r * 5).clamp(12, 90);
+            for i in 0..n {
+                let a = i as f32 / n as f32 * std::f32::consts::TAU + self.now * 0.02;
+                let glow = 0.45 + 0.25 * (self.now * 1.6 - i as f32 * 0.25).sin();
+                self.scene.decals.push(Decal { pos: [x + a.cos() * r as f32, z + a.sin() * r as f32], size: [0.22, 0.22], color: [0.95, 0.75, 0.30, glow], kind: 3, a: 0.0, b: 0.0, c: 0.0 });
+            }
+        }
         let hover = match self.hover {
             Hit::Unit(i) if !self.sel.contains(&i) => Some(i),
             _ => None,

@@ -70,6 +70,8 @@ pub enum Triumph {
     Temple,
     /// The strongest people still standing when the collapse was over.
     Endured,
+    /// A story reached its end.
+    Told,
 }
 
 impl World {
@@ -350,17 +352,24 @@ impl World {
     /// Raiders go from one building to the next; emptied ships hunt along the coast.
     fn drive_raiders(&mut self) {
         let who = self.raiders();
-        let idle: Vec<(Id, V2, bool)> = self.units.iter().filter(|u| u.owner == who && u.idle() && u.hp > 0).map(|u| (u.id, u.pos, u.kind.sea())).collect();
+        self.hunt(who, |_| true);
+    }
+
+    /// Send a seat's idle soldiers, those that `may` go, against whatever foe is nearest.
+    pub(crate) fn hunt(&mut self, who: u8, may: impl Fn(&crate::units::Unit) -> bool) {
+        let idle: Vec<(Id, V2, bool)> = self.units.iter().filter(|u| u.owner == who && u.kind.military() && u.idle() && u.hp > 0 && may(u)).map(|u| (u.id, u.pos, u.kind.sea())).collect();
         let mut out = Vec::new();
+        // In a story every ship has come for someone, however far off.
+        let reach = if self.story.is_some() { i32::MAX } else { 24 * ONE };
         for (id, at, sea) in idle {
             let c = self.region_of(self.units.get(id).unwrap());
             let prey = if sea {
-                let ships = self.units.iter().filter(|u| u.owner < who && u.kind.sea() && u.hp > 0 && self.region_of(u) == c).map(|u| u.pos);
-                let ports = self.bldgs.iter().filter(|b| b.owner < who && b.kind == BuildingKind::Harbour && self.map.borders(true, b.rect(), c)).map(|b| b.rect().center());
-                ships.chain(ports).filter(|p| p.dist(at) < 24 * ONE).min_by_key(|p| p.dist2(at))
+                let ships = self.units.iter().filter(|u| self.foes(who, u.owner) && u.kind.sea() && u.hp > 0 && self.region_of(u) == c).map(|u| u.pos);
+                let ports = self.bldgs.iter().filter(|b| self.foes(who, b.owner) && b.kind == BuildingKind::Harbour && self.map.borders(true, b.rect(), c)).map(|b| b.rect().center());
+                ships.chain(ports).filter(|p| p.dist(at) < reach).min_by_key(|p| p.dist2(at))
             } else {
-                let homes = self.bldgs.iter().filter(|b| b.owner < who && b.kind != BuildingKind::Palisade && self.map.touches(b.rect(), c)).map(|b| b.rect().center());
-                homes.min_by_key(|p| p.dist2(at)).or_else(|| self.units.iter().filter(|u| u.owner < who && !u.kind.sea() && self.region_of(u) == c).map(|u| u.pos).min_by_key(|p| p.dist2(at)))
+                let homes = self.bldgs.iter().filter(|b| self.foes(who, b.owner) && b.kind != BuildingKind::Palisade && self.map.touches(b.rect(), c)).map(|b| b.rect().center());
+                homes.min_by_key(|p| p.dist2(at)).or_else(|| self.units.iter().filter(|u| self.foes(who, u.owner) && !u.kind.sea() && self.region_of(u) == c).map(|u| u.pos).min_by_key(|p| p.dist2(at)))
             };
             if let Some(to) = prey {
                 out.push(Cmd::Move { units: vec![id], to, attack: true, queue: false });

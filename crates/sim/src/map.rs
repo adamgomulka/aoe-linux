@@ -104,7 +104,7 @@ impl MapKind {
 pub const B_TERRAIN: u8 = 1;
 pub const B_NODE: u8 = 2;
 pub const B_BUILDING: u8 = 4;
-/// Blocked for everyone except the gate's owner.
+/// Blocked for everyone except the gate's owner and their allies.
 pub const B_GATE: u8 = 8;
 pub const NONE: u32 = u32::MAX;
 /// Smallest water worth a harbour, in tiles.
@@ -140,6 +140,9 @@ pub struct Map {
     pub sea_size: Vec<u32>,
     #[serde(skip)]
     pub sea_ok: bool,
+    /// Copy of `World::pacts`: whose gates open for whom.
+    #[serde(skip)]
+    pub pacts: [u8; 8],
 }
 
 /// Room a ship keeps from the next one along a shore.
@@ -158,7 +161,7 @@ impl Map {
         }
         let i = self.at(x, y);
         let b = self.block[i];
-        b == 0 || (b == B_GATE && self.gate[i] == who)
+        b == 0 || (b == B_GATE && crate::world::allied(&self.pacts, self.gate[i], who))
     }
     pub fn wet(&self, x: i32, y: i32) -> bool {
         self.terrain[self.at(x, y)] as u8 >= Terrain::Shallow as u8
@@ -235,6 +238,25 @@ impl Map {
             self.comp_ok = false;
         }
         Some(id)
+    }
+    /// Lay `count` deposits close together, on the nearest ground that will take them.
+    pub fn patch(&mut self, kind: NodeKind, x: i32, y: i32, count: usize) {
+        let spots: Vec<(i32, i32)> = (0..14)
+            .flat_map(|r| crate::cmd::ring(x, y, r))
+            .filter(|(a, b)| if kind.sea() { (a + b) % 2 == 0 && self.free(true, *a, *b, 255) } else { self.buildable(*a, *b) })
+            .take(count)
+            .collect();
+        for (a, b) in spots {
+            self.add_node(kind, a, b);
+        }
+    }
+    /// Take away whatever grows or lies on some ground.
+    pub fn clear(&mut self, r: Rect) {
+        for (x, y) in r.tiles() {
+            if self.inside(x, y) && self.node_at[self.at(x, y)] != NONE {
+                self.drop_node(self.node_at[self.at(x, y)]);
+            }
+        }
     }
     pub fn drop_node(&mut self, id: u32) {
         let (x, y) = (self.nodes[id as usize].x, self.nodes[id as usize].y);
@@ -408,10 +430,9 @@ impl Noise {
     }
 }
 
-pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
-    let mut rng = Rng(seed ^ 0xC1A7_C209);
+fn blank(kind: MapKind, n: i32) -> Map {
     let nn = (n * n) as usize;
-    let mut m = Map {
+    Map {
         n, kind,
         terrain: vec![Terrain::Grass; nn],
         height: vec![0; ((n + 1) * (n + 1)) as usize],
@@ -428,7 +449,107 @@ pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
         sea: Vec::new(),
         sea_size: Vec::new(),
         sea_ok: false,
+        pacts: [0; 8],
+    }
+}
+
+/// Ground for a wetness (0 is the waterline, 0.42 the edge of the deep) and a tone from bare to lush.
+fn soil(w: f32, tone: f32) -> Terrain {
+    if w > 0.42 {
+        Terrain::Water
+    } else if w > 0.0 {
+        Terrain::Shallow
+    } else if w > -0.45 {
+        Terrain::Sand
+    } else if tone > 0.58 {
+        Terrain::Meadow
+    } else if tone < 0.36 {
+        Terrain::Dirt
+    } else {
+        Terrain::Grass
+    }
+}
+
+/// A land drawn by hand. Each function takes a place in tiles.
+pub struct Plan<'a> {
+    /// Tiles inside the waterline, negative on dry land.
+    pub wet: &'a dyn Fn(f32, f32) -> f32,
+    /// Shallows that can be waded, whatever the depth around them.
+    pub fords: &'a [(f32, f32, f32)],
+    /// Height of the hills, in tiles.
+    pub hill: &'a dyn Fn(f32, f32) -> f32,
+    /// 0 for open ground to 1 for thick forest.
+    pub wood: &'a dyn Fn(f32, f32) -> f32,
+    /// 0 for desert, 0.5 for grassland, 1 for meadows.
+    pub lush: &'a dyn Fn(f32, f32) -> f32,
+}
+
+/// Distance from a point to a line through several.
+pub fn away(x: f32, y: f32, line: &[(f32, f32)]) -> f32 {
+    line.windows(2)
+        .map(|s| {
+            let ((ax, ay), (bx, by)) = (s[0], s[1]);
+            let (dx, dy) = (bx - ax, by - ay);
+            let t = (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy).max(1e-6)).clamp(0.0, 1.0);
+            ((x - ax - dx * t).powi(2) + (y - ay - dy * t).powi(2)).sqrt()
+        })
+        .fold(f32::MAX, f32::min)
+}
+
+/// Turn a plan into a land. Banks and woods wander a little, so nothing looks ruled.
+pub fn draw(kind: MapKind, n: i32, seed: u64, plan: &Plan) -> Map {
+    let mut rng = Rng(seed ^ 0xD4A_317E);
+    let mut m = blank(kind, n);
+    let (n_x, n_y, n_wood, n_tone, n_hill) = (Noise(rng.next()), Noise(rng.next()), Noise(rng.next()), Noise(rng.next()), Noise(rng.next()));
+    let wet = |x: f32, y: f32| {
+        let (dx, dy) = ((n_x.fbm(x * 0.11, y * 0.11) - 0.5) * 5.0, (n_y.fbm(x * 0.11, y * 0.11) - 0.5) * 5.0);
+        let w = (plan.wet)(x + dx, y + dy);
+        // Banks shelve quickly: half a tile of shallows, then the deep.
+        let w = if w > 0.0 { w * 0.8 } else { w * 0.5 };
+        let ford = plan.fords.iter().any(|f| (x - f.0).powi(2) + (y - f.1).powi(2) < f.2 * f.2);
+        if ford { w.min(0.3) } else { w }
     };
+    for y in 0..n {
+        for x in 0..n {
+            let (i, fx, fy) = ((y * n + x) as usize, x as f32 + 0.5, y as f32 + 0.5);
+            let tone = (n_tone.fbm(fx * 0.06, fy * 0.06) - 0.5) * 0.7 + 0.25 + 0.44 * (plan.lush)(fx, fy);
+            m.terrain[i] = soil(wet(fx, fy), tone);
+            if m.terrain[i] == Terrain::Water {
+                m.block[i] = B_TERRAIN;
+            }
+        }
+    }
+    for y in 0..=n {
+        for x in 0..=n {
+            let (fx, fy) = (x as f32, y as f32);
+            let w = wet(fx, fy);
+            let roll = (n_hill.fbm(fx * 0.07, fy * 0.07) - 0.35).max(0.0) * 1.6;
+            let rise = (plan.hill)(fx, fy).max(0.0);
+            let h = (roll + rise * (0.75 + 0.5 * n_hill.fbm(fx * 0.15 + 40.0, fy * 0.15))) * ((-w - 0.2) / 2.4).clamp(0.0, 1.0);
+            let h = if w > -0.2 { -((w + 0.2) * 1.1).min(1.15) } else { h };
+            m.height[(y * (n + 1) + x) as usize] = (h * 64.0) as i16;
+        }
+    }
+    for y in 1..n - 1 {
+        for x in 1..n - 1 {
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let d = (plan.wood)(fx, fy);
+            if d > 0.0 && m.buildable(x, y) {
+                let edge = (n_wood.fbm(fx * 0.09, fy * 0.09) - (0.86 - 0.62 * d)) * 12.0;
+                if edge > 0.0 && rng.unit() < edge.min(0.62 + 0.36 * d) {
+                    m.add_node(NodeKind::Tree, x, y);
+                }
+            }
+        }
+    }
+    m.refresh_comp();
+    m
+}
+
+pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
+    let mut rng = Rng(seed ^ 0xC1A7_C209);
+    let nn = (n * n) as usize;
+    let mut m = blank(kind, n);
     let (n_wet, n_wood, n_tone, n_hill) = (Noise(rng.next()), Noise(rng.next()), Noise(rng.next()), Noise(rng.next()));
 
     // Starts sit on a ring so nobody is favoured.
@@ -486,19 +607,7 @@ pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
             }
             wet[i] = w;
             let tone = n_tone.fbm(x as f32 * 0.06, y as f32 * 0.06);
-            m.terrain[i] = if w > 0.42 {
-                Terrain::Water
-            } else if w > 0.0 {
-                Terrain::Shallow
-            } else if w > -0.45 {
-                Terrain::Sand
-            } else if tone > 0.58 {
-                Terrain::Meadow
-            } else if tone < 0.36 {
-                Terrain::Dirt
-            } else {
-                Terrain::Grass
-            };
+            m.terrain[i] = soil(w, tone);
         }
     }
     // Fords across the river: turn deep water to shallows in a few bands.

@@ -12,6 +12,7 @@ pub mod map;
 pub mod math;
 pub mod path;
 pub mod pool;
+pub mod story;
 pub mod units;
 pub mod world;
 
@@ -21,6 +22,7 @@ pub use fall::{Sky, Triumph, Woe};
 pub use map::{Map, MapKind, Node, NodeKind, Terrain};
 pub use math::{ONE, Rng, V2};
 pub use pool::{Id, Pool};
+pub use story::{Mark, Story, Tale};
 pub use world::*;
 
 /// Simulation steps per second.

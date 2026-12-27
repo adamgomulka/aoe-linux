@@ -70,7 +70,7 @@ impl World {
                 }
             }
             Cmd::Attack { units, target, queue } => {
-                if self.target_owner(target).is_none_or(|o| o == p) || !self.target_seen(p, target) {
+                if self.target_owner(target).is_none_or(|o| self.friends(o, p)) || !self.target_seen(p, target) {
                     return;
                 }
                 for id in self.own_units(p, &units) {
@@ -210,12 +210,12 @@ impl World {
                 }
             }
             Cmd::DeleteUnit { unit } => {
-                if self.units.get(unit).is_some_and(|u| u.owner == p) {
+                if self.units.get(unit).is_some_and(|u| u.owner == p && u.kind != UnitKind::King) {
                     self.units.get_mut(unit).unwrap().hp = 0;
                 }
             }
             Cmd::DeleteBuilding { building } => {
-                if let Some(b) = self.bldgs.get_mut(building).filter(|b| b.owner == p) {
+                if let Some(b) = self.bldgs.get_mut(building).filter(|b| b.owner == p && b.kind != BuildingKind::Tent) {
                     let (done, kind) = (b.done, b.kind);
                     b.hp = 0;
                     if !done {

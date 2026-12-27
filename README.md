@@ -39,6 +39,24 @@ cargo run --release
 - **A Great Temple.** Raise one in the Age of Great Kings and hold it for eight minutes.
 - **Endurance.** Be the strongest people still standing when the collapse is over.
 
+### Stories
+
+![Hittite chariots reach the wall of shields around the pharaoh's camp](docs/qadesh.jpg)
+
+Besides open matches there are stories, each a single battle or season that really happened, with
+goals, people who speak, and events that come when they came:
+
+| Story | When | You are | What you must do |
+|---|---|---|---|
+| **The Battle of Qadesh** | 1274 BC | Ramses II | Hold the camp against the chariots until help comes |
+| **The Last Days of Ugarit** | About 1190 BC | King Ammurapi | Bring your people away by sea before the city falls |
+| **The Eighth Year** | 1177 BC | Ramses III | Stop the Sea Peoples by land and at the river mouths |
+| **Over Mount Kashiari** | About 1114 BC | Tiglath-Pileser I | Beat five kings and live off the plunder |
+
+Each can be played at three levels, and ends with what is known of how it really went. Your king
+fights well and must not fall. Dragging a box round your army leaves him out of it, so that he does
+not charge with the rest. Hold Ctrl as you drag to take him along.
+
 ### First steps
 
 1. Select settlers and right-click berries, trees, clay pits or copper veins.
@@ -104,7 +122,7 @@ menu turns it all off.
 
 | Input | Action |
 |---|---|
-| Left click, drag | Select; double-click selects all of a kind |
+| Left click, drag | Select; double-click selects all of a kind; Ctrl + drag takes the king too |
 | Right click | Move, gather, attack, build, board, land, set the rally point |
 | Shift + order | Queue orders; train five at once |
 | Q W E R T, A S D F G, Z X C V | Command buttons, by position on the grid |

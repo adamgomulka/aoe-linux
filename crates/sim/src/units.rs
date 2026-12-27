@@ -236,7 +236,7 @@ impl World {
         let (sea, c) = (u.kind.sea(), self.region_of(u));
         if !siege {
             self.near(u.pos, r, |o| {
-                if o.owner != u.owner && o.owner != GAIA && o.hp > 0 && self.visible(u.owner, o.pos) {
+                if self.foes(u.owner, o.owner) && o.hp > 0 && self.visible(u.owner, o.pos) {
                     let (x, y) = (o.pos.tx(), o.pos.ty());
                     if self.map.region(sea, x, y) != c && !self.engages(u, Rect::sized(x, y, 1)) {
                         return;
@@ -251,7 +251,7 @@ impl World {
         }
         if best.is_none() {
             for b in self.bldgs.iter() {
-                if b.owner != u.owner && b.hp > 0 && b.kind != BuildingKind::Palisade {
+                if self.foes(u.owner, b.owner) && b.hp > 0 && b.kind != BuildingKind::Palisade {
                     let d = b.rect().dist(u.pos) as i64;
                     if d <= r as i64 && self.seen_building(u.owner, b) && self.engages(u, b.rect()) {
                         let armed = if b.kind.def().atk > 0 { 2 } else { 3 };
@@ -270,13 +270,13 @@ impl World {
         let d = u.kind.def();
         let (range, goal, at) = match target {
             Target::Unit(id) => match self.units.get(id) {
-                Some(t) if t.hp > 0 && t.owner != u.owner && (t.owner == GAIA || self.visible(u.owner, t.pos)) => {
+                Some(t) if t.hp > 0 && !self.friends(t.owner, u.owner) && (t.owner == GAIA || self.visible(u.owner, t.pos)) => {
                     (t.pos.dist(u.pos) - t.kind.def().radius - d.radius, Goal::Point(t.pos), t.pos)
                 }
                 _ => return self.fight_over(u, home, Some(target)),
             },
             Target::Building(id) => match self.bldgs.get(id) {
-                Some(b) if b.hp > 0 && b.owner != u.owner => {
+                Some(b) if b.hp > 0 && !self.friends(b.owner, u.owner) => {
                     let r = b.rect();
                     (r.dist(u.pos) - d.radius, Goal::Touch(r), r.center())
                 }
@@ -542,12 +542,12 @@ impl World {
         let mut danger: Vec<(V2, i32)> = self
             .bldgs
             .iter()
-            .filter(|b| b.owner != u.owner && b.done && b.kind.def().atk > 0 && self.seen_building(u.owner, b))
+            .filter(|b| self.foes(u.owner, b.owner) && b.done && b.kind.def().atk > 0 && self.seen_building(u.owner, b))
             .map(|b| (b.rect().center(), b.kind.def().range + (b.kind.def().size + 5) * ONE / 2))
             .collect();
         let fixed = danger.len();
         self.near(u.pos, (d.sight + 4) * ONE, |o| {
-            if o.owner != u.owner && o.owner != GAIA && o.kind.military() && o.hp > 0 && self.visible(u.owner, o.pos) {
+            if self.foes(u.owner, o.owner) && o.kind.military() && o.hp > 0 && self.visible(u.owner, o.pos) {
                 let fast = o.kind.def().speed * 10 > d.speed * 8 && o.kind.sea() == u.kind.sea();
                 danger.push((o.pos, o.kind.def().range + if fast { 6 } else { 3 } * ONE));
             }
