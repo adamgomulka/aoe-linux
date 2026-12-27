@@ -4,10 +4,13 @@ use super::reel::{REEL_TAG, Reel};
 use crate::net::RULES;
 use crate::render::world::Shadows;
 use cc_sim::{Difficulty, Tale, World};
-use cc_sim::world::SAVE_TAG;
+use cc_sim::world::{SAVE_TAG, seal};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
+
+/// Ends every file that carries a fingerprint of itself.
+const SEAL: &[u8; 8] = b"CCSEALED";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -108,14 +111,14 @@ impl Store {
                 std::fs::rename(&p, to).map_err(|e| e.to_string())?;
             }
         }
-        put(&p, &Reel::pack(w, reel))
+        put(&p, &sealed(Reel::pack(w, reel)))
     }
     /// Keep a finished match, and let go of the oldest when there are many.
     pub fn shelve(&mut self, w: &World, r: &Reel) -> Result<(), String> {
         self.played = None;
         let how = if r.won == Some(true) { "won" } else { "lost" };
         let name = fresh(&self.shelf, &format!("{}, {how} after {} min", title(w, r.me), w.tick / cc_sim::TPS / 60), "ccmatch");
-        put(&self.shelf.join(format!("{name}.ccmatch")), &r.save())?;
+        put(&self.shelf.join(format!("{name}.ccmatch")), &sealed(r.save()))?;
         for old in self.matches().iter().skip(SHELF) {
             std::fs::remove_file(&old.path).map_err(|e| e.to_string())?;
         }
@@ -138,9 +141,14 @@ impl Store {
     }
     pub fn load(&self, p: &Path) -> Result<(World, Option<Reel>), String> {
         let b = std::fs::read(p).map_err(|e| e.to_string())?;
-        let w = World::load(&b)?;
-        let r = Reel::unpack(&b, &w);
+        let b = opened(&b)?;
+        let w = World::load(b)?;
+        let r = Reel::unpack(b, &w);
         Ok((w, r))
+    }
+    /// A finished match, to be watched again.
+    pub fn reel(&self, p: &Path) -> Result<Reel, String> {
+        Reel::load(opened(&std::fs::read(p).map_err(|e| e.to_string())?)?)
     }
     pub fn forget(&mut self, p: &Path) -> Result<(), String> {
         self.rescan();
@@ -201,6 +209,21 @@ fn foreign(p: &Path) -> bool {
 fn other_rules(p: &Path) -> bool {
     let mut b = [0; 16];
     std::fs::File::open(p).is_ok_and(|mut f| f.read_exact(&mut b).is_err() || b[..8] != *REEL_TAG || b[8..] != RULES.to_le_bytes())
+}
+
+/// Like the clay around a tablet: a fingerprint of the contents, and a word to know it by.
+fn sealed(mut b: Vec<u8>) -> Vec<u8> {
+    b.extend(seal(&b).to_le_bytes());
+    b.extend(SEAL);
+    b
+}
+/// What is under the seal, if nobody has touched it. Older files have none, and are taken as they are.
+fn opened(b: &[u8]) -> Result<&[u8], String> {
+    match b.strip_suffix(&SEAL[..]).and_then(|b| b.split_last_chunk::<8>()) {
+        Some((b, s)) if seal(b).to_le_bytes() == *s => Ok(b),
+        Some(_) => Err("the file is damaged".into()),
+        None => Ok(b),
+    }
 }
 
 /// Write beside the target, then swap, so a crash never leaves half a file.

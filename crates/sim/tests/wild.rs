@@ -106,3 +106,47 @@ fn nobody_can_break_a_match() {
     }).collect();
     assert!(bad.is_empty(), "{} of {n}\n{}", bad.len(), bad.join("\n"));
 }
+
+/// A world with a few bytes changed, cut short or made longer.
+fn spoil(r: &mut Rng, b: &[u8]) -> Vec<u8> {
+    let mut b = b.to_vec();
+    match r.below(4) {
+        0 => b.truncate(r.below(b.len() as i32) as usize),
+        1 => {
+            let at = r.below(b.len() as i32) as usize;
+            let end = (at + 1 + r.below(40) as usize).min(b.len());
+            b.drain(at..end);
+        }
+        k => for _ in 0..[1, 12][k as usize - 2] {
+            // Half of them near the end, where the people are, not the wide land.
+            let from = if r.below(2) == 0 { 8 } else { b.len() as i32 * 9 / 10 };
+            let at = r.range(from, b.len() as i32 - 1) as usize;
+            b[at] = r.below(256) as u8;
+        },
+    }
+    b
+}
+
+/// Whatever became of a file on its way, opening it gives a world or an error.
+#[test]
+fn a_damaged_world_is_turned_away() {
+    let many = std::env::var("CC_WILD").ok().and_then(|n| n.parse().ok()).unwrap_or(4u64);
+    let bad: Vec<String> = (0..many).into_par_iter().filter_map(|k| {
+        let (name, mut w) = begin(k);
+        for _ in 0..600 {
+            w.step(&[]);
+        }
+        let (b, mut r, mut open) = (w.save(), Rng(k + 5), 0);
+        assert_eq!(World::load(&b).map(|w| w.hash()), Ok(w.hash()), "{name}: undamaged, and does not open");
+        for i in 0..150 {
+            let s = spoil(&mut r, &b);
+            match std::panic::catch_unwind(|| World::load(&s).is_ok()) {
+                Ok(o) => open += o as i32,
+                Err(_) => return Some(format!("{name}, the {i}th")),
+            }
+        }
+        eprintln!("{name}: {open} of 150 open all the same");
+        None
+    }).collect();
+    assert!(bad.is_empty(), "{bad:#?}");
+}

@@ -416,13 +416,15 @@ impl Guest {
             match s {
                 Say::Sorry(Refusal::Full) => self.failed = Some("That table is full".into()),
                 Say::Sorry(Refusal::Version) => self.failed = Some("The host plays another version of the game".into()),
-                Say::Table { table, seat } => (self.table, self.seat) = (Some(table), seat),
+                Say::Table { table, seat } => if (seat as usize) < table.people.len() && table.people.len() <= MAX_PLAYERS {
+                    (self.table, self.seat) = (Some(table), seat);
+                },
                 Say::Begin { seat, world } => match World::load(&world) {
                     Ok(w) if (seat as usize) < w.cfg.seats.len() => (self.begun, self.seat) = (Some(w), seat),
                     _ => self.failed = Some("The host sent a world that does not open".into()),
                 },
                 Say::Turn(t) => self.turns.push_back(t),
-                Say::Pace { paused, speed } => (self.paused, self.speed) = (paused, speed.clamp(0.1, 10.0)),
+                Say::Pace { paused, speed } if speed.is_finite() => (self.paused, self.speed) = (paused, speed.clamp(0.1, 10.0)),
                 Say::World(b) => if let Ok(w) = World::load(&b) {
                     // Turns that came before it are part of it.
                     self.turns.clear();
@@ -824,6 +826,29 @@ mod tests {
             });
             let f = mine.unwrap();
             assert_eq!((f.civ, f.map, f.foreign), (Civ::Crete, MapKind::Riverlands, false));
+        }
+        // A host who talks nonsense: whatever a guest makes of it, it goes on running.
+        let mut r = Rng(11);
+        let table = Say::Table { table: h.table.clone(), seat: 1 };
+        let real: Vec<Arc<[u8]>> = [table, Say::Begin { seat: 1, world: Table::new(Civ::Egypt).world(3).save() }, Say::Pace { paused: false, speed: f32::NAN }, Say::Turn(vec![(9, Cmd::Alarm)])].iter().map(Link::pack).collect();
+        for k in 0..40 {
+            let liar = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let mut g = Guest::join(&format!("127.0.0.1:{}", liar.local_addr().unwrap().port()), Civ::Egypt);
+            let (mut s, _) = liar.accept().unwrap();
+            for _ in 0..4 {
+                let mut b = real[r.below(4) as usize].to_vec();
+                for _ in 0..k % 4 {
+                    let at = r.range(4, b.len() as i32 - 1) as usize;
+                    b[at] = r.below(256) as u8;
+                }
+                let _ = s.write_all(&b);
+            }
+            let _ = s.shutdown(Shutdown::Write);
+            wait_for("the end of it", || {
+                g.wait();
+                g.failed.is_some() || g.begun.is_some()
+            });
+            assert!(g.speed.is_finite() && g.table.is_none_or(|t| t.people.len() <= MAX_PLAYERS));
         }
         // Calls that are not calls.
         let from = SocketAddr::from((Ipv4Addr::LOCALHOST, 9));

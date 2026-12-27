@@ -447,7 +447,7 @@ impl Client {
                         self.screen(r);
                     }
                 }
-                Go::Watch(p) => match std::fs::read(&p).map_err(|e| e.to_string()).and_then(|b| Reel::load(&b)) {
+                Go::Watch(p) => match self.store.reel(&p) {
                     Ok(r) => self.screen(r),
                     Err(e) => self.say(format!("Could not show this match: {e}")),
                 },

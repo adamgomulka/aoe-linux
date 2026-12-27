@@ -1252,19 +1252,56 @@ impl World {
         // Fields added since this save was made start out empty.
         let body = [body, &[0; 64]].concat();
         let mut w: World = postcard::from_bytes(&body).map_err(|e| format!("damaged save: {e}"))?;
+        w.whole().map_err(|e| format!("damaged save: {e}"))?;
         w.map.pacts = w.pacts;
         w.map.refresh_comp();
         w.index_units();
         w.list_drops();
         Ok(w)
     }
+    /// Do the parts fit together? What everything else takes for granted, whoever sent this world.
+    fn whole(&self) -> Result<(), &'static str> {
+        let (m, seats) = (&self.map, self.cfg.seats.len());
+        if !(16..=512).contains(&m.n) {
+            return Err("no such land");
+        }
+        let nn = (m.n * m.n) as usize;
+        let layers = [m.terrain.len(), m.block.len(), m.gate.len(), m.node_at.len(), m.bld_at.len()];
+        if layers.iter().any(|l| *l != nn) || m.height.len() != ((m.n + 1) * (m.n + 1)) as usize {
+            return Err("a land with holes in it");
+        }
+        if m.node_at.iter().any(|k| *k != map::NONE && *k as usize >= m.nodes.len()) {
+            return Err("something grows there that is not");
+        }
+        // The raiders come last, and nobody thinks for them.
+        if !(1..=MAX_PLAYERS).contains(&seats) || self.ais.len() != seats || self.players.len() != seats + 1 || self.players.iter().any(|p| p.sight.len() != nn) {
+            return Err("people are missing");
+        }
+        let known = |o: u8| (o as usize) <= seats || o == GAIA;
+        let here = |p: V2| m.inside(p.tx(), p.ty());
+        if !self.units.whole(|u| u.id) || !self.bldgs.whole(|b| b.id) {
+            return Err("some are listed twice");
+        }
+        if self.units.iter().any(|u| !known(u.owner) || !here(u.pos)) {
+            return Err("someone is nowhere");
+        }
+        if self.bldgs.iter().any(|b| !known(b.owner) || !m.inside(b.x, b.y) || !m.inside(b.rect().x1, b.rect().y1)) {
+            return Err("a building stands nowhere");
+        }
+        Ok(())
+    }
     /// Fingerprint of the full state, for desync checks.
     pub fn hash(&self) -> u64 {
-        self.save().iter().fold(0xcbf2_9ce4_8422_2325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3))
+        seal(&self.save())
     }
     pub fn terrain_at(&self, p: V2) -> Terrain {
         self.map.terrain[self.map.at(p.tx().clamp(0, self.map.n - 1), p.ty().clamp(0, self.map.n - 1))]
     }
+}
+
+/// Fingerprint of any bytes.
+pub fn seal(b: &[u8]) -> u64 {
+    b.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ *b as u64).wrapping_mul(0x0100_0000_01b3))
 }
 
 fn bonus(b: Bonus, c: Class) -> i32 {

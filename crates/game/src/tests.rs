@@ -1468,6 +1468,27 @@ fn odd_settings_and_damaged_saves_are_survived() {
     assert_eq!(std::fs::read(dir.join("saves/Autosave, earlier version.ccsave")).unwrap(), b"CCSAVE01 first");
     assert_eq!(std::fs::read(dir.join("saves/Autosave, earlier version (2).ccsave")).unwrap(), b"CCSAVE02 other");
     assert_eq!(s.list().len(), 5);
+    // A single changed letter anywhere is noticed, and a file from before there were seals still opens.
+    let (p, w) = (dir.join("saves/Autosave.ccsave"), World::new(duel(3)));
+    let whole = std::fs::read(&p).unwrap();
+    for k in 0..200 {
+        let mut b = whole.clone();
+        let at = k * (b.len() - 9) / 199;
+        b[at] ^= 1 << (k % 8);
+        std::fs::write(&p, b).unwrap();
+        assert!(s.load(&p).is_err(), "letter {at} of {}", whole.len());
+    }
+    std::fs::write(&p, w.save()).unwrap();
+    assert_eq!(s.load(&p).unwrap().0.hash(), w.hash());
+    let mut r = reel::Reel::begin(&w, 0);
+    r.close(&w, true);
+    s.shelve(&w, &r).unwrap();
+    let p = s.matches()[0].path.clone();
+    assert!(s.reel(&p).unwrap().true_to(&w));
+    let mut b = std::fs::read(&p).unwrap();
+    b[5000] ^= 4;
+    std::fs::write(&p, b).unwrap();
+    assert_eq!(s.reel(&p).err().as_deref(), Some("the file is damaged"));
     std::fs::remove_dir_all(dir).unwrap();
 }
 
