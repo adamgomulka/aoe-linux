@@ -28,6 +28,8 @@ const QUAKES: [u32; 3] = [s(260), s(400), s(590)];
 const REVOLTS: [u32; 3] = [s(350), s(530), s(670)];
 /// People eat this often while the famine lasts.
 const MEAL: u32 = s(15);
+/// In each stretch of this length there is a shower or none.
+const SEASON: u32 = s(4 * 60);
 /// Unrest cannot rise above this.
 pub const UNREST_MAX: u8 = 10;
 
@@ -93,6 +95,18 @@ impl World {
     /// 0 to 1: how far the land has dried out.
     pub fn dryness(&self) -> f32 {
         self.since().map_or(0.0, |t| (t as f32 / s(150) as f32).min(1.0))
+    }
+    /// 0 to 1: how hard it rains. Nothing depends on it, and once the drought begins it stops.
+    pub(crate) fn shower(&self) -> f32 {
+        let (season, t) = (self.tick / SEASON, (self.tick % SEASON) as f32 / TPS as f32);
+        let mut r = Rng(self.cfg.seed ^ ((season as u64 + 1) * 0x5AFE));
+        if r.below(100) >= 45 {
+            return 0.0;
+        }
+        let (hard, long) = (0.22 + 0.24 * r.unit(), 45.0 + 50.0 * r.unit());
+        let from = 20.0 + r.unit() * (SEASON as f32 / TPS as f32 - long - 40.0);
+        let wet = ((t - from) / 14.0).min((from + long - t) / 20.0).clamp(0.0, 1.0);
+        hard * wet * (1.0 - 12.0 * self.dryness()).max(0.0)
     }
     /// 0 to 1: how far the age has run out. The light goes with it.
     pub fn dusk(&self) -> f32 {

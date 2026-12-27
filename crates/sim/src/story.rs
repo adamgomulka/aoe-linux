@@ -176,9 +176,13 @@ impl World {
         }
     }
 
-    /// 0 to 1: how hard it blows. Only a story has weather that matters.
+    /// 0 to 1: how hard it blows. In an open match there is a shower now and then.
     pub fn storm(&self) -> f32 {
-        self.story.as_ref().filter(|s| s.tale == Tale::Sinaranu).map_or(0.0, |s| sinaranu::gale(s, self.tick))
+        match &self.story {
+            Some(s) if s.tale == Tale::Sinaranu => sinaranu::gale(s, self.tick),
+            Some(_) => 0.0,
+            None => self.shower(),
+        }
     }
 
     /// 0 to 1: how low the sun stands. Pylos is left at nightfall.

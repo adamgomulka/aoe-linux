@@ -36,7 +36,7 @@ fn nz(p: vec2f) -> vec4f { return textureSample(t_noise, s_rep, p); }
     c = mix(c, worn, s.a);
     let wl = g.map.y;
     let wet = 1.0 - smoothstep(wl - 0.02, wl + 0.16, v.world.y + (fine.r - 0.5) * 0.08);
-    c = mix(c, c * vec3f(0.46, 0.44, 0.42), wet);
+    c = mix(c, c * vec3f(0.46, 0.44, 0.42), max(wet, min(g.fate.z * 1.1, 0.5)));
     var n = ground_normal(p);
     let b = vec2f(fine.r - nz(p * 0.42 + vec2f(0.012, 0.0)).r, fine.r - nz(p * 0.42 + vec2f(0.0, 0.012)).r);
     n = normalize(n + vec3f(b.x, 0.0, b.y) * 0.9);

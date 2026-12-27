@@ -1433,6 +1433,26 @@ fn every_land_and_shadow_mode_draws() {
 }
 
 #[test]
+fn it_rains_now_and_then() {
+    let mut b = Bot::new("rain", 1920, 1080, true);
+    b.c.start(World::new(duel(4)));
+    b.pass(60);
+    let mut worst = (0.0, 0);
+    let mut w = b.game().w.clone();
+    for t in 0..45 * 60 {
+        w.tick = t * TPS;
+        if w.storm() > worst.0 {
+            worst = (w.storm(), w.tick);
+        }
+    }
+    b.shot("dry");
+    b.game().w.tick = worst.1;
+    b.run(30);
+    assert!(b.game().w.storm() > 0.2);
+    b.shot("rain");
+}
+
+#[test]
 fn without_ray_tracing_hardware_the_shadow_map_takes_over() {
     let mut b = Bot::new("nort", 1280, 720, false);
     assert!(!b.c.g.rt);

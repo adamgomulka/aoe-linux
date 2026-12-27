@@ -374,6 +374,7 @@ What the game makes of it:
 | The troubles last thirteen minutes | Simplified | The real ones were spread over decades, and the drought over far longer |
 | They follow the first Great King | Simplified | A cue for the player. Nobody's greatness caused the collapse, though a tightly linked world was easier to break |
 | Drought first, famine next | Debated | Dry climate is well supported. Its dates, and how much it explains, are argued over [KM] |
+| Showers until the drought, and none after | Invented | They only set the mood. Nothing grows better for them |
 | Sea Peoples come twice, the second time by land and sea | Debated | The common reading of Ramses III's account. Some doubt that an invasion of that kind took place [KM; D] |
 | Sea Peoples strike six of the eight peoples | Simplified | They are recorded on some coasts only |
 | Mushki, Kaska, Aramaeans and Sutians strike Assyria and Babylonia overland | Attested | The Mushki moved in within a few decades of the Sea Peoples, the Aramaeans about a century after them. Simplified: here it all happens at once. On the Broken Isles, which have no way in by land, they get the Sea Peoples too |

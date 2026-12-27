@@ -513,15 +513,17 @@ impl Game {
             return;
         }
         let [w, h] = cx.ui.size;
-        let unit = |i: u32| (i.wrapping_mul(2_654_435_761) >> 8) as f32 / (1 << 24) as f32;
-        for i in 0..(storm * 420.0) as u32 {
+        // A light shower must still be seen against bright grass.
+        let (many, strong) = (storm.powf(0.45) * 560.0, storm.powf(0.12));
+        for i in 0..many as u32 {
             // Near drops are long, fast and few.
-            let near = unit(i * 3 + 1).powi(2);
+            let mut r = Rng(i as u64);
+            let (place, near, start) = (r.unit(), r.unit().powi(2), r.unit());
             let (len, speed) = (26.0 + 60.0 * near, 1.5 + 1.6 * near);
-            let t = self.now * speed + unit(i * 3 + 2) * 7.0;
+            let t = self.now * speed + start * 7.0;
             let y = t.fract() * (h + 120.0) - 100.0;
-            let x = (unit(i * 3) + t.floor() * 0.381).fract() * (w + h * 0.3) - y * 0.28;
-            cx.ui.line([x, y], [x - len * 0.28, y + len], 1.1 + near, [0.72, 0.80, 0.88, (0.10 + 0.16 * near) * storm]);
+            let x = (place + t.floor() * 0.381).fract() * (w + h * 0.3) - y * 0.28;
+            cx.ui.line([x, y], [x - len * 0.28, y + len], 1.1 + near, [0.72, 0.80, 0.88, (0.10 + 0.16 * near) * strong * (storm * 8.0).min(1.0)]);
         }
     }
 
