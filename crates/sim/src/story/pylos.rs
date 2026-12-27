@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::map::{NodeKind, Plan, draw};
+use crate::math::sin;
 
 const KING: u8 = 0;
 const FOLLOWER: u8 = 1;
@@ -98,7 +99,7 @@ pub static TALE: TaleDef = TaleDef {
 /// The west coast, which turns inland towards the cape.
 fn west(y: f32) -> f32 {
     let bay = 15.0 * mound(0.0, y, (0.0, 91.0), 16.0);
-    34.0 + 2.5 * (y / 9.0).sin() + bay + 0.012 * (y - 112.0).max(0.0).powi(2)
+    34.0 + 2.5 * sin(y / 9.0) + bay + 0.012 * (y - 112.0).max(0.0).powi(2)
 }
 
 fn set() -> Set {
@@ -107,7 +108,7 @@ fn set() -> Set {
         // The long island that shuts off the bay.
         let sea = sea.min((((x - 33.0) / 2.4).powi(2) + ((y - 87.0) / 7.0).powi(2)).sqrt() * 2.4 - 2.4);
         let gulf = 1.0 - (((x - 116.0) / 20.0).powi(2) + ((y - 156.0) / 58.0).powi(2)).sqrt();
-        sea.max(gulf * 20.0).max(y - 142.0 - 2.0 * (x / 7.0).sin())
+        sea.max(gulf * 20.0).max(y - 142.0 - 2.0 * sin(x / 7.0))
     };
     let hill = |x: f32, y: f32| {
         let ridge = 8.0 * mound(x, 0.0, (91.0 - (y - 60.0) * 0.12, 0.0), 15.0) * (1.0 - mound(0.0, y, (0.0, 101.0), 17.0)) * ((112.0 - y) / 14.0).clamp(0.0, 1.0);

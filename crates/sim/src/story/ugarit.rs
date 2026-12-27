@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::map::{NodeKind, Plan, draw};
+use crate::math::sin;
 
 const AMMURAPI: u8 = 0;
 
@@ -57,7 +58,7 @@ pub static TALE: TaleDef = TaleDef {
 };
 
 fn set() -> Set {
-    let coast = |y: f32| 42.0 + 5.0 * ((y - 40.0) / 17.0).sin() - 9.0 * mound(0.0, y, (0.0, 14.0), 24.0) + 4.0 * mound(0.0, y, (0.0, 112.0), 20.0);
+    let coast = |y: f32| 42.0 + 5.0 * sin((y - 40.0) / 17.0) - 9.0 * mound(0.0, y, (0.0, 14.0), 24.0) + 4.0 * mound(0.0, y, (0.0, 112.0), 20.0);
     // The white harbour below the city, and an island a little way out.
     let wet = |x: f32, y: f32| (coast(y) - x).max(4.0 - ((x - 45.0).powi(2) + (y - 70.0).powi(2)).sqrt()).min(((x - 20.0).powi(2) + (y - 102.0).powi(2)).sqrt() - 6.0);
     let hill = |x: f32, y: f32| 7.0 * mound(x, y, (60.0, 8.0), 24.0) + 0.8 * mound(x, y, (66.0, 64.0), 14.0) + 4.0 * ((x - 104.0) / 24.0).max(0.0);

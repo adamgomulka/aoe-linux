@@ -156,7 +156,7 @@ impl Game {
                 ("Hold Shift and drag a box around the rest of your soldiers as well.".into(), rest)
             } else {
                 let men = self.w.units.iter().find(|u| u.owner == self.me && u.kind == UnitKind::Chariot).map(|u| Aim::Land(u.pos, 2.0));
-                ("The king's chariots are here. Drag a box around them and your Levies. Ctrl and a number makes them a group you can call back.".into(), men)
+                (format!("The king's chariots are here. Drag a box around them and your Levies. {} and a number makes them a group you can call back.", super::keys::CTRL), men)
             });
         }
         None

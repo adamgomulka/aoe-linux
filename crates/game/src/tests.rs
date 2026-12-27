@@ -1,6 +1,6 @@
 //! Plays the game through the same events a person produces and checks what happened.
 //!
-//! Needs a Vulkan device. `CC_SOFT=1` uses the processor instead; `CC_SHOTS=dir` keeps
+//! Needs a graphics card: Vulkan, or Metal on a Mac. `CC_SOFT=1` uses the processor instead; `CC_SHOTS=dir` keeps
 //! screenshots of every scene.
 
 #[path = "../../sim/tests/general/mod.rs"]
@@ -29,12 +29,14 @@ fn keep(name: &str, w: u32, h: u32, px: &[u8]) {
     }
 }
 
-/// A place at the graphics card. Each test fills some 700 MB of it, so only a few may at once.
+/// A place at the graphics card. Each test fills some 700 MB of it, so only a few may at once,
+/// and fewer still on a Mac, where that comes out of everybody's memory.
 struct Permit;
+const PLACES: u32 = if cfg!(target_os = "macos") { 3 } else { 8 };
 static TAKEN: (std::sync::Mutex<u32>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
 impl Permit {
     fn wait() -> Permit {
-        let mut n = TAKEN.1.wait_while(TAKEN.0.lock().unwrap(), |n| *n >= 8).unwrap();
+        let mut n = TAKEN.1.wait_while(TAKEN.0.lock().unwrap(), |n| *n >= PLACES).unwrap();
         *n += 1;
         Permit
     }
@@ -65,9 +67,15 @@ impl Bot {
         let _permit = Permit::wait();
         let dir = std::env::temp_dir().join(format!("cc-test-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        let g = Gpu::new(instance(), None, soft(), rt).expect("a Vulkan device");
+        let g = Gpu::new(instance(), None, soft(), rt).expect("a graphics device");
         let out = g.texture("test", w, h, g.out, TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, 1, 1);
         Bot { c: Client::new(g, Some(dir.clone()), true), out, w, h, dir, _permit }
+    }
+    /// Close the game and open it again.
+    fn restart(&mut self) {
+        let g = Gpu::new(instance(), None, soft(), self.c.g.rt).expect("a graphics device");
+        self.out = g.texture("test", self.w, self.h, g.out, TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_SRC, 1, 1);
+        self.c = Client::new(g, Some(self.dir.clone()), true);
     }
     fn play(name: &str, cfg: Config) -> Bot {
         let mut b = Bot::new(name, 1920, 1080, true);
@@ -1511,6 +1519,23 @@ fn without_ray_tracing_hardware_the_shadow_map_takes_over() {
     b.shot("no-ray-tracing");
 }
 
+/// Each way of drawing shadows works from the first frame on, not only after another was shown.
+#[test]
+fn a_saved_choice_of_shadows_holds_from_the_start() {
+    for mode in ["off", "map", "traced"] {
+        let name = format!("shadows-{mode}");
+        let mut b = Bot::new(&name, 960, 540, true);
+        std::fs::create_dir_all(&b.dir).unwrap();
+        std::fs::write(b.dir.join("settings"), format!("shadows = {mode}\n")).unwrap();
+        b.restart();
+        let want = match mode { "off" => Shadows::Off, "traced" if b.c.g.rt => Shadows::Traced, _ => Shadows::Map };
+        b.c.start(World::new(duel(3)));
+        b.run(5);
+        assert_eq!(b.c.r.shadows, want);
+        b.shot(&name);
+    }
+}
+
 #[test]
 fn odd_settings_and_damaged_saves_are_survived() {
     let dir = std::env::temp_dir().join(format!("cc-test-{}-odd", std::process::id()));
@@ -2023,13 +2048,141 @@ fn buildings_can_be_held_over_the_edge_of_the_land() {
     assert!(b.game().w.bldgs.iter().all(|q| q.x >= 0 && q.y >= 0 && q.x < n && q.y < n));
 }
 
+/// The land may be drawn with fewer pixels than the screen has, but it stays under the pointer.
+#[test]
+fn the_pointer_is_true_at_any_render_resolution() {
+    let mut b = Bot::play("grain", duel(5));
+    let who = b.units(UnitKind::Settler)[0];
+    let at = b.game().w.units.get(who).unwrap().pos;
+    b.aim(at);
+    b.game().paused = true;
+    let mut whole: Vec<f32> = Vec::new();
+    for (detail, size) in [(Some(1.0), [1920, 1080]), (Some(0.75), [1440, 810]), (Some(0.5), [960, 540]), (None, [1920, 1080])] {
+        b.c.set.detail = detail;
+        b.c.r.detail = detail;
+        b.game().sel.clear();
+        // Long enough that the next click is not the second of two.
+        b.run(20);
+        // On a Mac the game itself holds back only above 2240 x 1260.
+        assert_eq!(b.c.r.grain, size);
+        let (x, y) = b.at(at);
+        b.button(Btn::Left, x, y - 12.0);
+        assert_eq!(b.game().sel, [who], "at {detail:?}");
+        b.game().sel.clear();
+        b.to(5.0, 500.0);
+        b.shot(&format!("grain-{}", size[1]));
+        // Tiles of 24 pixels are as bright as before, which they would not be if anything had moved.
+        let px = b.c.g.read(&b.out, 4);
+        let tiles: Vec<f32> = (0..45 * 80).map(|t| (0..576).map(|i| {
+            let k = ((t / 80 * 24 + i / 24) * 1920 + t % 80 * 24 + i % 24) * 4;
+            px[k..k + 3].iter().map(|v| *v as f32).sum::<f32>()
+        }).sum::<f32>() / (576.0 * 3.0)).collect();
+        if whole.is_empty() {
+            whole = tiles;
+        } else {
+            let off = whole.iter().zip(&tiles).map(|(a, b)| (a - b).abs()).sum::<f32>() / tiles.len() as f32;
+            assert!(off < 1.5, "off by {off} at {detail:?}");
+        }
+    }
+}
+
+#[test]
+fn the_land_can_be_pulled_without_a_middle_button() {
+    let mut b = Bot::play("pull", duel(5));
+    let hall = home(&mut b);
+    b.aim(hall);
+    let who = b.units(UnitKind::Settler);
+    b.game().sel = who.clone();
+    let mut went = Vec::new();
+    for (key, btn) in [(None, Btn::Middle), (Some(KeyCode::AltLeft), Btn::Left)] {
+        b.aim(hall);
+        let from = b.game().goal.at;
+        b.to(960.0, 400.0);
+        key.into_iter().for_each(|k| b.c.event(Ev::Key(k, true)));
+        b.c.event(Ev::Button(btn, true));
+        b.run(1);
+        for i in 1..=10 {
+            b.to(960.0 + 20.0 * i as f32, 400.0 + 8.0 * i as f32);
+        }
+        b.c.event(Ev::Button(btn, false));
+        b.run(1);
+        key.into_iter().for_each(|k| b.c.event(Ev::Key(k, false)));
+        b.run(1);
+        went.push(b.game().goal.at - from);
+        // Neither a box nor a click: whoever was chosen still is.
+        assert_eq!(b.game().sel, who);
+        let still = b.game().goal.at;
+        b.to(300.0, 300.0);
+        assert_eq!(b.game().goal.at, still, "let go");
+    }
+    assert!(went[0].length() > 3.0 && went[0].distance(went[1]) < 0.2, "{went:?}");
+}
+
+/// Everything within reach of someone whose keyboard has no Home, no forward Delete, and an fn key
+/// to be held for the rest.
+#[cfg(target_os = "macos")]
+#[test]
+fn an_apple_keyboard_is_enough() {
+    use KeyCode::*;
+    let mut b = Bot::play("apple", duel(5));
+    let cmd = |b: &mut Bot, k: KeyCode, c: char| {
+        b.c.event(Ev::Key(SuperLeft, true));
+        b.c.event(Ev::Letter(c));
+        b.key(k);
+        b.c.event(Ev::Key(SuperLeft, false));
+        b.run(1);
+    };
+    let men = b.units(UnitKind::Settler);
+    b.game().sel = men.clone();
+    cmd(&mut b, Digit4, '4');
+    b.game().sel.clear();
+    b.key(Digit4);
+    assert_eq!(b.game().sel, men, "Command makes a group");
+    // The letters of a chord are no orders of their own.
+    cmd(&mut b, KeyS, 's');
+    assert!(b.c.store.list().iter().any(|s| s.quick));
+    assert_eq!((b.game().mode, b.game().sel.len()), (Mode::Normal, men.len()));
+    cmd(&mut b, KeyL, 'l');
+    assert!(b.game().sel.is_empty(), "loaded anew");
+    cmd(&mut b, KeyU, 'u');
+    assert!(b.c.bare);
+    cmd(&mut b, KeyU, 'u');
+    assert!(!b.c.bare);
+    cmd(&mut b, KeyT, 't');
+    assert!(b.c.timings);
+    let front = b.game().goal.yaw;
+    b.key(BracketRight);
+    assert_ne!(b.game().goal.yaw, front);
+    b.key(Backslash);
+    assert_eq!(b.game().goal.yaw, front);
+    cmd(&mut b, KeyI, 'i');
+    assert_eq!(b.c.screen, Screen::Archive);
+    b.key(Escape);
+    cmd(&mut b, Slash, '/');
+    assert_eq!(b.c.screen, Screen::Help);
+    b.key(Escape);
+    let one = b.units(UnitKind::Settler)[0];
+    b.game().sel = vec![one];
+    b.run(1);
+    b.key(Backspace);
+    b.pass(1);
+    assert!(b.game().w.units.get(one).is_none(), "the key marked delete does");
+    // Command and Q by mistake costs nothing.
+    b.pass(20);
+    let now = b.game().w.hash();
+    b.c.close();
+    let p = b.c.store.list().iter().find(|s| s.name == "Autosave").unwrap().path.clone();
+    assert_eq!(b.c.store.load(&p).unwrap().0.hash(), now);
+}
+
 /// Someone who presses everything, everywhere. `CC_WILD=40` lets in that many of them.
 #[test]
 fn a_monkey_cannot_break_anything() {
     use KeyCode::*;
-    const KEYS: [KeyCode; 48] = [
+    const KEYS: [KeyCode; 52] = [
         KeyQ, KeyW, KeyE, KeyR, KeyT, KeyA, KeyS, KeyD, KeyF, KeyG, KeyZ, KeyX, KeyC, KeyV, KeyB, KeyH, KeyP, Delete, Digit1, Digit2, Digit3, Escape, Escape, Enter, Space, Period, Comma,
         Minus, Equal, F1, F2, F3, F5, F9, F10, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, BracketLeft, BracketRight, Home, Tab, Backspace, ShiftLeft, ControlLeft, KeyM, Digit9,
+        AltLeft, SuperLeft, Backslash, Slash,
     ];
     let n: u64 = std::env::var("CC_WILD").ok().and_then(|v| v.parse().ok()).unwrap_or(4);
     let monkey = |seed: u64| {

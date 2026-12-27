@@ -1,5 +1,6 @@
 //! One match as seen by one player: camera, selection, orders and presentation.
 
+use super::keys::MAC;
 use super::archive::Entry;
 use super::cx::*;
 use super::reel::{Film, Reel};
@@ -144,6 +145,8 @@ pub struct Game {
     pub letter_at: Option<((u8, Letter), f32)>,
     pub greeted: u8,
     drag: Option<[f32; 2]>,
+    /// Where the pointer took hold of the land, with Alt held, to pull it along.
+    grip: Option<[f32; 2]>,
     last_click: (f32, Option<UnitKind>),
     last_group: (usize, f32),
     pub sell: Res,
@@ -202,7 +205,7 @@ impl Game {
         let heard = w.story.as_ref().map_or(0, |s| s.said.len());
         Game {
             w, me, serial, fresh: true, scene: Scene::new(n), cam, goal: cam, sel: vec![], bsel: None, nsel: None, groups: Default::default(), mode: Mode::Normal, page: Page::Root,
-            cmds: vec![], acc: 0.0, speed: 1.0, paused: false, menu: false, notes: vec![], marks: vec![], pings: vec![], looks: vec![], speech: None, floats: vec![], envoy: None, letters: vec![], letter_at: None, greeted: 0, drag: None, last_click: (-9.0, None),
+            cmds: vec![], acc: 0.0, speed: 1.0, paused: false, menu: false, notes: vec![], marks: vec![], pings: vec![], looks: vec![], speech: None, floats: vec![], envoy: None, letters: vec![], letter_at: None, greeted: 0, drag: None, grip: None, last_click: (-9.0, None),
             last_group: (0, -9.0), sell: Res::Food, watching: false, outcome: None, idle_i: 0, mini_drag: false, over: false, screen: [1920.0, 1080.0], hover: Hit::Ground,
             ground: V2::default(), now: 0.0, saved, tick_ms: 0.0, stalled: -99.0, hungry: -99.0, shake: 0.0, bolt: (-99.0, false), tour: 0.0, heard, voice: None, noted: false, advice: None, net: None, held: None, reel: None, kept: false, film: None,
         }
@@ -357,7 +360,7 @@ impl Game {
         if !modal {
             let k = |k| io.down.contains(&k) as i32 as f32;
             let mut mv = vec2(k(KeyCode::ArrowRight) - k(KeyCode::ArrowLeft), k(KeyCode::ArrowUp) - k(KeyCode::ArrowDown));
-            if set.edge && io.inside && io.focus && !io.held[2] {
+            if set.edge && io.inside && io.focus && !io.held[2] && self.grip.is_none() {
                 let e = 3.0;
                 mv.x += (cx.m[0] >= self.screen[0] - e) as i32 as f32 - (cx.m[0] <= e) as i32 as f32;
                 mv.y += (cx.m[1] <= e) as i32 as f32 - (cx.m[1] >= self.screen[1] - e) as i32 as f32;
@@ -371,7 +374,7 @@ impl Game {
                     g.yaw += a * HOME_YAW;
                 }
             }
-            if cx.key(KeyCode::Home) {
+            if cx.key(KeyCode::Home) || cx.key(KeyCode::Backslash) {
                 g.yaw = HOME_YAW;
                 g.dist = 26.0;
             }
@@ -385,8 +388,9 @@ impl Game {
                 let at = self.cam.at;
                 self.goal.at += vec3(p.x - at.x, 0.0, p.z - at.z).clamp_length_max(self.cam.dist) * k * 0.8;
             }
-            if io.held[2] {
-                if let Some(d) = self.drag.filter(|_| self.mode == Mode::Normal && !io.held[0]) {
+            let grip = self.grip.is_some() && io.held[0];
+            if io.held[2] || grip {
+                if let Some(d) = self.drag.filter(|_| grip || self.mode == Mode::Normal && !io.held[0]) {
                     let k = self.cam.dist * 2.0 * (Camera::FOV / 2.0).tan() / self.screen[1];
                     let (dx, dy) = ((cx.m[0] - d[0]) * k, (cx.m[1] - d[1]) * k);
                     let mv = -right * dx + fwd * dy / self.cam.pitch.sin();
@@ -874,7 +878,8 @@ impl Game {
         }
         if live {
             for c in self.cells() {
-                if cx.key(KEYS[c.slot].0) {
+                let k = KEYS[c.slot].0;
+                if cx.key(k) || MAC && k == KeyCode::Delete && cx.key(KeyCode::Backspace) {
                     self.act(cx, c, go);
                     break;
                 }
@@ -887,8 +892,18 @@ impl Game {
         if self.mini_drag {
             return;
         }
-        if cx.alt && cx.click && !cx.over && self.net.is_some() {
-            return self.point(cx, at);
+        if cx.alt && cx.click && !cx.over {
+            (self.grip, self.drag) = (Some(cx.m), Some(cx.m));
+        }
+        if let Some(from) = self.grip {
+            if !io.held[0] {
+                (self.grip, self.drag) = (None, None);
+                // Let go where it was pressed: that pointed at a place, and pulled nothing.
+                if self.net.is_some() && (cx.m[0] - from[0]).abs().max((cx.m[1] - from[1]).abs()) < 7.0 {
+                    self.point(cx, at);
+                }
+            }
+            return;
         }
         match self.mode {
             Mode::Normal => {

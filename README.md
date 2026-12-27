@@ -1,6 +1,6 @@
 # Clay & Crown
 
-A real-time strategy game of the Late Bronze Age for Linux, written in Rust. Lead one of
+A real-time strategy game of the Late Bronze Age for Linux and macOS, written in Rust. Lead one of
 eight real peoples of the eastern Mediterranean from a single palace to the Age of Great
 Kings, by land and by sea. Then see whether they outlast the collapse that ended it.
 
@@ -17,9 +17,24 @@ affiliated with any other game and contains nothing taken from one.
 
 ## Play
 
-You need Linux with a Vulkan graphics driver, a processor from 2013 or later (AVX2), and
-a current [Rust](https://rustup.rs) to build it (tested with 1.101). No development packages
-are needed.
+You need one of these:
+
+- Linux with a Vulkan graphics driver and a processor from 2013 or later (AVX2).
+- A Mac with Apple silicon.
+
+### Download
+
+The [releases page](https://github.com/adamgomulka/aoe-linux/releases) has the game ready to play.
+
+- **Mac**: open the `.pkg`. It is not signed with a paid Apple certificate, so macOS stops it the first time.
+  Go to *System Settings → Privacy & Security*, press *Open Anyway* beside its name, and open it again.
+- **Linux**: unpack the `.tar.gz` and run `./install.sh` in it, or start `./clay-and-crown` right there.
+  It needs a system from 2022 or later (glibc 2.34).
+
+### Build it yourself
+
+This takes a current [Rust](https://rustup.rs) (tested with 1.101). Linux needs no development packages, and a
+Mac needs Apple's command line tools (`xcode-select --install`).
 
 ```sh
 ./install.sh            # build, and add the game to your applications
@@ -30,6 +45,9 @@ Or run it straight from the source folder:
 ```sh
 cargo run --release
 ```
+
+On a Mac `install.sh` puts `Clay & Crown.app` in the Applications folder of your own home. For the one
+that everybody uses, run `PREFIX=/Applications ./install.sh`.
 
 `./install.sh --remove` takes the game out again and leaves your saves alone.
 
@@ -130,6 +148,7 @@ listed. If the list stays empty, type the address shown on the host's screen.
 - Everyone needs the same version of the game. A different one is refused at the door.
 - When someone leaves, a computer king takes over their people. When the host leaves, each of the
   others can play on alone, and saves made in such a match open as matches against computers.
+- On a Mac, allow the game to find devices on your network when the system asks.
 - The host's firewall must let guests in: TCP port 47115, and UDP port 47116 on every machine
   that wants to see the list. On Fedora and
   Red Hat systems that is `sudo firewall-cmd --add-port=47115/tcp --add-port=47116/udp`, until the next restart.
@@ -226,8 +245,8 @@ whose work it follows. Select anything during a match and press F2 to read about
 | B | Sound the alarm; again for all clear |
 | D | Outrunners and Galleys explore by themselves |
 | F, then click | Set everyone aboard ashore |
-| Arrows or screen edge, wheel, middle drag | Move, zoom, pull the view |
-| \[ and \], Home | Turn the view; reset it |
+| Arrows or screen edge, wheel, middle drag or Alt + drag | Move, zoom, pull the view |
+| \[ and \], Home or \\ | Turn the view; reset it |
 | Ctrl + 1 to 9, then 1 to 9 | Make a group; recall it |
 | `.` and `,` | Next idle settler or fishing boat; next band of soldiers standing idle |
 | H, Space | Your Palace; the latest alarm |
@@ -240,6 +259,20 @@ whose work it follows. Select anything during a match and press F2 to read about
 | F8, F12 | Hide the interface; save a picture in `~/Pictures/Clay & Crown` |
 | F3, F11 | Frame timings, fullscreen |
 | Esc | Cancel, or open the menu |
+
+On a Mac, Command does the work of Ctrl, Option that of Alt, and the key marked *delete* that of
+Delete. The F-keys work with fn held, and each has a stand-in that needs none:
+
+| On a Mac | Instead of | Action |
+|---|---|---|
+| Command + S, Command + L | F5, F9 | Quick save, quick load |
+| Command + ?, Command + I | F1, F2 | Help; look up what is selected in the Archive |
+| Command + U, Command + P | F8, F12 | Hide the interface; save a picture |
+| Command + T, Command + F | F3, F11 | Frame timings, fullscreen |
+| Option + drag | Middle drag | Pull the view, with a Magic Mouse too |
+
+A Magic Mouse gives a right click once *Secondary click* is on in System Settings, under Mouse.
+Command + Q saves the match before it quits, and *Continue* on the title page takes it up again.
 
 ### Watch it again
 
@@ -256,13 +289,14 @@ the start and every order since, so a match can be shown only by the version tha
 
 ```
 clay-and-crown [--window] [--no-rt] [--software] [--mute]
-clay-and-crown bench [width height]     time a large battle without a window
-clay-and-crown sound FILE.wav           write every effect and a minute of music
+clay-and-crown bench [width height [percent]]   time a large battle without a window, with the land
+                                                drawn at that part of the resolution
+clay-and-crown sound FILE.wav                   write every effect and a minute of music
 ```
 
 Settings are kept in `~/.config/clay-and-crown/settings`, and saves in
-`~/.local/share/clay-and-crown/saves`. The game also saves by itself every three minutes.
-Past matches are in `matches` beside them.
+`~/.local/share/clay-and-crown/saves`. On a Mac both are in `~/Library/Application Support/Clay & Crown`.
+The game also saves by itself every three minutes. Past matches are in `matches` beside them.
 Every file carries a fingerprint of itself, so a damaged one is reported and not opened. A save from
 a version that kept its saves in another way is listed but left alone.
 
@@ -292,7 +326,24 @@ are those that also run a step late in a big match. The benchmark waits for the 
 after each frame, which the game itself does not, so play is a little smoother than this.
 
 Cards without ray tracing use a shadow map instead, chosen automatically. `--software`
-draws on the processor, which works but is far too slow to play.
+draws on the processor, which works but is far too slow to play. There is no such thing on a Mac.
+
+### On a Mac
+
+The graphics of an M1 can trace rays, but far too slowly for play (14 frames/s at best at 2240×1260),
+so a Mac starts with the shadow map. *Settings → Render resolution* says how finely the land is drawn
+before it is stretched over the screen. *Automatic* keeps it near 2240×1260 pixels, which is half the
+width and height of a 24-inch iMac. The interface and the pointer always use every pixel.
+
+The same battle on an M1 iMac at 4480×2520 (`clay-and-crown bench 4480 2520 50 --no-rt`), median frame:
+
+| View | Land at 50% | 75% | 100% |
+|---|---|---|---|
+| Close | 11.3 ms (89 frames/s) | 15.8 ms (63) | 21.0 ms (48) |
+| Normal | 14.1 ms (71 frames/s) | 18.9 ms (53) | 25.8 ms (39) |
+| Farthest | 17.5 ms (57 frames/s) | 21.7 ms (46) | 28.8 ms (35) |
+
+One step of the rules takes 0.1 ms.
 
 ## Development
 
@@ -303,18 +354,19 @@ draws on the processor, which works but is far too slow to play.
 | `crates/sim/src/story/` | The stories and the first lesson |
 | `docs/history.md` | What each part of the game rests on |
 | `crates/game/src/client` | Menus, heads-up display, orders, saves, past matches, the lesson's hints, the Archive |
-| `crates/game/src/render` | Vulkan renderer (wgpu) and models built in code |
+| `crates/game/src/render` | Renderer (wgpu, on Vulkan or Metal) and models built in code |
 | `crates/game/src/net.rs` | Matches over a network |
-| `crates/game/src/audio.rs` | Synthesised effects and music |
+| `crates/game/src/audio.rs` | Synthesised effects and music, and in `audio/` the way to the loudspeakers of each system |
 | `crates/game/src/shell.rs` | Window, swap chain, benchmark |
 
 ```sh
 cargo test --release --workspace            # rules and play-through tests
 cargo clippy --release --workspace --all-targets
+packaging/release.sh       # what people download, for the system it runs on, into target/download
 ```
 
 The play-through tests drive the real game with mouse and keyboard events, and need a
-Vulkan device. `CC_SHOTS=folder` keeps the pictures they take. `CC_SOFT=1` runs them
+Vulkan device, or a Mac. `CC_SHOTS=folder` keeps the pictures they take. `CC_SOFT=1` runs them
 without a graphics card, which takes many minutes instead of about forty seconds.
 
 `cargo run --release -p cc-sim --example arena` plays matches between computer players and
@@ -322,7 +374,10 @@ prints who won, how, and what the collapse did to each. Use it to check the bala
 
 The rules advance only through player commands and always give the same result for the same
 commands. Shared matches and *Watch Again* rest on that: only orders are sent or kept, and a
-fingerprint of the world shows whether everyone still has the same one.
+fingerprint of the world shows whether everyone still has the same one. Lands are drawn with
+fractions, but only with sums, products, quotients and square roots, which come out the same on every
+machine: use `sin` and `cos` from `cc_sim::math`, never the ones of the library. The test `lands` compares
+them with numbers written down once for all systems, so Linux and macOS can play together.
 
 `CC_WILD=200` before the tests named `wild` and `monkey` plays that many matches with orders and
 key presses at random, and opens that many worlds with damaged saves, to look for crashes.

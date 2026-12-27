@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<installer-gui-script minSpecVersion="2">
+    <title>Clay &amp; Crown</title>
+    <options hostArchitectures="arm64" customize="never" require-scripts="false"/>
+    <!-- For everyone, or without a password into the Applications folder of one's own home. -->
+    <domains enable_anywhere="false" enable_currentUserHome="true" enable_localSystem="true"/>
+    <volume-check>
+        <allowed-os-versions>
+            <os-version min="MINIMUM"/>
+        </allowed-os-versions>
+    </volume-check>
+    <choices-outline>
+        <line choice="game"/>
+    </choices-outline>
+    <choice id="game" title="Clay &amp; Crown">
+        <pkg-ref id="io.github.adamgomulka.clay-and-crown"/>
+    </choice>
+    <pkg-ref id="io.github.adamgomulka.clay-and-crown" version="VERSION">game.pkg</pkg-ref>
+</installer-gui-script>

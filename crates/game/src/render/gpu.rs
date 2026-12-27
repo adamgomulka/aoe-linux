@@ -3,6 +3,9 @@
 use std::sync::{Arc, Mutex};
 use wgpu::*;
 
+/// The way to the graphics card.
+pub const BACKEND: Backends = if cfg!(target_os = "macos") { Backends::METAL } else { Backends::VULKAN };
+
 pub struct Gpu {
     pub adapter: Adapter,
     pub device: Device,
@@ -18,14 +21,14 @@ pub struct Gpu {
 
 pub fn instance() -> Instance {
     let mut d = InstanceDescriptor::new_without_display_handle();
-    d.backends = Backends::VULKAN;
+    d.backends = BACKEND;
     Instance::new(d)
 }
 
 impl Gpu {
     /// Prefer the discrete card; `software` forces the CPU rasteriser (tests).
     pub fn new(instance: Instance, surface: Option<&Surface>, software: bool, allow_rt: bool) -> Result<Gpu, String> {
-        let mut all = pollster::block_on(instance.enumerate_adapters(Backends::VULKAN));
+        let mut all = pollster::block_on(instance.enumerate_adapters(BACKEND));
         all.retain(|a| surface.is_none_or(|s| a.is_surface_supported(s)));
         all.sort_by_key(|a| match a.get_info().device_type {
             DeviceType::DiscreteGpu => 0,
@@ -37,9 +40,11 @@ impl Gpu {
         if software {
             all.retain(|a| a.get_info().device_type == DeviceType::Cpu);
         }
-        let adapter = all.into_iter().next().ok_or(
-            "No usable Vulkan device. If `nvidia-smi` reports a driver/library version mismatch, reboot to load the updated driver.",
-        )?;
+        let adapter = all.into_iter().next().ok_or(if cfg!(target_os = "macos") {
+            "No graphics card here can be used through Metal."
+        } else {
+            "No usable Vulkan device. If `nvidia-smi` reports a driver/library version mismatch, reboot to load the updated driver."
+        })?;
         let info = adapter.get_info();
         let have = adapter.features();
         let rt = allow_rt && have.contains(Features::EXPERIMENTAL_RAY_QUERY);
@@ -80,7 +85,9 @@ impl Gpu {
             Some(s) => s.get_capabilities(&adapter).formats.into_iter().find(|f| matches!(f, TextureFormat::Rgba8Unorm | TextureFormat::Bgra8Unorm)).ok_or("the display offers no 8-bit colour format")?,
             None => TextureFormat::Rgba8Unorm,
         };
-        Ok(Gpu { out, adapter, device, queue, rt, timing, name: format!("{} ({} {})", info.name, info.driver, info.driver_info), errors })
+        // Metal has no driver of its own to name.
+        let name = if info.driver.is_empty() { info.name } else { format!("{} ({} {})", info.name, info.driver, info.driver_info) };
+        Ok(Gpu { out, adapter, device, queue, rt, timing, name, errors })
     }
 
     pub fn shader(&self, label: &str, parts: &[&str], rt: bool) -> ShaderModule {

@@ -124,6 +124,32 @@ impl Rect {
     }
 }
 
+/// Sine and cosine for drawing lands. The usual ones come from the operating system and may
+/// differ in the last digit from one to the next, enough to move a tree or a shore. These are
+/// only sums, products and quotients, which every machine rounds alike.
+pub fn sin(x: f32) -> f32 {
+    wave(x, 0)
+}
+pub fn cos(x: f32) -> f32 {
+    wave(x, 1)
+}
+/// The sine, so many quarter turns further on.
+fn wave(x: f32, ahead: i64) -> f32 {
+    use std::f64::consts::{FRAC_2_PI, FRAC_PI_2};
+    let quarters = (x as f64 * FRAC_2_PI + 0.5).floor();
+    let r = x as f64 - quarters * FRAC_PI_2;
+    let q = quarters as i64 + ahead;
+    let odd = q & 1;
+    // Taylor's series from the inside out: 1 - r²/(2·3) (1 - r²/(4·5) (...)) times r for the
+    // sine, and 1 - r²/(1·2) (1 - r²/(3·4) (...)) for the cosine.
+    let s = (1..=8).rev().fold(1.0, |s, k| {
+        let n = (2 * k - odd) as f64;
+        1.0 - r * r / (n * (n + 1.0)) * s
+    });
+    let v = if odd == 0 { r * s } else { s };
+    (if q & 2 == 0 { v } else { -v }) as f32
+}
+
 /// SplitMix64.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Rng(pub u64);

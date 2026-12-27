@@ -584,7 +584,7 @@ pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
         let a = turn + i as f32 * std::f32::consts::TAU / players as f32;
         let r = c * 0.66;
         let lim = |v: f32| (v as i32).clamp(14, n - 15);
-        m.starts.push((lim(c + a.cos() * r), lim(c + a.sin() * r)));
+        m.starts.push((lim(c + cos(a) * r), lim(c + sin(a) * r)));
     }
     let start_d = |m: &Map, x: i32, y: i32| {
         m.starts.iter().map(|s| (((s.0 - x).pow(2) + (s.1 - y).pow(2)) as f32).sqrt()).fold(1e9f32, f32::min)
@@ -594,7 +594,7 @@ pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
 
     // A river bends through the middle, across the line between starts.
     let ra = turn + std::f32::consts::PI / players.max(2) as f32;
-    let (rx, ry) = (ra.cos(), ra.sin());
+    let (rx, ry) = (cos(ra), sin(ra));
     let mut wet = vec![0f32; nn];
     for y in 0..n {
         for x in 0..n {
@@ -682,7 +682,7 @@ pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
         let spin = rng.unit() * std::f32::consts::TAU;
         let spot = |k: f32, r: f32| {
             let a = spin + k * std::f32::consts::TAU;
-            (sx + (a.cos() * r) as i32, sy + (a.sin() * r) as i32)
+            (sx + (cos(a) * r) as i32, sy + (sin(a) * r) as i32)
         };
         let clump = |m: &mut Map, rng: &mut Rng, kind: NodeKind, at: (i32, i32), count: i32| {
             let mut placed = 0;
@@ -781,7 +781,7 @@ pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
         let kinds = if i % 2 == 0 { [NodeKind::Vein, NodeKind::Berry] } else { [NodeKind::ClayPit, NodeKind::Vein] };
         for (k, count) in kinds.into_iter().zip([9, 5]) {
             let (a, mut left) = (rng.unit() * std::f32::consts::TAU, count);
-            let at = ((isle.0 + a.cos() * isle.2 * 0.4) as i32, (isle.1 + a.sin() * isle.2 * 0.4) as i32);
+            let at = ((isle.0 + cos(a) * isle.2 * 0.4) as i32, (isle.1 + sin(a) * isle.2 * 0.4) as i32);
             for (x, y) in (0..5).flat_map(|r| crate::cmd::ring(at.0, at.1, r)) {
                 if left > 0 && m.inside(x, y) && m.buildable(x, y) {
                     m.add_node(k, x, y);

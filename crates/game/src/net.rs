@@ -956,19 +956,26 @@ mod tests {
             let liar = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
             let mut g = Guest::join(&format!("127.0.0.1:{}", liar.local_addr().unwrap().port()), Civ::Egypt);
             let (mut s, _) = liar.accept().unwrap();
+            let mut lies = Vec::new();
             for _ in 0..4 {
                 let mut b = real[r.below(4) as usize].to_vec();
                 for _ in 0..k % 4 {
                     let at = r.range(4, b.len() as i32 - 1) as usize;
                     b[at] = r.below(256) as u8;
                 }
-                let _ = s.write_all(&b);
+                lies.extend(b);
             }
-            let _ = s.shutdown(Shutdown::Write);
+            // Told while the guest listens: a Mac does not take in this much ahead of time.
+            let tale = std::thread::spawn(move || {
+                let _ = s.write_all(&lies);
+                let _ = s.shutdown(Shutdown::Write);
+                s
+            });
             wait_for("the end of it", || {
                 g.wait();
                 g.failed.is_some() || g.begun.is_some()
             });
+            tale.join().unwrap();
             assert!(g.speed.is_finite() && g.table.is_none_or(|t| t.people.len() <= MAX_PLAYERS));
         }
         // Calls that are not calls.

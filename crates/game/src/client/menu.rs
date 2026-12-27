@@ -2,6 +2,7 @@
 
 use super::cx::*;
 use super::friends::Party;
+use super::keys::{CTRL, MAC, name};
 use super::store::*;
 use super::{Screen, Setup};
 use crate::render::models::{Id as M, Prop};
@@ -227,7 +228,7 @@ fn load(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
     let past = store.past;
     let list = if past { store.matches() } else { store.list() };
     if list.is_empty() {
-        cx.text(Font::Body, 22.0, r.x + 36.0, r.y + 120.0, DIM, if past { "Every match played to its end is kept here, to be watched again." } else { "No saved games yet. Press F5 during a game to make one." });
+        cx.text(Font::Body, 22.0, r.x + 36.0, r.y + 120.0, DIM, &if past { "Every match played to its end is kept here, to be watched again.".to_string() } else { format!("No saved games yet. Press {} during a game to make one.", name(KeyCode::F5)) });
     }
     for (i, s) in list.iter().take(9).enumerate() {
         let q = R::new(r.x + 36.0, r.y + 104.0 + i as f32 * 60.0, r.w - 72.0 - 112.0, 52.0);
@@ -251,7 +252,7 @@ fn load(cx: &mut Cx, store: &mut Store, go: &mut Vec<Go>) {
 
 fn settings(cx: &mut Cx, s: &mut Settings, rt: bool, go: &mut Vec<Go>) {
     let [w, h] = cx.ui.size;
-    let r = R::new(w / 2.0 - 460.0, h / 2.0 - 365.0, 920.0, 730.0);
+    let r = R::new(w / 2.0 - 460.0, h / 2.0 - 394.0, 920.0, 788.0);
     head(cx, r, "Settings");
     let (x, vx) = (r.x + 36.0, r.x + 330.0);
     let mut y = r.y + 110.0;
@@ -271,6 +272,12 @@ fn settings(cx: &mut Cx, s: &mut Settings, rt: bool, go: &mut Vec<Go>) {
     for (i, (n, v)) in [("4x", 4), ("Off ", 1)].into_iter().enumerate() {
         if cx.button(R::new(vx + i as f32 * 180.0, yy, 170.0, 44.0), n, s.samples == v) {
             s.samples = v;
+        }
+    }
+    let yy = row(cx, "Render resolution");
+    for (i, (n, v)) in [("Automatic", None), ("100%", Some(1.0)), ("75%", Some(0.75)), ("50%", Some(0.5))].into_iter().enumerate() {
+        if cx.button(R::new(vx + i as f32 * 135.0, yy, 125.0, 44.0), n, s.detail == v) {
+            s.detail = v;
         }
     }
     let mut pair = |cx: &mut Cx, t: &str, on: &str, off: &str, v: &mut bool| {
@@ -333,6 +340,7 @@ fn help(cx: &mut Cx, fresh: bool, go: &mut Vec<Go>) {
         y = (y + 90.0).max(end + 12.0);
     }
     let mut y = r.y + 108.0;
+    let pair = |a, b| format!("{}, {}", name(a), name(b));
     for (k, d) in [
         ("Left click, drag", "Select; double-click selects all of a kind"),
         ("Right click", "Move, gather, attack, build, set rally point"),
@@ -343,22 +351,22 @@ fn help(cx: &mut Cx, fresh: bool, go: &mut Vec<Go>) {
         ("X", "Hold ground: strike, but do not chase"),
         ("B", "Alarm: settlers take cover; again for all clear"),
         ("Arrows, screen edge", "Move the view"),
-        ("Wheel, middle drag", "Zoom; pull the view"),
-        ("[ and ]", "Turn the view; Home resets it"),
-        ("Ctrl + drag", "Select everyone, settlers and the king too"),
-        ("Ctrl + 1 to 9", "Make a group; the number recalls it"),
+        (if MAC { "Scroll, Option + drag" } else { "Wheel, middle drag" }, "Zoom; pull the view"),
+        (if MAC { "[ and ], \\" } else { "[ and ]" }, if MAC { "Turn the view; reset it" } else { "Turn the view; Home resets it" }),
+        (&format!("{CTRL} + drag"), "Select everyone, settlers and the king too"),
+        (&format!("{CTRL} + 1 to 9"), "Make a group; the number recalls it"),
         ("D, with a scout", "Outrunners and Galleys explore by themselves"),
         (".  and  ,", "Next idle settler; next band of idle soldiers"),
         ("H", "Your Palace"),
         ("Space", "Jump to the latest alarm"),
         ("Delete", "Destroy what is selected"),
         ("Click a rival's score", "Send gifts, offer a treaty, close the roads"),
-        ("Enter, Alt + click", "Write to the other players; show allies a place"),
+        (if MAC { "Enter, Option + click" } else { "Enter, Alt + click" }, "Write to the other players; show allies a place"),
         ("P, + and -", "Pause; change game speed"),
-        ("F2", "Look up what is selected in the Archive"),
-        ("F5, F9", "Quick save, quick load"),
-        ("F8, F12", "Hide the interface; take a picture"),
-        ("F3, F11", "Frame timings, fullscreen"),
+        (&name(KeyCode::F2), "Look up what is selected in the Archive"),
+        (&pair(KeyCode::F5, KeyCode::F9), "Quick save, quick load"),
+        (&pair(KeyCode::F8, KeyCode::F12), "Hide the interface; take a picture"),
+        (&pair(KeyCode::F3, KeyCode::F11), "Frame timings, fullscreen"),
         ("Esc", "Cancel, or open the menu"),
     ] {
         cx.text(Font::Bold, 19.0, b, y, OCHRE, k);

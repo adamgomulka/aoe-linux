@@ -2,7 +2,7 @@
 name = "clay-and-crown"
 version.workspace = true
 edition.workspace = true
-description = "Clay & Crown: an original real-time strategy game of the Late Bronze Age for Linux"
+description = "Clay & Crown: an original real-time strategy game of the Late Bronze Age for Linux and macOS"
 
 [[bin]]
 name = "clay-and-crown"
@@ -13,14 +13,20 @@ cc-sim = { path = "../sim" }
 rayon.workspace = true
 serde.workspace = true
 postcard.workspace = true
-wgpu = { version = "31", default-features = false, features = ["vulkan", "wgsl", "std"] }
+wgpu = { version = "31", default-features = false, features = ["wgsl", "std"] }
 winit = "0.30"
 glam = { version = "0.34", features = ["bytemuck"] }
 bytemuck = { version = "1.25", features = ["derive"] }
 fontdue = "0.9"
 pollster = "1"
-libloading = "0.9"
 png = "0.18"
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["vulkan"] }
+libloading = "0.9"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "31", default-features = false, features = ["metal"] }
 
 [lints]
 workspace = true
