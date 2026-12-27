@@ -527,7 +527,9 @@ a working hypothesis.
 | Lands named as fallen before them | Debated | So the inscription says [BR 4, § 64]. Several of them did not fall to raiders, or not then |
 | The land battle is fought by the Nile | Simplified | Ramses speaks of his frontier in Djahi, in the southern Levant [BR 4, § 65] |
 | The last ships turn and flee | Invented | The inscription lets none escape |
-| No carts in the host | Simplified | They are spoken of, not shown |
+| Families in ox-carts follow the host | Debated | They are on the relief of the land battle. Drews takes them for villagers of the Levant in flight [D] |
+| Two oxen to a cart, and its shape | Simplified | The relief itself has not been studied closely for this |
+| Captives are settled, and pay in cloth and grain | Attested | So says Papyrus Harris, of the beaten peoples together [C1, prologue]. Catching up with the carts is invented |
 
 **Over Mount Kashiari**
 

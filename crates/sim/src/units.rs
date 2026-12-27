@@ -299,7 +299,7 @@ impl World {
         let (sea, c) = (u.kind.sea(), self.region_of(u));
         if !siege {
             self.near(u.pos, r, |o| {
-                if self.foes(u.owner, o.owner) && o.hp > 0 && self.visible(u.owner, o.pos) {
+                if self.foes(u.owner, o.owner) && o.hp > 0 && o.kind != UnitKind::OxCart && self.visible(u.owner, o.pos) {
                     let (x, y) = (o.pos.tx(), o.pos.ty());
                     if self.map.region(sea, x, y) != c && !self.engages(u, Rect::sized(x, y, 1)) {
                         return;

@@ -901,7 +901,7 @@ impl World {
             let range = d.range + up * ONE / 2 + d.size * ONE / 2;
             let mut foes: Vec<(i64, Id, V2)> = Vec::new();
             self.near(c, range, |u| {
-                if self.foes(b.owner, u.owner) && u.hp > 0 {
+                if self.foes(b.owner, u.owner) && u.hp > 0 && u.kind != UnitKind::OxCart {
                     foes.push((u.pos.dist2(c), u.id, u.pos));
                 }
             });

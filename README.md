@@ -63,7 +63,7 @@ around a real merchant and a real cargo, and the end of Pylos around the lists i
 | **Copper for Crete** | About 1260 BC | The ships of Sinaranu, a merchant | Take copper aboard on Cyprus, and bring it past pirates and through a storm to Crete |
 | **The Last Days of Ugarit** | About 1190 BC | King Ammurapi | Bring your people away by sea before the city falls, and the king after them |
 | **Watchers on the Coast** | About 1180 BC | King Enkhelyawon of Pylos | Guard a long coast with small watches, call up rowers from the towns, and leave by ship |
-| **The Eighth Year** | 1177 BC | Ramses III | Stop the Sea Peoples by land and at the river mouths |
+| **The Eighth Year** | 1177 BC | Ramses III | Stop the Sea Peoples by land and at the river mouths, and settle the families in their ox-carts |
 | **Over Mount Kashiari** | About 1114 BC | Tiglath-Pileser I | Beat five kings and live off the plunder |
 
 Each can be played at three levels, and ends with what is known of how it really went. Your king

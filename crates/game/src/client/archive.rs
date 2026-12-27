@@ -31,7 +31,7 @@ pub fn shelf(i: usize) -> Vec<Entry> {
     let unit = |k: UnitKind| {
         let civ = k.def().civ.unwrap_or(match k {
             ChariotWarrior => Civ::Mycenae,
-            SeaRaider | HornedRaider | RaiderShip => Civ::Egypt,
+            SeaRaider | HornedRaider | RaiderShip | OxCart => Civ::Egypt,
             Caravan | LandRaider => Civ::Assyria,
             _ => Civ::Hatti,
         });
@@ -41,7 +41,7 @@ pub fn shelf(i: usize) -> Vec<Entry> {
         0 => [
             Settler, Levy, Spearman, GreatShield, Slinger, Archer, Outrunner, Caravan, Swordsman, PanoplyBearer, Sapper, Physician, NubianBowman, Chariot, HeavyChariot, Maryannu, ChariotWarrior, Ram, SiegeTower,
             RoyalGuard,
-        ].map(unit).into_iter().chain([Entry::Unit(RoyalGuard, Civ::Egypt)]).chain([King, HornedRaider, SeaRaider, LandRaider, Gazelle].map(unit)).collect(),
+        ].map(unit).into_iter().chain([Entry::Unit(RoyalGuard, Civ::Egypt)]).chain([King, HornedRaider, SeaRaider, OxCart, LandRaider, Gazelle].map(unit)).collect(),
         1 => [FishingBoat, Merchantman, IngotShip, Galley, BoardingShip, RaiderShip].map(unit).to_vec(),
         2 => BuildingKind::ALL.map(Entry::Building).to_vec(),
         3 => Era::ALL.map(Entry::Age).into_iter().chain(Tech::ALL.map(Entry::Craft)).collect(),
@@ -346,6 +346,7 @@ impl Archive {
                     UnitKind::SeaRaider | UnitKind::HornedRaider | UnitKind::RaiderShip | UnitKind::LandRaider => "Comes with the collapse".to_string(),
                     UnitKind::King => "In stories only".into(),
                     UnitKind::Gazelle => "Wild".into(),
+                    UnitKind::OxCart => "Only in the story of the Eighth Year".into(),
                     UnitKind::Chariot => format!("{}. {}. All peoples outside the Aegean", d.from.def().name, d.era.name()),
                     UnitKind::ChariotWarrior => format!("{}. {}. Mycenaeans and Minoans", d.from.def().name, d.era.name()),
                     UnitKind::RoyalGuard if c == Civ::Egypt => format!("{}. {}. Egyptians", d.from.def().name, d.era.name()),

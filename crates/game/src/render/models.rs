@@ -283,6 +283,27 @@ fn horse(m: &mut Model, coat: Paint, mane: Paint, cloth: bool) {
     }
 }
 
+/// Heavy and low, with a dewlap and wide horns.
+fn ox(m: &mut Model, coat: Paint) {
+    m.kind |= 4 | 16;
+    for (x, z, h) in [(-0.11, 0.25, part::HOOF_FL), (0.11, 0.25, part::HOOF_FR), (-0.11, -0.27, part::HOOF_BL), (0.11, -0.27, part::HOOF_BR)] {
+        m.pivot(h, vec3(x, 0.34, z));
+        m.taper(vec3(x, 0.05, z), (0.036, 0.040), (0.062, 0.078), 0.31, coat);
+        m.cube(vec3(x, 0.0, z + 0.008), 0.080, 0.06, 0.090, DARK);
+    }
+    m.part(part::BODY);
+    m.ball(vec3(0.0, 0.47, -0.02), vec3(0.185, 0.185, 0.42), 10, coat).ball(vec3(0.0, 0.58, 0.24), vec3(0.120, 0.120, 0.17), 8, coat);
+    m.spike(vec3(0.0, 0.52, 0.34), vec3(0.0, 0.62, 0.60), 0.115, 0.080, coat);
+    m.cube(vec3(0.0, 0.33, 0.40), 0.030, 0.17, 0.16, coat);
+    m.spike(vec3(0.0, 0.66, 0.56), vec3(0.0, 0.50, 0.79), 0.080, 0.055, coat).ball(vec3(0.0, 0.50, 0.79), vec3(0.052, 0.046, 0.040), 7, p(0x3b332c));
+    for s in [-1.0f32, 1.0] {
+        m.spike(vec3(s * 0.05, 0.71, 0.56), vec3(s * 0.19, 0.76, 0.58), 0.024, 0.017, p(0xe6dcc4));
+        m.spike(vec3(s * 0.19, 0.76, 0.58), vec3(s * 0.23, 0.90, 0.60), 0.017, 0.004, p(0xe6dcc4));
+        m.spike(vec3(s * 0.07, 0.66, 0.54), vec3(s * 0.17, 0.62, 0.50), 0.026, 0.010, coat);
+    }
+    m.spike(vec3(0.0, 0.56, -0.42), vec3(0.0, 0.18, -0.50), 0.022, 0.012, coat).ball(vec3(0.0, 0.17, -0.50), Vec3::splat(0.030), 6, DARK);
+}
+
 /// Someone who stands their ground aboard a chariot, tower or ship. An arm given no hand is left for `arm`.
 fn crew(m: &mut Model, at: Vec3, yaw: f32, k: &Look, hands: [Option<Vec3>; 2], gear: impl FnOnce(&mut Model)) {
     m.part(part::BODY).turned(at, yaw, |m| {
@@ -1134,6 +1155,48 @@ fn unit(k: UnitKind) -> Model {
                 arm(m, false, &l, 0.0, |_, _| {});
                 arm(m, true, &l, 0.0, |m, h| { m.rod(h + vec3(0.0, -0.34, 0.03), h + vec3(0.0, 0.62, 0.0), 0.013, WOOD); });
             });
+        }
+        OxCart => {
+            // Two oxen under one yoke, a bed of planks on solid wheels, and a household in it.
+            for (x, coat) in [(-0.21f32, p(0xb08a5e)), (0.21, p(0x8a5f3f))] {
+                m0.with(Mat4::from_translation(vec3(x, 0.0, 0.50)) * Mat4::from_scale(Vec3::splat(0.86)), |m| ox(m, coat));
+            }
+            m0.part(part::BODY).rod(vec3(-0.36, 0.60, 0.78), vec3(0.36, 0.60, 0.78), 0.028, WOOD).rod(vec3(0.0, 0.30, -0.30), vec3(0.0, 0.58, 0.80), 0.026, WOOD);
+            m0.pivot(part::AXLE_B, vec3(0.0, 0.24, -0.50));
+            for s in [-1.0f32, 1.0] {
+                m0.with(Mat4::from_translation(vec3(s * 0.40 - 0.03, 0.24, -0.50)) * Mat4::from_rotation_z(-FRAC_PI_2), |m| {
+                    m.lathe(O, &[(0.24, 0.0), (0.24, 0.06)], 14, WOOD);
+                    for q in [-0.09, 0.09] {
+                        m.cube(vec3(q, -0.012, 0.0), 0.045, 0.084, 0.40, DARKWOOD);
+                    }
+                    m.lathe(vec3(0.0, -0.03, 0.0), &[(0.045, 0.0), (0.045, 0.12)], 8, DARKWOOD);
+                });
+            }
+            let m = m0.part(part::BODY);
+            m.rod(vec3(-0.46, 0.24, -0.50), vec3(0.46, 0.24, -0.50), 0.026, DARKWOOD);
+            m.cube(vec3(0.0, 0.29, -0.50), 0.66, 0.045, 0.98, WOOD);
+            // Sides of wattle between posts.
+            for (a, b) in [(vec3(-0.33, 0.33, -0.99), vec3(-0.33, 0.33, -0.01)), (vec3(0.33, 0.33, -0.99), vec3(0.33, 0.33, -0.01)), (vec3(-0.33, 0.33, -0.01), vec3(0.33, 0.33, -0.01)), (vec3(-0.33, 0.33, -0.99), vec3(0.33, 0.33, -0.99))] {
+                for k in 0..4 {
+                    let y = Vec3::Y * (0.03 + 0.065 * k as f32);
+                    m.rod(a + y, b + y, 0.030, if k % 2 == 0 { THATCH } else { p(0xa98a54) });
+                }
+                for t in [0.0, 0.33, 0.67, 1.0] {
+                    let q = a.lerp(b, t);
+                    m.rod(q - Vec3::Y * 0.04, q + Vec3::Y * 0.30, 0.020, DARKWOOD);
+                }
+            }
+            // Bedding, a jar, and those who sit among it.
+            m.ball(vec3(0.17, 0.46, -0.82), vec3(0.14, 0.13, 0.14), 8, p(0x9c4a3a)).ball(vec3(-0.18, 0.44, -0.84), vec3(0.13, 0.11, 0.13), 8, LINEN);
+            m.lathe(vec3(-0.20, 0.34, -0.14), &[(0.05, 0.0), (0.10, 0.12), (0.09, 0.22), (0.045, 0.28), (0.06, 0.31)], 10, BRICK);
+            for (at, size, robe) in [(vec3(0.12, 0.16, -0.24), 0.84, p(0xb9a27a)), (vec3(-0.12, 0.16, -0.52), 0.84, TEAMC), (vec3(0.15, 0.24, -0.55), 0.56, p(0xcfb98c))] {
+                m.with(Mat4::from_translation(at) * Mat4::from_scale(Vec3::splat(size)), |m| {
+                    let l = Look { tunic: robe, trim: LINEN, legs: robe, skin: SKIN };
+                    crew(m, O, 0.0, &l, [Some(vec3(-0.10, 0.48, 0.16)), Some(vec3(0.10, 0.48, 0.16))], |m| {
+                        m.taper(vec3(0.0, 0.58, -0.075), (0.085, 0.035), (0.095, 0.045), 0.24, HAIR);
+                    });
+                });
+            }
         }
         Merchantman | IngotShip => {
             // Broad and high-sided, after the wreck at Uluburun and the ships in the tomb of Kenamun.

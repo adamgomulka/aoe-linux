@@ -47,14 +47,14 @@ fn main() {
         }
         return;
     }
-    // How often a general of little talent wins, over many slightly different starts.
+    // How often a general of little talent wins, with other luck each time.
     if let Some(n) = std::env::args().nth(1).and_then(|a| a.parse::<u32>().ok()) {
         for t in tales().filter(|t| *t != Tale::LESSON) {
             let rate = Difficulty::ALL.map(|d| {
                 let won = (0..n)
                     .into_par_iter()
                     .filter(|k| {
-                        let mut w = World::tell(t, d);
+                        let mut w = general::luck(World::tell(t, d), *k);
                         let mut march = 0;
                         while w.winner.is_none() && w.tick < TPS * 60 * 40 && !w.players[0].defeated {
                             let c = if w.tick < k * 9 { vec![] } else { general(&w, t, &mut march) };

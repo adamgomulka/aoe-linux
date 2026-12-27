@@ -1024,6 +1024,42 @@ fn a_cargo_of_copper_crosses_the_sea() {
     b.shot("voyage-kommos");
 }
 
+/// The host comes with its families behind it, and they are brought in when it is beaten.
+#[test]
+fn families_follow_the_host_in_ox_carts() {
+    let mut b = Bot::new("carts", 1920, 1080, true);
+    b.run(3);
+    b.press("Stories");
+    b.press(Tale::EighthYear.def().name);
+    b.press("Begin");
+    b.pass(262);
+    let who = b.game().w.raiders();
+    let carts = |b: &mut Bot| b.game().w.units.iter().filter(|u| u.owner == who && u.kind == UnitKind::OxCart).map(|u| u.pos).collect::<Vec<_>>();
+    let at = carts(&mut b)[0];
+    // Someone has to be there to see them.
+    let scout = b.game().w.spawn(0, UnitKind::Outrunner, at - V2 { x: 9 * ONE, y: 5 * ONE });
+    b.game().w.step(&[(0, Cmd::Hold { units: vec![scout] })]);
+    b.game().look_at(at - V2 { x: ONE, y: 0 });
+    b.game().goal.dist = 13.0;
+    b.run(45);
+    while b.has("Voice") {
+        b.press("Voice");
+        b.run(2);
+    }
+    b.shot("carts-road");
+    for u in b.game().w.units.iter_mut().filter(|u| u.owner == who && u.kind == UnitKind::SeaRaider) {
+        u.hp = 0;
+    }
+    b.pass(1);
+    let to = carts(&mut b)[0];
+    b.game().w.step(&[(0, Cmd::Move { units: vec![scout], to, attack: false, queue: false })]);
+    b.pass(12);
+    b.run(3);
+    assert!(b.game().w.story.as_ref().unwrap().memo[6] > 0, "nobody was brought in");
+    assert!(b.has("Voice"));
+    b.shot("carts-taken");
+}
+
 /// The last season at Pylos: the watch, the call to the towns, and the harbour at the end.
 #[test]
 fn the_watch_of_pylos_reaches_the_ships() {
@@ -1319,7 +1355,7 @@ fn everything_can_be_looked_up() {
     let mut b = Bot::new("archive", 1920, 1080, true);
     b.run(2);
     b.press("The Archive");
-    let shown = ["Spearman", "War Chariot", "Royal Guard of Egypt", "Galley", "Raiders' Ship", "Palace", "Gate", "Harbour", "Tin Bronze", "Minoans", "Babylonians", "King", "Siege Tower", "Caravan", "Drought", "The Sea Peoples", "Earthquakes"];
+    let shown = ["Spearman", "War Chariot", "Ox-cart", "Royal Guard of Egypt", "Galley", "Raiders' Ship", "Palace", "Gate", "Harbour", "Tin Bronze", "Minoans", "Babylonians", "King", "Siege Tower", "Caravan", "Drought", "The Sea Peoples", "Earthquakes"];
     for (i, s) in SHELVES.into_iter().enumerate() {
         b.press(s);
         for e in shelf(i) {

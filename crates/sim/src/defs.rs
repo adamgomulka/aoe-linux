@@ -161,6 +161,7 @@ pub enum UnitKind {
     Physician,
     Caravan,
     IngotShip,
+    OxCart,
 }
 
 pub struct UnitDef {
@@ -209,21 +210,21 @@ const SHIP: UnitDef = UnitDef {
 pub const RADIUS_MAX: i32 = 640;
 
 impl UnitKind {
-    pub const ALL: [UnitKind; 32] = [
+    pub const ALL: [UnitKind; 33] = [
         UnitKind::Settler, UnitKind::Levy, UnitKind::Spearman, UnitKind::Swordsman, UnitKind::RoyalGuard,
         UnitKind::Slinger, UnitKind::Archer, UnitKind::Outrunner, UnitKind::Chariot, UnitKind::Ram,
         UnitKind::SiegeTower, UnitKind::NubianBowman, UnitKind::PanoplyBearer, UnitKind::Sapper, UnitKind::Maryannu,
         UnitKind::Gazelle, UnitKind::FishingBoat, UnitKind::Merchantman, UnitKind::Galley, UnitKind::BoardingShip, UnitKind::HeavyChariot,
         UnitKind::SeaRaider, UnitKind::RaiderShip, UnitKind::LandRaider, UnitKind::ChariotWarrior, UnitKind::GreatShield,
         UnitKind::HornedRaider, UnitKind::HornedShip, UnitKind::King, UnitKind::Physician,
-        UnitKind::Caravan, UnitKind::IngotShip,
+        UnitKind::Caravan, UnitKind::IngotShip, UnitKind::OxCart,
     ];
     pub fn def(self) -> &'static UnitDef {
         &UNITS[self as usize]
     }
     /// Peoples train it. The rest are wild, or come uninvited.
     pub fn trained(self) -> bool {
-        !matches!(self, UnitKind::Gazelle | UnitKind::LandRaider | UnitKind::King) && !self.sea_people()
+        !matches!(self, UnitKind::Gazelle | UnitKind::LandRaider | UnitKind::King | UnitKind::OxCart) && !self.sea_people()
     }
     /// One of the Sea Peoples, or a ship of theirs.
     pub fn sea_people(self) -> bool {
@@ -246,7 +247,7 @@ impl UnitKind {
         }
     }
     pub fn military(self) -> bool {
-        !matches!(self, UnitKind::Settler | UnitKind::Gazelle | UnitKind::FishingBoat) && !self.trades()
+        !matches!(self, UnitKind::Settler | UnitKind::Gazelle | UnitKind::FishingBoat | UnitKind::OxCart) && !self.trades()
     }
     pub fn sea(self) -> bool {
         self.def().sea
@@ -295,7 +296,7 @@ const RAIDERS_SHIP: UnitDef = UnitDef {
     cost: [0, 100, 0, 0], era: Era::Great, ..SHIP
 };
 
-static UNITS: [UnitDef; 32] = [
+static UNITS: [UnitDef; 33] = [
     UnitDef { name: "Settler", desc: "Gathers, builds and repairs. The root of everything.", class: Class::Worker, hp: 32,
         speed: spd(115), sight: 6, atk: 3, reload: 32, bonus: &[(Class::Beast, 5)], radius: 260, cost: [50, 0, 0, 0],
         train: 380, from: BuildingKind::Palace, ..BASE },
@@ -377,6 +378,8 @@ static UNITS: [UnitDef; 32] = [
         from: BuildingKind::Exchange, ..BASE },
     UnitDef { name: "Ingot Ship", desc: "Cypriot trader with copper stacked along the keel. Carries ten people, and brings home half as much again as other merchants.",
         hp: 190, speed: spd(165), atk: 0, armor: [2, 6], hold: 10, pop: 1, cost: [0, 95, 0, 0], train: 480, era: Era::Middle, civ: Some(Civ::Cyprus), ..SHIP },
+    UnitDef { name: "Ox-cart", desc: "A family on the move with all it owns. It follows the warriors, and nobody strikes at it unless told to.", class: Class::Worker,
+        hp: 160, speed: spd(52), sight: 5, atk: 0, armor: [1, 4], radius: 520, cost: [60, 60, 0, 0], era: Era::Great, ..BASE },
 ];
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]

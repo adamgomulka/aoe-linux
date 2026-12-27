@@ -13,6 +13,7 @@ const PALACE: usize = 0;
 const HOST: usize = 1;
 const FLEET: usize = 2;
 const HOMES: usize = 3;
+const FOLK: usize = 4;
 const SPARE: i32 = 5;
 
 const LANDED: usize = 0;
@@ -20,6 +21,11 @@ const SAILED: usize = 1;
 const SUNK: usize = 2;
 const LOST: usize = 3;
 const FELLED: usize = 4;
+const CARTS: usize = 5;
+const TAKEN: usize = 6;
+const GONE: usize = 7;
+/// Carts to bring in before their people are settled in any number.
+const FAMILIES: i32 = 4;
 
 pub static TALE: TaleDef = TaleDef {
     name: "The Eighth Year",
@@ -29,12 +35,13 @@ pub static TALE: TaleDef = TaleDef {
     lead: "the Egyptians",
     face: UnitKind::King,
     brief: "No land has stood before them: Hatti, Qode, Carchemish, Arzawa and Alashiya are all cut down, so the scribes of Ramses III will write. The Peleset, the Tjekker, the Shekelesh, the Danuna and the Weshesh have made their camp in Amurru, and now they are coming on toward Egypt. Some walk, with their families behind them in ox-carts. The rest come by sea. The king has a few minutes to turn the river mouths into a wall.",
-    advice: "Watchtowers and archers on the banks reach ships in the river. Galleys keep their distance; Boarding Ships do not. The host on land comes first, from the east.",
+    advice: "Watchtowers and archers on the banks reach ships in the river. Galleys keep their distance; Boarding Ships do not. The host on land comes first, from the east. Its ox-carts turn back once the warriors in front of them are beaten. Send someone quick after them.",
     goals: &[
         GoalDef { text: "The Palace must stand, and Ramses must live", must: true },
         GoalDef { text: "Break the host that comes by land", must: true },
         GoalDef { text: "Destroy the ships of the raiders", must: true },
         GoalDef { text: "Lose no more than five buildings", must: false },
+        GoalDef { text: "Catch up with their ox-carts and settle the families", must: false },
     ],
     lines: &[
         Line { who: "Vizier", face: UnitKind::RoyalGuard, civ: Some(Civ::Egypt), text: "They have left their camp in Amurru, my lord. We have a little time. Let us fill the river mouths with warships, and line the banks with bowmen." },
@@ -45,6 +52,8 @@ pub static TALE: TaleDef = TaleDef {
         Line { who: "Watchman", face: UnitKind::Archer, civ: Some(Civ::Egypt), text: "This is the last of them. The whole sea is behind it, and it is empty." },
         Line { who: "Ramses", face: UnitKind::King, civ: Some(Civ::Egypt), text: "Those who came by land, their seed is no more. Those who came by sea lie on the shore in heaps. Let it be carved." },
         Line { who: "Watchman", face: UnitKind::Settler, civ: Some(Civ::Egypt), text: "The last of their ships are turning about and running for the open sea." },
+        Line { who: "Vizier", face: UnitKind::RoyalGuard, civ: Some(Civ::Egypt), text: "They have let go of the oxen, my lord. Women, children, bedding and pots. What is to be done with them?" },
+        Line { who: "Ramses", face: UnitKind::King, civ: Some(Civ::Egypt), text: "Settle them, where I can see them. They will pay me cloth and grain every year like everyone else." },
     ],
     clocks: &["The host arrives in", "The ships arrive in", "More ships in"],
     cast: &["Ramses III"],
@@ -131,7 +140,11 @@ fn turn(w: &mut World) {
             let band = w.muster(who, &[(UnitKind::SeaRaider, n)], (123, 58), CITY);
             w.tale().memo[LANDED] += band.len() as i32;
             w.send(who, band, V2::tile(CITY.0, CITY.1), true);
+            let carts = w.muster(who, &[(UnitKind::OxCart, [3, 2, 2][k])], (124, 58), CITY);
+            w.tale().memo[CARTS] += carts.len() as i32;
+            w.send(who, carts, V2::tile(CITY.0, CITY.1), false);
             if k == 0 {
+                w.mark(FOLK, Mark::Open);
                 w.say(1);
                 w.mark(HOST, Mark::Open);
                 w.tale().clock = Some((1, sec(FLEETS[0])));
@@ -169,6 +182,7 @@ fn turn(w: &mut World) {
         match e {
             Event::Died { kind: UnitKind::RaiderShip | UnitKind::HornedShip, .. } => memo[SUNK] += 1,
             Event::Died { kind: UnitKind::SeaRaider | UnitKind::HornedRaider, .. } => memo[FELLED] += 1,
+            Event::Died { kind: UnitKind::OxCart, .. } => memo[GONE] += 1,
             Event::Fell { owner: 0, kind, .. } if !matches!(kind, BuildingKind::Palisade | BuildingKind::Gate | BuildingKind::Field) => memo[LOST] += 1,
             _ => {}
         }
@@ -177,6 +191,7 @@ fn turn(w: &mut World) {
     if !t.is_multiple_of(10) {
         return;
     }
+    carts(w);
     w.count(HOMES, memo[LOST].min(SPARE), SPARE);
     if memo[LOST] > SPARE && w.is(HOMES, Mark::Open) {
         w.mark(HOMES, Mark::Failed);
@@ -189,7 +204,7 @@ fn turn(w: &mut World) {
     w.count(FLEET, memo[SUNK], memo[SAILED]);
     if t > sec(FLEETS[3]) + 40 {
         let afloat = w.count_of(|u| u.owner == who && u.kind.sea());
-        let ashore = w.count_of(|u| u.owner == who && !u.kind.sea());
+        let ashore = w.count_of(|u| u.owner == who && !u.kind.sea() && u.kind.military());
         if afloat == 0 && w.is(FLEET, Mark::Open) {
             w.mark(FLEET, Mark::Done);
         }
@@ -201,7 +216,7 @@ fn turn(w: &mut World) {
                 w.say(6);
                 w.go(1);
             } else if w.here() >= sec(5) {
-                w.told();
+                end(w);
             }
         } else if ashore == 0 && w.stage() == 0 && t > sec(FLEETS[3] + 240) {
             // Nobody is left to fight for. Whoever is still afloat gives up.
@@ -215,7 +230,64 @@ fn turn(w: &mut World) {
         } else if w.stage() == 2 && w.here() >= sec(20) {
             w.mark(FLEET, Mark::Done);
             w.say(6);
-            w.told();
+            end(w);
+        }
+    }
+}
+
+/// Families left on the road by then have got away.
+fn end(w: &mut World) {
+    if w.is(FOLK, Mark::Open) {
+        w.mark(FOLK, Mark::Failed);
+    }
+    w.told();
+}
+
+/// The families keep behind their warriors. With none left near them they turn round, and give
+/// themselves up to the first of the king's men to reach them.
+fn carts(w: &mut World) {
+    let who = w.raiders();
+    let all: Vec<(Id, V2, V2)> = w.units.iter().filter(|u| u.owner == who && u.kind == UnitKind::OxCart && u.hp > 0).map(|u| (u.id, u.pos, match u.order {
+        Order::Move { to } => to,
+        _ => u.pos,
+    })).collect();
+    let (city, road) = (V2::tile(CITY.0, CITY.1), V2::tile(125, 58));
+    for (id, at, to) in all {
+        let near = |w: &World, p: u8, r: i32| w.units.iter().any(|u| u.owner == p && u.kind.military() && !u.kind.sea() && u.hp > 0 && u.pos.dist(at) < r * ONE);
+        if near(w, 0, 3) && !near(w, who, 9) {
+            w.units.take(id.idx());
+            w.units.forget(id);
+            let folk = w.muster(0, &[(UnitKind::Settler, 3)], (at.tx(), at.ty()), CITY);
+            w.send(0, folk, city, false);
+            let n = &mut w.tale().memo[TAKEN];
+            *n += 1;
+            if *n == 1 {
+                w.say(8);
+                w.say(9);
+            }
+        } else if near(w, who, 18) {
+            // Not into the fight itself.
+            if to != city && !near(w, 0, 14) {
+                w.send(who, vec![id], city, false);
+            } else if to == city && near(w, 0, 14) {
+                w.give(id, Order::Idle, false);
+            }
+        } else if at.tx() >= 122 && to != city {
+            w.units.take(id.idx());
+            w.units.forget(id);
+            w.tale().memo[GONE] += 1;
+        } else if to != road {
+            w.send(who, vec![id], road, false);
+        }
+    }
+    let memo = w.story.as_ref().unwrap().memo;
+    if w.is(FOLK, Mark::Open) {
+        w.count(FOLK, memo[TAKEN].min(FAMILIES), FAMILIES);
+        // Seven come in all.
+        if memo[TAKEN] >= FAMILIES {
+            w.mark(FOLK, Mark::Done);
+        } else if memo[GONE] > 7 - FAMILIES {
+            w.mark(FOLK, Mark::Failed);
         }
     }
 }

@@ -4,6 +4,23 @@ use cc_sim::story::Mark;
 use cc_sim::units::Order;
 use cc_sim::*;
 
+/// The same story with other dice, and every soldier of the player's a step out of place.
+#[allow(dead_code)] // The play-through tests go by the dice they are given.
+pub fn luck(mut w: World, k: u32) -> World {
+    if k > 0 {
+        let mut r = Rng(k as u64);
+        w.rng = Rng(r.next());
+        let ids: Vec<Id> = w.units.iter().filter(|u| u.owner == 0 && u.kind.military()).map(|u| u.id).collect();
+        for id in ids {
+            let at = w.units.get(id).unwrap().pos + V2 { x: r.range(-ONE / 2, ONE / 2), y: r.range(-ONE / 2, ONE / 2) };
+            if w.map.free(w.units.get(id).unwrap().kind.sea(), at.tx(), at.ty(), 0) {
+                w.units.get_mut(id).unwrap().pos = at;
+            }
+        }
+    }
+    w
+}
+
 /// Keeps the king at home, every idle soldier near home fighting, and an army on the march
 /// once it is big enough.
 pub fn general(w: &World, tale: Tale, march: &mut u32) -> Vec<(u8, Cmd)> {
@@ -61,7 +78,7 @@ pub fn general(w: &World, tale: Tale, march: &mut u32) -> Vec<(u8, Cmd)> {
         flight(w, &mut out);
     }
     let mine: Vec<&units::Unit> = w.units.iter().filter(|u| u.owner == 0 && u.kind.military() && u.kind != UnitKind::King).collect();
-    let foes: Vec<&units::Unit> = w.units.iter().filter(|u| w.foes(0, u.owner) && w.visible(0, u.pos)).collect();
+    let foes: Vec<&units::Unit> = w.units.iter().filter(|u| w.foes(0, u.owner) && u.kind != UnitKind::OxCart && w.visible(0, u.pos)).collect();
     let idle: Vec<Id> = mine.iter().filter(|u| u.order == Order::Idle).map(|u| u.id).collect();
     let afield = tale == Tale::Kashiari;
     if afield && w.tick >= *march && idle.len() >= if w.tick > TPS * 600 { 12 } else { 22 } && idle.len() * 5 >= mine.len() * 4 {
