@@ -36,6 +36,8 @@ struct Live {
     wayland: bool,
     /// Entirely covered or minimised.
     hidden: bool,
+    /// The pointer cannot leave the window.
+    held: bool,
     client: Client,
     last: Instant,
 }
@@ -56,6 +58,40 @@ fn present_mode(vsync: bool, wayland: bool, have: &[PresentMode]) -> PresentMode
         (false, _) => &[PresentMode::Mailbox, PresentMode::Immediate, PresentMode::Fifo],
     };
     want.iter().copied().find(|m| have.contains(m)).unwrap_or(PresentMode::Fifo)
+}
+
+/// Keep the pointer inside the window, or let it go. Says whether that is settled: a window that
+/// has only just opened may have to ask again.
+#[cfg(not(target_os = "macos"))]
+fn hold(w: &Window, on: bool) -> bool {
+    use winit::error::ExternalError;
+    use winit::window::CursorGrabMode;
+    let mode = if on { CursorGrabMode::Confined } else { CursorGrabMode::None };
+    // A desktop that has no such thing will not have it a frame later either.
+    !matches!(w.set_cursor_grab(mode), Err(ExternalError::Os(_) | ExternalError::Ignored))
+}
+/// The same on a Mac, where winit has no way to do it. Windows have a rectangle for the pointer
+/// since macOS 13.2, in force while the game is the active program; before that it stays free.
+#[cfg(target_os = "macos")]
+fn hold(w: &Window, on: bool) -> bool {
+    use objc2::{msg_send, runtime::AnyObject, sel};
+    use objc2_core_foundation::CGRect;
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(RawWindowHandle::AppKit(h)) = w.window_handle().map(|h| h.as_raw()) else { return true };
+    // SAFETY: the view lives as long as `w`, and winit calls us on the main thread. The messages
+    // are those of NSView and NSWindow, and the one that may be missing is asked for first.
+    unsafe {
+        let view: &AnyObject = h.ns_view.cast().as_ref();
+        let window: *mut AnyObject = msg_send![view, window];
+        let Some(window) = window.as_ref() else { return false };
+        let able: bool = msg_send![window, respondsToSelector: sel!(setMouseConfinementRect:)];
+        if able {
+            let bounds: CGRect = msg_send![view, bounds];
+            let area: CGRect = msg_send![view, convertRect: bounds, toView: std::ptr::null::<AnyObject>()];
+            let _: () = msg_send![window, setMouseConfinementRect: if on { area } else { CGRect::ZERO }];
+        }
+    }
+    true
 }
 
 impl Live {
@@ -88,13 +124,23 @@ impl Live {
         if client.set.fullscreen {
             window.set_fullscreen(Some(Fullscreen::Borderless(None)));
         }
-        Ok(Live { window, surface, cfg, modes: caps.present_modes, wayland, hidden: false, client, last: Instant::now() })
+        Ok(Live { window, surface, cfg, modes: caps.present_modes, wayland, hidden: false, held: false, client, last: Instant::now() })
     }
 
     fn resize(&mut self, w: u32, h: u32) {
         if w > 0 && h > 0 && (w, h) != (self.cfg.width, self.cfg.height) {
             (self.cfg.width, self.cfg.height) = (w, h);
             self.surface.configure(&self.client.g.device, &self.cfg);
+            if self.held {
+                hold(&self.window, true);
+            }
+        }
+    }
+    /// See that the pointer is held when it should be, and only then.
+    fn mind_pointer(&mut self) {
+        let want = self.client.holds();
+        if want != self.held && hold(&self.window, want) {
+            self.held = want;
         }
     }
 
@@ -132,6 +178,7 @@ impl Live {
             self.window.pre_present_notify();
         }
         self.client.g.queue.present(tex);
+        self.mind_pointer();
         for w in std::mem::take(&mut self.client.wants) {
             match w {
                 Want::Quit => el.exit(),
@@ -195,7 +242,10 @@ impl ApplicationHandler for Shell {
                 l.window.request_redraw();
             }
             WindowEvent::Occluded(h) => l.hidden = h,
-            WindowEvent::Focused(f) => l.client.event(Ev::Focus(f)),
+            WindowEvent::Focused(f) => {
+                l.client.event(Ev::Focus(f));
+                l.mind_pointer();
+            }
             WindowEvent::CursorEntered { .. } => l.client.event(Ev::Here(true)),
             WindowEvent::CursorLeft { .. } => l.client.event(Ev::Here(false)),
             WindowEvent::CursorMoved { position, .. } => l.client.event(Ev::Move(position.x as f32, position.y as f32)),

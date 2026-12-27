@@ -24,6 +24,8 @@ pub struct Settings {
     pub sfx: f32,
     pub song: f32,
     pub edge: bool,
+    /// Keep the pointer inside the window during a match.
+    pub hold: bool,
     pub scroll: f32,
 }
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -75,7 +77,7 @@ impl Store {
     pub fn settings(&self, rt: bool) -> Settings {
         // A Mac can trace rays, but an M1 takes seven times as long over a frame that way.
         let traced = rt && !cfg!(target_os = "macos");
-        let mut s = Settings { shadows: if traced { Shadows::Traced } else { Shadows::Map }, samples: 4, detail: None, vsync: true, fullscreen: true, zoom: 1.0, sfx: 0.7, song: 0.5, edge: true, scroll: 0.5 };
+        let mut s = Settings { shadows: if traced { Shadows::Traced } else { Shadows::Map }, samples: 4, detail: None, vsync: true, fullscreen: true, zoom: 1.0, sfx: 0.7, song: 0.5, edge: true, hold: true, scroll: 0.5 };
         let text = std::fs::read_to_string(&self.config).unwrap_or_default();
         for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
             let (k, v) = (k.trim(), v.trim());
@@ -88,6 +90,7 @@ impl Store {
                 "vsync" => s.vsync = b,
                 "fullscreen" => s.fullscreen = b,
                 "edge_scroll" => s.edge = b,
+                "hold_pointer" => s.hold = b,
                 "interface_scale" => s.zoom = f.unwrap_or(s.zoom).clamp(0.7, 1.4),
                 "sound" => s.sfx = f.unwrap_or(s.sfx).clamp(0.0, 1.0),
                 "music" => s.song = f.unwrap_or(s.song).clamp(0.0, 1.0),
@@ -101,8 +104,8 @@ impl Store {
         let sh = match s.shadows { Shadows::Off => "off", Shadows::Map => "map", Shadows::Traced => "traced" };
         let detail = s.detail.map_or("auto".to_string(), |d| format!("{d:.2}"));
         let t = format!(
-            "shadows = {sh}\nantialiasing = {}\nrender_scale = {detail}\nvsync = {}\nfullscreen = {}\nedge_scroll = {}\ninterface_scale = {:.2}\nsound = {:.2}\nmusic = {:.2}\nscroll_speed = {:.2}\n",
-            s.samples, s.vsync, s.fullscreen, s.edge, s.zoom, s.sfx, s.song, s.scroll
+            "shadows = {sh}\nantialiasing = {}\nrender_scale = {detail}\nvsync = {}\nfullscreen = {}\nedge_scroll = {}\nhold_pointer = {}\ninterface_scale = {:.2}\nsound = {:.2}\nmusic = {:.2}\nscroll_speed = {:.2}\n",
+            s.samples, s.vsync, s.fullscreen, s.edge, s.hold, s.zoom, s.sfx, s.song, s.scroll
         );
         put(&self.config, t.as_bytes())
     }

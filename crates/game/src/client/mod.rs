@@ -394,6 +394,11 @@ impl Client {
             g.net = self.party.session.take();
         }
     }
+    /// Should the pointer stay inside the window? In a match it belongs at the edges, where it
+    /// moves the view, and not on the next screen. Any menu lets it go.
+    pub fn holds(&self) -> bool {
+        self.set.hold && self.io.focus && self.screen == Screen::Play && self.game.as_ref().is_some_and(|g| !g.menu && !g.ended())
+    }
     /// Someone else is waiting for this machine.
     pub fn in_company(&self) -> bool {
         self.party.session.is_some() || self.game.as_ref().is_some_and(|g| g.net.is_some())
