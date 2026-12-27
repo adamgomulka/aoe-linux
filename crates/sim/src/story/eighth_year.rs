@@ -103,7 +103,7 @@ fn begin(w: &mut World) {
     w.raise(0, BuildingKind::MusterYard, cx + 8, cy - 9);
     w.raise(0, BuildingKind::BowLodge, cx - 8, cy - 14);
     w.raise(0, BuildingKind::Stables, cx + 6, cy - 14);
-    for (dx, dy) in [(-2, 9), (-1, 13), (-4, 17), (-11, -10)] {
+    for (dx, dy) in [(-2, 9), (-1, 13), (-8, -20), (-11, -10)] {
         w.raise(0, BuildingKind::Field, cx + dx, cy + dy);
     }
     w.haven(0, (48, 62));

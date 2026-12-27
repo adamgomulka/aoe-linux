@@ -1,7 +1,7 @@
 //! Play every story with a simple general in the player's seat, to see that it can be won.
 //!
 //! `stories map [name]` prints the lands instead, and `stories 24 [name]` counts how often he wins
-//! from so many different starts.
+//! from so many different starts, and how the lost ones stood at the end.
 
 #[path = "../tests/general/mod.rs"]
 mod general;
@@ -51,21 +51,25 @@ fn main() {
     if let Some(n) = std::env::args().nth(1).and_then(|a| a.parse::<u32>().ok()) {
         for t in tales().filter(|t| *t != Tale::LESSON) {
             let rate = Difficulty::ALL.map(|d| {
-                let won = (0..n)
+                let mut ends: Vec<(bool, u32, Vec<i32>)> = (0..n)
                     .into_par_iter()
-                    .filter(|k| {
-                        let mut w = general::luck(World::tell(t, d), *k);
+                    .map(|k| {
+                        let mut w = general::luck(World::tell(t, d), k);
                         let mut march = 0;
                         while w.winner.is_none() && w.tick < TPS * 60 * 40 && !w.players[0].defeated {
                             let c = if w.tick < k * 9 { vec![] } else { general(&w, t, &mut march) };
                             w.step(&c);
                         }
-                        w.winner == Some(0)
+                        (w.winner != Some(0), w.tick / TPS, w.story.iter().flat_map(|s| &s.goals).map(|g| g.have).collect())
                     })
-                    .count();
-                format!("{} {won}/{n}", d.name())
+                    .collect();
+                ends.sort();
+                let won = ends.iter().filter(|e| !e.0).count();
+                let lost = &ends[won..];
+                let mid = lost.get(lost.len() / 2).map(|e| format!(", half are lost by {}:{:02} with {:?}", e.1 / 60, e.1 % 60, e.2));
+                format!("  {} {won}/{n}{}", d.name(), mid.unwrap_or_default())
             });
-            println!("{}: {}", t.def().name, rate.join(", "));
+            println!("{}:\n{}", t.def().name, rate.join("\n"));
         }
         return;
     }

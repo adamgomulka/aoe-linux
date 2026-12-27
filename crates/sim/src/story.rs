@@ -323,12 +323,17 @@ impl World {
     fn count_of(&self, f: impl Fn(&Unit) -> bool) -> i32 {
         self.units.iter().filter(|u| u.hp > 0 && f(u)).count() as i32
     }
-    /// Put up a finished building, clearing the ground first.
+    /// Put up a finished building, clearing the ground first: here, or on the nearest ground
+    /// that will bear it and leaves a lane around it.
     fn raise(&mut self, owner: u8, kind: BuildingKind, x: i32, y: i32) -> Option<Id> {
-        let r = Rect::sized(x, y, kind.def().size);
-        self.map.clear(r.grow(1));
+        let at = |x: i32, y: i32| Rect::sized(x, y, kind.def().size);
+        self.map.clear(at(x, y).grow(1));
         self.map.refresh_comp();
-        self.map.fits(kind, r).then(|| self.found(owner, kind, x, y, true))
+        let near = || (1..16).flat_map(|r| crate::cmd::ring(x, y, r)).find(|(x, y)| self.map.fits(kind, at(*x, *y).grow(1)));
+        let spot = if self.map.fits(kind, at(x, y)) { Some((x, y)) } else { near() };
+        // The same every time, so the tests would know.
+        assert!(spot.is_some(), "no room for a {kind:?} at {x}, {y}");
+        spot.map(|(x, y)| self.found(owner, kind, x, y, true))
     }
     /// A ring of stakes or shields along the edge of some ground, open where `gap` says.
     fn ring_of(&mut self, owner: u8, r: Rect, gap: impl Fn(i32, i32) -> bool, gates: &[(i32, i32)]) {

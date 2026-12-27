@@ -478,3 +478,20 @@ fn allies_win_together() {
     assert!(w.friends(won, 0) && w.friends(won, 1));
     assert_eq!(w.how, Some(Triumph::Conquest));
 }
+
+/// Nobody's field lies across the river, and whoever has a town to run has beds for everyone in it.
+#[test]
+fn towns_hang_together() {
+    for t in Tale::ALL {
+        let w = World::tell(t, Difficulty::Steady);
+        for p in 0..w.peoples() {
+            let regions = |b: &Building| b.rect().grow(1).tiles().map(|(x, y)| w.map.region(false, x, y)).filter(|c| *c != 0).collect::<Vec<_>>();
+            let town: Vec<&Building> = w.bldgs.iter().filter(|b| b.owner == p && !matches!(b.kind, BuildingKind::Palisade | BuildingKind::Gate)).collect();
+            for b in &town {
+                assert!(regions(b).iter().any(|c| regions(town[0]).contains(c)), "{t:?}: {:?} of {p} at {}, {} is cut off", b.kind, b.x, b.y);
+            }
+        }
+        let p = &w.players[0];
+        assert!(!t.def().town || p.pop < p.pop_cap, "{t:?} begins with {} people and room for {}", p.pop, p.pop_cap);
+    }
+}

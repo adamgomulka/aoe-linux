@@ -89,7 +89,18 @@ pub fn general(w: &World, tale: Tale, march: &mut u32) -> Vec<(u8, Cmd)> {
             return out;
         }
     }
-    let reach = if tale == Tale::Megiddo { 12 * ONE } else { 26 * ONE };
+    let reach = ONE * match tale {
+        Tale::Megiddo => 12,
+        Tale::Qadesh => 8,
+        _ => 26,
+    };
+    if tale == Tale::Qadesh {
+        // Shoulder to shoulder round the tent, or the chariots ride them down one by one.
+        let far: Vec<Id> = mine.iter().filter(|u| u.pos.dist(home) > 6 * ONE && !matches!(u.order, Order::Move { .. })).map(|u| u.id).collect();
+        if !far.is_empty() {
+            out.push((0, Cmd::Move { units: far, to: home, attack: false, queue: false }));
+        }
+    }
     for id in idle {
         let u = w.units.get(id).unwrap();
         let near = foes.iter().filter(|f| f.kind.sea() == u.kind.sea() && f.pos.dist(home) < reach).min_by_key(|f| f.pos.dist2(u.pos));
@@ -211,38 +222,52 @@ fn coast(w: &World, seen: &mut u32, out: &mut Vec<(u8, Cmd)>) {
 
 /// Ugarit: everyone the Palace can raise leaves by ship, and the king when he is willing.
 fn flight(w: &World, out: &mut Vec<(u8, Cmd)>) {
+    // With so many to bring away, everything goes into settlers and ships.
+    let hard = w.story.as_ref().unwrap().goals[0].of > 40;
     let away = w.story.as_ref().unwrap().places[0].at;
     let Some(port) = w.bldgs.iter().find(|b| b.owner == 0 && b.done && b.kind == BuildingKind::Harbour) else { return };
     let quay = port.rect().center();
     let ships: Vec<&units::Unit> = w.units.iter().filter(|u| u.owner == 0 && u.kind == UnitKind::Merchantman).collect();
     let folk: Vec<&units::Unit> = w.units.iter().filter(|u| u.owner == 0 && u.kind == UnitKind::Settler).collect();
     if port.queue.is_empty() && w.can_train(0, UnitKind::Merchantman).is_ok() {
-        let kind = if ships.len() < 3 { UnitKind::Merchantman } else { UnitKind::Galley };
+        let kind = if ships.len() < 3 + hard as usize { UnitKind::Merchantman } else { UnitKind::Galley };
         out.push((0, Cmd::Train { building: port.id, kind }));
     }
     for b in w.bldgs.iter().filter(|b| b.owner == 0 && b.done && b.queue.is_empty()) {
         let kind = match b.kind {
             BuildingKind::Palace => UnitKind::Settler,
-            BuildingKind::BowLodge if ships.len() >= 3 => UnitKind::Archer,
+            // Soldiers eat what more settlers could be raised on.
+            BuildingKind::BowLodge if ships.len() >= 2 && !hard && w.players[0].stock[0] > 150 => UnitKind::Archer,
             _ => continue,
         };
         if w.can_train(0, kind).is_ok() && w.afford(0, w.unit_cost(0, kind)) {
             out.push((0, Cmd::Train { building: b.id, kind }));
         }
     }
+    // What lies unused in the stores is worth food at the Exchange.
+    for (res, keep) in [(Res::Clay, 0), (Res::Metal, 60)] {
+        if hard && w.players[0].stock[0] < 150 && w.players[0].stock[res as usize] >= keep + 100 && w.trade_rate(0, res, Res::Food) >= 35 {
+            out.push((0, Cmd::Trade { sell: res, buy: Res::Food }));
+            break;
+        }
+    }
     // The king leaves when half of them have.
     let (g, stage) = w.story.as_ref().map(|s| (&s.goals[0], s.stage)).unwrap();
     let king = w.units.iter().find(|u| u.owner == 0 && u.kind == UnitKind::King && g.have * 2 >= g.of && stage == 2);
     // Some hands stay behind to feed the town, until it is time.
-    let stay = if w.tick < TPS * 560 { 14 } else { 0 };
+    let stay = if w.tick < TPS * if hard { 460 } else { 560 } { 14 } else { 0 };
     let mut free: Vec<&units::Unit> = folk.iter().copied().filter(|u| !matches!(u.order, Order::Board { .. })).collect();
     free.sort_by_key(|u| (!u.idle(), u.pos.dist2(quay)));
     free.truncate(free.len().saturating_sub(stay));
+    // One ship at a time, the fullest first. Nobody waits in a half-empty one while raiders are about.
+    let mut ships = ships;
+    ships.sort_by_key(|s| std::cmp::Reverse(s.cargo.len()));
+    let danger = w.units.iter().any(|u| w.foes(0, u.owner) && u.pos.dist(quay) < 24 * ONE);
     for s in &ships {
         let boarding = w.units.iter().any(|u| matches!(u.order, Order::Board { ship } if ship == s.id));
         let near = s.pos.dist(quay) < 9 * ONE;
         let royal = s.cargo.iter().any(|c| c.kind == UnitKind::King);
-        if s.room() <= 1 || royal && !boarding || !s.cargo.is_empty() && !near {
+        if s.room() <= 1 || royal && !boarding || !s.cargo.is_empty() && !near || danger && !boarding && s.cargo.len() >= 3 {
             if s.idle() {
                 out.push((0, Cmd::Move { units: vec![s.id], to: away, attack: false, queue: false }));
             }
