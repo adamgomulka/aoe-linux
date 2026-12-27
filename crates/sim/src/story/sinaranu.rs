@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::map::{NodeKind, Plan, away, draw};
+use crate::math::sin;
 use crate::units::Pose;
 
 const SINARANU: u8 = 0;
@@ -83,15 +84,15 @@ fn isle(x: f32, y: f32, c: (f32, f32), a: f32, b: f32) -> f32 {
 /// The south coast of Anatolia: bays, and long capes between them.
 fn shore(x: f32) -> f32 {
     let m = |c: f32, r: f32| mound(x, 0.0, (c, 0.0), r);
-    40.0 + 18.0 * m(118.0, 24.0) - 13.0 * m(96.0, 16.0) + 24.0 * m(80.0, 13.0) - 8.0 * m(67.0, 9.0) + 20.0 * m(54.0, 13.0) + 3.0 * (x / 6.0).sin()
+    40.0 + 18.0 * m(118.0, 24.0) - 13.0 * m(96.0, 16.0) + 24.0 * m(80.0, 13.0) - 8.0 * m(67.0, 9.0) + 20.0 * m(54.0, 13.0) + 3.0 * sin(x / 6.0)
 }
 /// Where ships can lie out a storm.
 const COVES: [(i32, i32); 5] = [(97, 34), (69, 48), (34, 95), (99, 120), (41, 58)];
 
 fn set() -> Set {
     let wet = |x: f32, y: f32| {
-        let north = (y - shore(x)).max(36.0 + 4.0 * (y / 9.0).sin() - x);
-        let east = 157.0 + 3.0 * (y / 11.0).sin() - x;
+        let north = (y - shore(x)).max(36.0 + 4.0 * sin(y / 9.0) - x);
+        let east = 157.0 + 3.0 * sin(y / 11.0) - x;
         let alashiya = isle(x, y, (119.0, 116.0), 21.0, 11.0).min(away(x, y, &[(132.0, 110.0), (143.0, 101.0)]) - 2.6);
         // A bay in its western shore, and one behind Rhodes.
         let alashiya = alashiya.max(5.0 - ((x - 97.0).powi(2) + (y - 120.0).powi(2)).sqrt());

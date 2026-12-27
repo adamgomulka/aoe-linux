@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::map::{NodeKind, Plan, away, draw};
+use crate::math::sin;
 
 const RAMSES: u8 = 0;
 
@@ -69,7 +70,7 @@ pub static TALE: TaleDef = TaleDef {
 fn set() -> Set {
     let west = [(38.0, -4.0), (40.0, 34.0), (44.0, 58.0), (50.0, 80.0), (56.0, 104.0), (58.0, 134.0)];
     let east = [(98.0, -4.0), (94.0, 34.0), (90.0, 58.0), (82.0, 80.0), (68.0, 104.0), (58.0, 124.0)];
-    let coast = |x: f32| 27.0 + 3.0 * (x / 13.0).sin() - 5.0 * mound(x, 0.0, (68.0, 0.0), 26.0);
+    let coast = |x: f32| 27.0 + 3.0 * sin(x / 13.0) - 5.0 * mound(x, 0.0, (68.0, 0.0), 26.0);
     let wet = move |x: f32, y: f32| (coast(x) - y).max(4.6 - away(x, y, &west)).max(3.6 - away(x, y, &east));
     let river = move |x: f32, y: f32| away(x, y, &west).min(away(x, y, &east));
     let wood = move |x: f32, y: f32| {
