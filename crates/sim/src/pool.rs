@@ -69,6 +69,20 @@ impl<T> Pool<T> {
     pub fn put(&mut self, i: usize, v: T) {
         self.slots[i].val = Some(v);
     }
+    /// The handle still belongs to something, even if it was taken out for now.
+    pub fn held(&self, id: Id) -> bool {
+        self.slots.get(id.idx()).is_some_and(|s| s.generation as u32 == id.0 >> 16)
+    }
+    /// Give up the place of a value that was taken and will not come back.
+    pub fn forget(&mut self, id: Id) {
+        if self.held(id) {
+            let s = &mut self.slots[id.idx()];
+            s.val = None;
+            s.generation = s.generation.wrapping_add(1) & 0x7fff;
+            self.free.push(id.idx() as u16);
+            self.live -= 1;
+        }
+    }
     pub fn at(&self, i: usize) -> Option<&T> {
         self.slots.get(i)?.val.as_ref()
     }

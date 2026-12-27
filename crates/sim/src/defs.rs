@@ -62,7 +62,7 @@ impl Civ {
     }
     pub fn traits(self) -> [&'static str; 3] {
         match self {
-            Civ::Oshari => ["Settlers gather food 15% faster", "Fields hold 40% more food", "Fields the Reedbow, a rapid archer"],
+            Civ::Oshari => ["Settlers and boats gather food 15% faster", "Fields hold 40% more food", "Fields the Reedbow, a rapid archer"],
             Civ::Velmar => ["Settlers cut timber 20% faster", "Builders work 25% faster", "Fields the Thornguard, who shrugs off arrows"],
             Civ::Kethrun => ["Settlers dig clay and metal 15% faster", "Infantry have +1 armour", "Fields the Hammerer, breaker of walls"],
             Civ::Tamrek => ["Riders cost 15% less", "Horse Pens train 25% faster", "Fields the Windrider, a mounted archer"],
@@ -80,6 +80,7 @@ pub enum Class {
     Siege,
     Building,
     Beast,
+    Ship,
 }
 #[derive(Copy, Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Dmg {
@@ -113,6 +114,11 @@ pub enum UnitKind {
     Hammerer,
     Windrider,
     Elk,
+    Netter,
+    Ferry,
+    Longoar,
+    Prowbreaker,
+    StoneBarge,
 }
 
 pub struct UnitDef {
@@ -134,6 +140,10 @@ pub struct UnitDef {
     pub shot: Option<ShotKind>,
     pub splash: i32,
     pub radius: i32,
+    /// Sails instead of walking.
+    pub sea: bool,
+    /// Places aboard for passengers, counted in population.
+    pub hold: i32,
     pub pop: i32,
     pub cost: Cost,
     pub train: u32,
@@ -148,26 +158,46 @@ const fn spd(tiles_per_sec_x100: i32) -> i32 {
 const MELEE: i32 = ONE * 45 / 100;
 const BASE: UnitDef = UnitDef {
     name: "", desc: "", class: Class::Infantry, hp: 50, speed: spd(105), sight: 7, range: MELEE, atk: 5,
-    dmg: Dmg::Blade, reload: 30, armor: [0, 0], bonus: &[], shot: None, splash: 0, radius: 300, pop: 1,
+    dmg: Dmg::Blade, reload: 30, armor: [0, 0], bonus: &[], shot: None, splash: 0, radius: 300, sea: false, hold: 0, pop: 1,
     cost: [50, 0, 0, 0], train: 400, era: Era::Hearth, from: BuildingKind::MusterYard, civ: None,
 };
+const SHIP: UnitDef = UnitDef {
+    class: Class::Ship, sea: true, sight: 8, radius: 600, pop: 2, from: BuildingKind::Harbour, ..BASE
+};
+/// Widest body, so neighbours can be found from either side.
+pub const RADIUS_MAX: i32 = 640;
 
 impl UnitKind {
-    pub const ALL: [UnitKind; 16] = [
+    pub const ALL: [UnitKind; 21] = [
         UnitKind::Settler, UnitKind::Cudgeler, UnitKind::Spearman, UnitKind::Bladesman, UnitKind::CrownGuard,
         UnitKind::Slinger, UnitKind::Archer, UnitKind::Outrunner, UnitKind::Lancer, UnitKind::Ram,
         UnitKind::Thrower, UnitKind::Reedbow, UnitKind::Thornguard, UnitKind::Hammerer, UnitKind::Windrider,
-        UnitKind::Elk,
+        UnitKind::Elk, UnitKind::Netter, UnitKind::Ferry, UnitKind::Longoar, UnitKind::Prowbreaker, UnitKind::StoneBarge,
     ];
     pub fn def(self) -> &'static UnitDef {
         &UNITS[self as usize]
     }
     pub fn military(self) -> bool {
-        !matches!(self, UnitKind::Settler | UnitKind::Elk)
+        !matches!(self, UnitKind::Settler | UnitKind::Elk | UnitKind::Netter | UnitKind::Ferry)
+    }
+    pub fn sea(self) -> bool {
+        self.def().sea
+    }
+    /// Can work this kind of resource.
+    pub fn gathers(self, n: crate::NodeKind) -> bool {
+        match self {
+            UnitKind::Settler => n != crate::NodeKind::Fish,
+            UnitKind::Netter => n == crate::NodeKind::Fish,
+            _ => false,
+        }
+    }
+    /// Can be sent to uncover the map by itself.
+    pub fn explores(self) -> bool {
+        matches!(self, UnitKind::Outrunner | UnitKind::Longoar)
     }
 }
 
-static UNITS: [UnitDef; 16] = [
+static UNITS: [UnitDef; 21] = [
     UnitDef { name: "Settler", desc: "Gathers, builds and repairs. The root of everything.", class: Class::Worker, hp: 32,
         speed: spd(115), sight: 6, atk: 3, reload: 32, bonus: &[(Class::Beast, 5)], radius: 260, cost: [50, 0, 0, 0],
         train: 380, from: BuildingKind::Hearthhall, ..BASE },
@@ -211,6 +241,19 @@ static UNITS: [UnitDef; 16] = [
         cost: [55, 40, 0, 25], train: 520, era: Era::Bronze, from: BuildingKind::HorsePens, civ: Some(Civ::Tamrek), ..BASE },
     UnitDef { name: "Elk", desc: "Wild game. Hunt it for food.", class: Class::Beast, hp: 14, speed: spd(150), sight: 4, atk: 0,
         radius: 320, pop: 0, cost: [0; 4], from: BuildingKind::Hearthhall, ..BASE },
+    UnitDef { name: "Netter", desc: "Small boat that nets fish and lands them at a Harbour.", hp: 50, speed: spd(135), sight: 7, atk: 0,
+        armor: [0, 2], radius: 430, pop: 1, cost: [0, 50, 0, 0], train: 420, ..SHIP },
+    UnitDef { name: "Ferry", desc: "Carries ten over the water. Engines take three places.", hp: 150, speed: spd(165), atk: 0,
+        armor: [1, 5], hold: 10, pop: 1, cost: [0, 90, 0, 0], train: 480, era: Era::Clay, ..SHIP },
+    UnitDef { name: "Longoar", desc: "Swift warship full of archers. Scouts, raids and escorts.", hp: 135, speed: spd(180), sight: 10, atk: 7,
+        dmg: Dmg::Pierce, range: ONE * 11 / 2, reload: 28, armor: [1, 4], bonus: &[(Class::Ship, 3)], shot: Some(ShotKind::Arrow),
+        cost: [0, 100, 0, 20], train: 560, era: Era::Clay, ..SHIP },
+    UnitDef { name: "Prowbreaker", desc: "Bronze-beaked hull that staves in other ships.", hp: 230, speed: spd(190), atk: 16, reload: 44,
+        range: ONE * 6 / 10, armor: [3, 7], bonus: &[(Class::Ship, 16), (Class::Building, 10)], radius: 620, cost: [0, 120, 0, 55], train: 640,
+        era: Era::Bronze, ..SHIP },
+    UnitDef { name: "Stone Barge", desc: "Floating stone thrower. Levels towns from the water.", hp: 140, speed: spd(105), sight: 11, atk: 38,
+        dmg: Dmg::Siege, range: ONE * 21 / 2, reload: 116, armor: [0, 3], bonus: &[(Class::Building, 48)], shot: Some(ShotKind::Boulder),
+        splash: ONE * 5 / 4, radius: 640, pop: 3, cost: [0, 170, 0, 110], train: 860, era: Era::Crown, ..SHIP },
 ];
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -230,6 +273,7 @@ pub enum BuildingKind {
     Palisade,
     Gate,
     Monument,
+    Harbour,
 }
 
 pub struct BuildingDef {
@@ -254,10 +298,11 @@ const BB: BuildingDef = BuildingDef {
 };
 
 impl BuildingKind {
-    pub const ALL: [BuildingKind; 15] = [
+    pub const ALL: [BuildingKind; 16] = [
         BuildingKind::Hearthhall, BuildingKind::Dwelling, BuildingKind::Granary, BuildingKind::Storehouse, BuildingKind::Field,
         BuildingKind::MusterYard, BuildingKind::BowLodge, BuildingKind::HorsePens, BuildingKind::Smithy, BuildingKind::Exchange,
         BuildingKind::EngineWorks, BuildingKind::Watchtower, BuildingKind::Palisade, BuildingKind::Gate, BuildingKind::Monument,
+        BuildingKind::Harbour,
     ];
     pub fn def(self) -> &'static BuildingDef {
         &BUILDINGS[self as usize]
@@ -274,7 +319,7 @@ impl BuildingKind {
     }
 }
 
-static BUILDINGS: [BuildingDef; 15] = [
+static BUILDINGS: [BuildingDef; 16] = [
     BuildingDef { name: "Hearthhall", desc: "Heart of a settlement. Trains settlers, takes every resource.", size: 4, hp: 2400,
         cost: [0, 350, 250, 0], build: 2400, era: Era::Bronze, sight: 9, pop: 6, atk: 5, range: ONE * 6, armor: [3, 16], drop: 0b1111 },
     BuildingDef { name: "Dwelling", desc: "Houses six people.", size: 2, hp: 450, cost: [0, 35, 0, 0], build: 420, sight: 4, pop: 6, ..BB },
@@ -298,6 +343,8 @@ static BUILDINGS: [BuildingDef; 15] = [
         armor: [2, 16], ..BB },
     BuildingDef { name: "Monument", desc: "Stand it for eight minutes and the age is yours.", size: 4, hp: 3200, cost: [600, 900, 900, 900],
         build: 7200, era: Era::Crown, sight: 8, armor: [3, 18], ..BB },
+    BuildingDef { name: "Harbour", desc: "Built on the shore. Launches ships, mends them, takes in food.", hp: 850, cost: [0, 120, 0, 0], build: 760,
+        sight: 8, armor: [1, 12], drop: 0b0001, ..BB },
 ];
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
@@ -316,6 +363,9 @@ pub enum Tech {
     LongLimbs,
     FiredBrick,
     HorseBreeding,
+    DragNets,
+    TarredHulls,
+    BroadSails,
 }
 pub struct TechDef {
     pub name: &'static str,
@@ -327,16 +377,16 @@ pub struct TechDef {
     pub needs: Option<Tech>,
 }
 impl Tech {
-    pub const ALL: [Tech; 14] = [
+    pub const ALL: [Tech; 17] = [
         Tech::Irrigation, Tech::SeedStores, Tech::SharpAxes, Tech::KilnWorks, Tech::DeepShafts, Tech::Handcarts,
         Tech::ForgedBlades, Tech::TemperedBlades, Tech::HideArmour, Tech::ScaleArmour, Tech::TrueFletching, Tech::LongLimbs,
-        Tech::FiredBrick, Tech::HorseBreeding,
+        Tech::FiredBrick, Tech::HorseBreeding, Tech::DragNets, Tech::TarredHulls, Tech::BroadSails,
     ];
     pub fn def(self) -> &'static TechDef {
         &TECHS[self as usize]
     }
 }
-static TECHS: [TechDef; 14] = [
+static TECHS: [TechDef; 17] = [
     TechDef { name: "Irrigation", desc: "Settlers gather food 15% faster.", at: BuildingKind::Granary, era: Era::Clay, cost: [80, 100, 0, 0], time: 800, needs: None },
     TechDef { name: "Seed Stores", desc: "Fields hold 50% more food.", at: BuildingKind::Granary, era: Era::Bronze, cost: [120, 160, 0, 0], time: 1000, needs: Some(Tech::Irrigation) },
     TechDef { name: "Sharp Axes", desc: "Settlers cut timber 20% faster.", at: BuildingKind::Storehouse, era: Era::Clay, cost: [100, 60, 0, 0], time: 700, needs: None },
@@ -347,8 +397,11 @@ static TECHS: [TechDef; 14] = [
     TechDef { name: "Tempered Blades", desc: "Infantry and riders strike for +2 more.", at: BuildingKind::Smithy, era: Era::Bronze, cost: [180, 0, 0, 120], time: 1100, needs: Some(Tech::ForgedBlades) },
     TechDef { name: "Hide Armour", desc: "Soldiers gain +1 armour.", at: BuildingKind::Smithy, era: Era::Clay, cost: [100, 0, 40, 0], time: 800, needs: None },
     TechDef { name: "Scale Armour", desc: "Soldiers gain +1 blade and +2 pierce armour.", at: BuildingKind::Smithy, era: Era::Bronze, cost: [160, 0, 0, 130], time: 1100, needs: Some(Tech::HideArmour) },
-    TechDef { name: "True Fletching", desc: "Archers and towers hit for +1 with more reach.", at: BuildingKind::BowLodge, era: Era::Clay, cost: [80, 70, 0, 0], time: 800, needs: None },
-    TechDef { name: "Long Limbs", desc: "Archers and towers hit for +1 with more reach.", at: BuildingKind::BowLodge, era: Era::Bronze, cost: [140, 150, 0, 40], time: 1000, needs: Some(Tech::TrueFletching) },
+    TechDef { name: "True Fletching", desc: "Archers, towers and Longoars hit for +1 with more reach.", at: BuildingKind::BowLodge, era: Era::Clay, cost: [80, 70, 0, 0], time: 800, needs: None },
+    TechDef { name: "Long Limbs", desc: "Archers, towers and Longoars hit for +1 with more reach.", at: BuildingKind::BowLodge, era: Era::Bronze, cost: [140, 150, 0, 40], time: 1000, needs: Some(Tech::TrueFletching) },
     TechDef { name: "Fired Brick", desc: "Buildings have 25% more health.", at: BuildingKind::Smithy, era: Era::Bronze, cost: [0, 80, 200, 0], time: 1000, needs: None },
     TechDef { name: "Horse Breeding", desc: "Riders have 15 more health.", at: BuildingKind::HorsePens, era: Era::Bronze, cost: [160, 0, 0, 60], time: 900, needs: None },
+    TechDef { name: "Drag Nets", desc: "Netters fish 25% faster and carry 10 more.", at: BuildingKind::Harbour, era: Era::Clay, cost: [70, 90, 0, 0], time: 700, needs: None },
+    TechDef { name: "Tarred Hulls", desc: "Ships have 25% more health.", at: BuildingKind::Harbour, era: Era::Bronze, cost: [0, 160, 80, 40], time: 1000, needs: None },
+    TechDef { name: "Broad Sails", desc: "Ships sail 15% faster.", at: BuildingKind::Harbour, era: Era::Bronze, cost: [130, 140, 0, 0], time: 900, needs: None },
 ];

@@ -17,6 +17,12 @@ pub enum Cmd {
     /// Build, repair, farm or drop off, whichever the building calls for.
     Work { units: Vec<Id>, building: Id, queue: bool },
     Stop { units: Vec<Id> },
+    /// Uncover the map without further orders.
+    Explore { units: Vec<Id> },
+    /// Climb aboard a ship, spilling over into other ships close by.
+    Board { units: Vec<Id>, ship: Id, queue: bool },
+    /// Set everyone aboard down on the shore nearest to a place.
+    Land { units: Vec<Id>, to: V2, queue: bool },
     Place { kind: BuildingKind, x: i32, y: i32, units: Vec<Id>, queue: bool },
     Wall { from: (i32, i32), to: (i32, i32), units: Vec<Id> },
     Train { building: Id, kind: UnitKind },
@@ -75,7 +81,7 @@ impl World {
                 let Some(n) = self.map.nodes.get(node as usize) else { return };
                 let (kind, at) = (n.kind, n.pos());
                 for id in self.own_units(p, &units) {
-                    let o = if self.units.get(id).is_some_and(|u| u.kind == UnitKind::Settler) {
+                    let o = if self.units.get(id).is_some_and(|u| u.kind.gathers(kind)) {
                         Order::Gather { node, kind, near: at }
                     } else {
                         Order::Move { to: at }
@@ -89,7 +95,9 @@ impl World {
                 let accepts = kind.def().drop;
                 for id in self.own_units(p, &units) {
                     let Some(u) = self.units.get(id) else { continue };
-                    let o = if u.kind != UnitKind::Settler {
+                    let o = if u.kind == UnitKind::Netter && done && u.carry > 0 && accepts & 1 != 0 {
+                        Order::DropOff { b: building }
+                    } else if u.kind != UnitKind::Settler {
                         Order::Move { to: at }
                     } else if !done || (hurt && kind != BuildingKind::Field) {
                         Order::Build { b: building }
@@ -106,6 +114,21 @@ impl World {
             Cmd::Stop { units } => {
                 for id in self.own_units(p, &units) {
                     self.give(id, Order::Idle, false);
+                }
+            }
+            Cmd::Explore { units } => {
+                for id in self.own_units(p, &units) {
+                    if self.units.get(id).is_some_and(|u| u.kind.explores()) {
+                        self.give(id, Order::Explore, false);
+                    }
+                }
+            }
+            Cmd::Board { units, ship, queue } => self.fill(p, &units, ship, queue),
+            Cmd::Land { units, to, queue } => {
+                for id in self.own_units(p, &units) {
+                    if let Some((at, to)) = self.landing_for(id, to) {
+                        self.give(id, Order::Land { at, to }, queue);
+                    }
                 }
             }
             Cmd::Place { kind, x, y, units, queue } => {
@@ -205,6 +228,72 @@ impl World {
         }
     }
 
+    /// Share people out among ships with room, and bring each ship to the shore to meet them.
+    fn fill(&mut self, p: u8, units: &[Id], ship: Id, queue: bool) {
+        let Some(first) = self.units.get(ship).filter(|s| s.owner == p && s.kind.def().hold > 0) else { return };
+        let spot = first.pos;
+        let mut ships: Vec<(i32, Id, i32)> = self
+            .units
+            .iter()
+            .filter(|s| s.owner == p && s.kind.def().hold > 0 && s.hp > 0)
+            .filter(|s| s.id == ship || s.pos.dist(spot) < 10 * ONE && !matches!(s.order, Order::Land { .. }))
+            .map(|s| (if s.id == ship { -1 } else { s.pos.dist(spot) }, s.id, s.room()))
+            .collect();
+        ships.sort();
+        let mut who: Vec<(i32, Id, i32)> = self
+            .own_units(p, units)
+            .into_iter()
+            .filter_map(|i| self.units.get(i))
+            .filter(|u| !u.kind.sea())
+            .map(|u| (u.pos.dist(spot), u.id, u.kind.def().pop))
+            .collect();
+        who.sort();
+        for (_, s, room) in ships {
+            let mut left = room;
+            let mut group = Vec::new();
+            who.retain(|(_, id, pop)| {
+                let fits = *pop <= left;
+                if fits {
+                    left -= pop;
+                    group.push(*id);
+                }
+                !fits
+            });
+            if group.is_empty() {
+                continue;
+            }
+            for id in &group {
+                self.give(*id, Order::Board { ship: s }, queue);
+            }
+            if let Some(at) = self.meeting(s, &group) {
+                self.give(s, Order::Move { to: at }, false);
+            }
+        }
+    }
+
+    /// Where a ship should go to pick a group up; None when it is already well placed.
+    fn meeting(&self, ship: Id, group: &[Id]) -> Option<V2> {
+        let s = self.units.get(ship)?;
+        let us: Vec<&Unit> = group.iter().filter_map(|i| self.units.get(*i)).collect();
+        let c = self.region_of(us.first()?);
+        let n = us.len() as i64;
+        let mid = V2::new((us.iter().map(|u| u.pos.x as i64).sum::<i64>() / n) as i32, (us.iter().map(|u| u.pos.y as i64).sum::<i64>() / n) as i32);
+        let by = Rect::sized(s.pos.tx(), s.pos.ty(), 1).grow(2).tiles().any(|(x, y)| self.map.comp_at(x, y) == c);
+        if by {
+            return None;
+        }
+        self.map.landing(self.region_of(s), c, mid).map(|((x, y), _)| V2::tile(x, y))
+    }
+
+    /// Where a loaded ship would anchor, and where its people would head, for a chosen place.
+    pub fn landing_for(&self, ship: Id, to: V2) -> Option<(V2, V2)> {
+        let s = self.units.get(ship).filter(|s| s.kind.def().hold > 0)?;
+        let (x, y) = self.map.nearest_free(to.tx(), to.ty(), None, 12)?;
+        let to = if (x, y) == (to.tx(), to.ty()) { to } else { V2::tile(x, y) };
+        let ((ax, ay), _) = self.map.landing(self.region_of(s), self.map.comp_at(x, y), to)?;
+        Some((V2::tile(ax, ay), to))
+    }
+
     fn own_units(&self, p: u8, ids: &[Id]) -> Vec<Id> {
         ids.iter().copied().filter(|i| self.units.get(*i).is_some_and(|u| u.owner == p)).collect()
     }
@@ -224,6 +313,22 @@ impl World {
 
     /// Spread a group over a block of slots facing its direction of travel.
     fn formation(&self, ids: &[Id], to: V2) -> Vec<(Id, V2)> {
+        let (sea, land): (Vec<Id>, Vec<Id>) = ids.iter().partition(|i| self.units.get(**i).is_some_and(|u| u.kind.sea()));
+        if !sea.is_empty() && !land.is_empty() {
+            let mut out = self.formation(&land, to);
+            out.extend(self.formation(&sea, to));
+            return out;
+        }
+        let sea = !sea.is_empty();
+        let mut to = to;
+        if sea && let Some(u) = self.units.get(ids[0]) {
+            // Ships told to go ashore stop at the nearest water.
+            if self.map.region(true, to.tx(), to.ty()) != self.region_of(u)
+                && let Some((x, y)) = self.map.nearest(true, to.tx(), to.ty(), Some(self.region_of(u)), self.map.n)
+            {
+                to = V2::tile(x, y);
+            }
+        }
         if ids.len() <= 1 {
             return ids.iter().map(|i| (*i, to)).collect();
         }
@@ -244,6 +349,8 @@ impl World {
             Class::Rider if k.def().shot.is_none() => 0,
             Class::Infantry | Class::Spear => 1,
             Class::Archer | Class::Rider => 2,
+            Class::Ship if k == UnitKind::Prowbreaker => 0,
+            Class::Ship if k == UnitKind::Longoar => 1,
             _ => 3,
         };
         let mut order: Vec<usize> = (0..us.len()).collect();
@@ -251,7 +358,7 @@ impl World {
         let cols = ((n as u64 * 2).isqrt() as usize).max(2);
         let gap = us.iter().map(|u| u.kind.def().radius).max().unwrap() * 2 + 220;
         let rows = us.len().div_ceil(cols);
-        let comp = self.map.comp_at(us[0].pos.tx(), us[0].pos.ty());
+        let comp = self.region_of(us[0]);
         let mut out = Vec::with_capacity(us.len());
         for (r, row) in order.chunks(cols).enumerate() {
             let mut row = row.to_vec();
@@ -263,7 +370,7 @@ impl World {
                     to.x + ((side.x as i64 * sx + fwd.x as i64 * sy) / ONE as i64) as i32,
                     to.y + ((side.y as i64 * sx + fwd.y as i64 * sy) / ONE as i64) as i32,
                 );
-                let ok = self.map.passable(at.tx(), at.ty(), us[*i].owner) && self.map.comp_at(at.tx(), at.ty()) == comp;
+                let ok = self.map.free(sea, at.tx(), at.ty(), us[*i].owner) && self.map.region(sea, at.tx(), at.ty()) == comp;
                 out.push((us[*i].id, if ok { at } else { to }));
             }
         }
@@ -273,10 +380,10 @@ impl World {
     /// First order for a freshly trained unit.
     pub fn rally(&mut self, id: Id, rally: Option<(V2, u32)>) {
         let Some((to, node)) = rally else { return };
-        let settler = self.units.get(id).is_some_and(|u| u.kind == UnitKind::Settler);
+        let Some(kind) = self.units.get(id).map(|u| u.kind) else { return };
         let o = match self.map.nodes.get(node as usize) {
-            Some(n) if settler && n.amount > 0 => Order::Gather { node, kind: n.kind, near: n.pos() },
-            Some(n) if settler => Order::Gather { node, kind: n.kind, near: to },
+            Some(n) if kind.gathers(n.kind) && n.amount > 0 => Order::Gather { node, kind: n.kind, near: n.pos() },
+            Some(n) if kind.gathers(n.kind) => Order::Gather { node, kind: n.kind, near: to },
             _ => Order::Move { to },
         };
         self.give(id, o, false);
@@ -296,7 +403,7 @@ impl World {
                 }
                 let n = &self.map.nodes[i as usize];
                 let same = n.kind == kind || (kind == NodeKind::Carcass && n.kind == NodeKind::Berry);
-                if same && n.amount > 0 && self.map.touches(n.rect(), comp) {
+                if same && n.amount > 0 && self.map.borders(kind.sea(), n.rect(), comp) {
                     found.push((n.pos().dist2(near), i));
                 }
             }
@@ -329,6 +436,7 @@ pub fn ring(cx: i32, cy: i32, r: i32) -> impl Iterator<Item = (i32, i32)> {
 pub(crate) fn goal_of(o: &Order) -> Option<Goal> {
     match o {
         Order::Move { to } | Order::AttackMove { to } => Some(Goal::Point(*to)),
+        Order::Land { at, .. } => Some(Goal::Point(*at)),
         _ => None,
     }
 }

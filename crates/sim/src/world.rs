@@ -183,6 +183,10 @@ pub enum Event {
     Monument { owner: u8 },
     Defeated { owner: u8 },
     Won { owner: u8 },
+    /// An explorer has nothing left to find.
+    Explored { owner: u8, at: V2 },
+    Boarded { owner: u8, at: V2 },
+    Landed { owner: u8, at: V2 },
 }
 
 #[derive(Default, Debug, Clone)]
@@ -197,6 +201,9 @@ pub struct Drop {
     pub owner: u8,
     pub mask: u8,
     pub rect: Rect,
+    /// Regions it can be reached from, padded with 0.
+    pub land: [u16; 4],
+    pub sea: [u16; 4],
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -220,6 +227,9 @@ pub struct World {
     pub grid: Grid,
     #[serde(skip)]
     pub drops: Vec<Drop>,
+    /// People who reached their ship this tick.
+    #[serde(skip)]
+    pub(crate) boarding: Vec<(Id, Id)>,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -227,6 +237,7 @@ pub enum No {
     Era(Era),
     People,
     Blocked,
+    Inland,
     Unexplored,
     Housing,
     Known,
@@ -249,7 +260,7 @@ impl World {
             players: players.collect(),
             ais: cfg.seats.iter().enumerate().map(|(i, s)| s.ai.map(|d| Ai::new(i as u8, d))).collect(),
             rng: Rng(cfg.seed ^ 0x5EED), tick: 0, map, units: Pool::default(), bldgs: Pool::default(), shots: Vec::new(),
-            ghosts: Vec::new(), winner: None, monument: None, events: Vec::new(), grid: Grid::default(), drops: Vec::new(), cfg,
+            ghosts: Vec::new(), winner: None, monument: None, events: Vec::new(), grid: Grid::default(), drops: Vec::new(), boarding: Vec::new(), cfg,
         };
         for p in 0..w.players.len() as u8 {
             let (sx, sy) = w.players[p as usize].start;
@@ -337,6 +348,7 @@ impl World {
         let mut a = d.atk;
         match d.class {
             Class::Siege | Class::Worker | Class::Beast => {}
+            Class::Ship if d.dmg != Dmg::Pierce => {}
             _ if d.dmg == Dmg::Pierce => a += pl.has(Tech::TrueFletching) as i32 + pl.has(Tech::LongLimbs) as i32,
             _ => a += pl.has(Tech::ForgedBlades) as i32 + 2 * pl.has(Tech::TemperedBlades) as i32,
         }
@@ -364,19 +376,32 @@ impl World {
         a
     }
     pub fn unit_hp(&self, p: u8, k: UnitKind) -> i32 {
-        let bred = k.def().class == Class::Rider && self.players.get(p as usize).is_some_and(|pl| pl.has(Tech::HorseBreeding));
-        k.def().hp + if bred { 15 } else { 0 }
+        let Some(pl) = self.players.get(p as usize) else { return k.def().hp };
+        match k.def().class {
+            Class::Rider if pl.has(Tech::HorseBreeding) => k.def().hp + 15,
+            Class::Ship if pl.has(Tech::TarredHulls) => k.def().hp * 5 / 4,
+            _ => k.def().hp,
+        }
     }
     pub fn unit_speed(&self, p: u8, k: UnitKind) -> i32 {
         let s = k.def().speed;
-        let carts = k == UnitKind::Settler && self.players.get(p as usize).is_some_and(|pl| pl.has(Tech::Handcarts));
-        if carts { s * 11 / 10 } else { s }
+        let Some(pl) = self.players.get(p as usize) else { return s };
+        if k == UnitKind::Settler && pl.has(Tech::Handcarts) {
+            s * 11 / 10
+        } else if k.sea() && pl.has(Tech::BroadSails) {
+            s * 23 / 20
+        } else {
+            s
+        }
     }
     pub fn building_hp(&self, p: u8, k: BuildingKind) -> i32 {
         let h = k.def().hp;
         if self.players[p as usize].has(Tech::FiredBrick) { h * 5 / 4 } else { h }
     }
-    pub fn carry_cap(&self, p: u8) -> i32 {
+    pub fn carry_cap(&self, p: u8, k: UnitKind) -> i32 {
+        if k == UnitKind::Netter {
+            return if self.players[p as usize].has(Tech::DragNets) { 30 } else { 20 };
+        }
         if self.players[p as usize].has(Tech::Handcarts) { 15 } else { 10 }
     }
     pub fn field_food(&self, p: u8) -> i32 {
@@ -388,17 +413,19 @@ impl World {
         if pl.civ == Civ::Oshari { f * 7 / 5 } else { f }
     }
     /// Thousandths of a resource per tick.
-    pub fn gather_rate(&self, p: u8, r: Res, hunt: bool) -> i32 {
+    pub fn gather_rate(&self, p: u8, r: Res, from: Option<NodeKind>) -> i32 {
         let pl = &self.players[p as usize];
         let mut pct = 100;
         let base = match r {
-            Res::Food if hunt => 27,
+            Res::Food if from == Some(NodeKind::Carcass) => 27,
+            Res::Food if from == Some(NodeKind::Fish) => 26,
             Res::Food => 21,
             Res::Timber => 21,
             Res::Clay => 20,
             Res::Metal => 19,
         };
         match r {
+            Res::Food if from == Some(NodeKind::Fish) => pct += 15 * (pl.civ == Civ::Oshari) as i32 + 25 * pl.has(Tech::DragNets) as i32,
             Res::Food => pct += 15 * (pl.civ == Civ::Oshari) as i32 + 15 * pl.has(Tech::Irrigation) as i32,
             Res::Timber => pct += 20 * (pl.civ == Civ::Velmar) as i32 + 20 * pl.has(Tech::SharpAxes) as i32,
             Res::Clay => pct += 15 * (pl.civ == Civ::Kethrun) as i32 + 20 * pl.has(Tech::KilnWorks) as i32,
@@ -463,15 +490,17 @@ impl World {
         if self.players[p as usize].era < k.def().era {
             return Err(No::Era(k.def().era));
         }
-        for (tx, ty) in Rect::sized(x, y, k.def().size).tiles() {
-            if !self.map.inside(tx, ty) || !self.map.buildable(tx, ty) {
-                return Err(No::Blocked);
-            }
-            if !self.explored(p, tx, ty) {
-                return Err(No::Unexplored);
-            }
+        let r = Rect::sized(x, y, k.def().size);
+        if r.tiles().any(|(tx, ty)| self.map.inside(tx, ty) && !self.explored(p, tx, ty)) {
+            return Err(No::Unexplored);
         }
-        Ok(())
+        if self.map.fits(k, r) {
+            Ok(())
+        } else if k == BuildingKind::Harbour && r.tiles().all(|(tx, ty)| self.map.inside(tx, ty) && self.map.block[self.map.at(tx, ty)] & !map::B_TERRAIN == 0) {
+            Err(No::Inland)
+        } else {
+            Err(No::Blocked)
+        }
     }
 
     // ---- changes -------------------------------------------------------------------
@@ -504,6 +533,7 @@ impl World {
             }
         }
         self.map.comp_ok = false;
+        self.map.sea_ok &= kind != BuildingKind::Harbour;
         self.events.push(Event::Founded { owner: p, at: r.center() });
         id
     }
@@ -537,6 +567,7 @@ impl World {
                 }
                 u.hp -= dmg;
                 let dead = u.hp <= 0;
+                let aboard = u.cargo.len() as u32;
                 // Strike back, or bolt.
                 if !dead && let Some(f) = b.from {
                     if u.owner == GAIA {
@@ -546,13 +577,18 @@ impl World {
                         let u = self.units.get_mut(id).unwrap();
                         u.nav = Nav::Rest;
                         u.head(crate::path::Goal::Point(to));
-                    } else if u.order == Order::Idle && (k.military() || k == UnitKind::Settler) {
+                    } else if u.order == Order::Idle
+                        && (k.military() || k == UnitKind::Settler)
+                        && let Some(a) = self.units.get(f).map(|a| a.pos)
+                        && self.engages(self.units.get(id).unwrap(), Rect::sized(a.tx(), a.ty(), 1))
+                    {
+                        let u = self.units.get_mut(id).unwrap();
                         u.order = Order::Attack { target: Target::Unit(f), home: Some(at) };
                         u.halt();
                     }
                 }
                 if dead && b.owner != GAIA && owner != GAIA {
-                    self.players[b.owner as usize].stats.kills += 1;
+                    self.players[b.owner as usize].stats.kills += 1 + aboard;
                 }
                 self.alarm(owner, at);
             }
@@ -648,7 +684,20 @@ impl World {
         self.drops.clear();
         for b in self.bldgs.iter() {
             if b.done && b.kind.def().drop != 0 {
-                self.drops.push(Drop { id: b.id, owner: b.owner, mask: b.kind.def().drop, rect: b.rect() });
+                let r = b.rect();
+                let regions = |sea: bool| {
+                    let (mut out, mut n) = ([0u16; 4], 0);
+                    for (x, y) in r.grow(1).tiles() {
+                        let c = self.map.region(sea, x, y);
+                        if c != 0 && n < 4 && !out.contains(&c) {
+                            out[n] = c;
+                            n += 1;
+                        }
+                    }
+                    out
+                };
+                let sea = if b.kind == BuildingKind::Harbour { regions(true) } else { [0; 4] };
+                self.drops.push(Drop { id: b.id, owner: b.owner, mask: b.kind.def().drop, rect: r, land: regions(false), sea });
             }
         }
     }
@@ -710,6 +759,19 @@ impl World {
                 self.shoot(ShotKind::Arrow, c, Target::Unit(id), at, blow, 0);
             }
         }
+        if b.kind == BuildingKind::Harbour && self.tick.is_multiple_of(20) {
+            // Ships lying close by are patched up for nothing.
+            let mut hurt = Vec::new();
+            self.near(b.rect().center(), 5 * ONE, |u| {
+                if u.owner == b.owner && u.kind.sea() && u.hp > 0 && u.hp < u.max_hp && u.pose != Pose::Fight {
+                    hurt.push(u.id);
+                }
+            });
+            for id in hurt {
+                let u = self.units.get_mut(id).unwrap();
+                u.hp = (u.hp + 4).min(u.max_hp);
+            }
+        }
         if let Some(j) = b.queue.front().copied() {
             let mut j = j;
             if j.left > 0 {
@@ -721,7 +783,7 @@ impl World {
                     Work::Train(k) => {
                         let pl = &self.players[b.owner as usize];
                         // Full houses hold the unit at the door.
-                        if pl.pop + k.def().pop <= pl.pop_cap.min(POP_LIMIT) && let Some(at) = self.exit_tile(b) {
+                        if pl.pop + k.def().pop <= pl.pop_cap.min(POP_LIMIT) && let Some(at) = self.exit_tile(b, k.sea()) {
                             b.queue.pop_front();
                             let id = self.spawn(b.owner, k, at);
                             self.players[b.owner as usize].pop += k.def().pop;
@@ -759,16 +821,29 @@ impl World {
                 self.bldgs.iter_mut().filter(|b| b.owner == p).for_each(grow);
             }
             Tech::HorseBreeding => {
-                for u in self.units.iter_mut().filter(|u| u.owner == p && u.kind.def().class == Class::Rider) {
-                    u.hp += 15;
-                    u.max_hp += 15;
+                for u in self.units.iter_mut().filter(|u| u.owner == p) {
+                    let ride = |u: &mut Unit| {
+                        if u.kind.def().class == Class::Rider {
+                            u.hp += 15;
+                            u.max_hp += 15;
+                        }
+                    };
+                    u.cargo.iter_mut().for_each(ride);
+                    ride(u);
+                }
+            }
+            Tech::TarredHulls => {
+                for u in self.units.iter_mut().filter(|u| u.owner == p && u.kind.sea()) {
+                    let more = u.kind.def().hp / 4;
+                    u.hp += more;
+                    u.max_hp += more;
                 }
             }
             _ => {}
         }
     }
 
-    fn exit_tile(&self, b: &Building) -> Option<V2> {
+    fn exit_tile(&self, b: &Building, sea: bool) -> Option<V2> {
         let r = b.rect();
         let toward = b.rally.map(|r| r.0).unwrap_or(V2::new(r.center().x, (r.y1 + 3) * ONE));
         for g in 1..4 {
@@ -776,7 +851,7 @@ impl World {
             let best = ring
                 .tiles()
                 .filter(|(x, y)| *x == ring.x0 || *x == ring.x1 || *y == ring.y0 || *y == ring.y1)
-                .filter(|(x, y)| self.map.passable(*x, *y, b.owner))
+                .filter(|(x, y)| self.map.free(sea, *x, *y, b.owner))
                 .min_by_key(|(x, y)| (V2::tile(*x, *y).dist2(toward), *x, *y));
             if let Some((x, y)) = best {
                 return Some(V2::tile(x, y));
@@ -827,14 +902,17 @@ impl World {
         for i in 0..self.units.cap() {
             let Some(u) = self.units.at(i).filter(|u| u.hp <= 0) else { continue };
             let (id, kind, owner, at, face) = (u.id, u.kind, u.owner, u.pos, u.face);
-            self.units.remove(id);
+            let lost = self.units.remove(id).unwrap().cargo;
+            for c in &lost {
+                self.units.forget(c.id);
+            }
             self.events.push(Event::Died { kind, owner, at, face });
             if kind == UnitKind::Elk {
                 if let Some((x, y)) = self.map.nearest_free(at.tx(), at.ty(), None, 2) {
                     self.map.add_node(NodeKind::Carcass, x, y);
                 }
             } else if let Some(p) = self.players.get_mut(owner as usize) {
-                p.stats.losses += 1;
+                p.stats.losses += 1 + lost.len() as u32;
             }
         }
         for i in 0..self.bldgs.cap() {
@@ -856,6 +934,7 @@ impl World {
                 self.map.gate[i] = 255;
             }
             self.map.comp_ok = false;
+            self.map.sea_ok &= kind != BuildingKind::Harbour;
             self.bldgs.remove(id);
             self.events.push(Event::Fell { kind, owner, at: r.center() });
         }
@@ -868,7 +947,7 @@ impl World {
         }
         for u in self.units.iter() {
             if let Some(p) = self.players.get_mut(u.owner as usize) {
-                p.pop += u.kind.def().pop;
+                p.pop += u.kind.def().pop + u.aboard();
             }
         }
         for b in self.bldgs.iter().filter(|b| b.done) {
@@ -936,7 +1015,7 @@ impl World {
 
     pub fn score(&self, p: u8) -> u32 {
         let pl = &self.players[p as usize];
-        let army: i32 = self.units.iter().filter(|u| u.owner == p).map(|u| self.unit_cost(p, u.kind).iter().sum::<i32>()).sum();
+        let army: i32 = self.units.iter().filter(|u| u.owner == p).flat_map(|u| u.cargo.iter().chain([u])).map(|u| self.unit_cost(p, u.kind).iter().sum::<i32>()).sum();
         let town: i32 = self.bldgs.iter().filter(|b| b.owner == p && b.done).map(|b| b.kind.def().cost.iter().sum::<i32>()).sum();
         (army + town) as u32 / 5 + pl.stats.gathered.iter().sum::<u32>() / 20 + pl.stats.kills * 10 + pl.techs.count_ones() * 25
             + pl.era as u32 * 100
@@ -945,7 +1024,7 @@ impl World {
     fn sample(&mut self) {
         for p in 0..self.players.len() {
             let (mut s, mut m) = (0, 0);
-            for u in self.units.iter().filter(|u| u.owner as usize == p) {
+            for u in self.units.iter().filter(|u| u.owner as usize == p).flat_map(|u| u.cargo.iter().chain([u])) {
                 if u.kind.military() { m += 1 } else { s += 1 }
             }
             let row = (self.tick, s, m, self.score(p as u8));
@@ -977,8 +1056,8 @@ impl World {
             if self.players[p as usize].defeated {
                 continue;
             }
-            // Out when nothing is left that could rebuild or fight.
-            let lives = self.units.iter().any(|u| u.owner == p)
+            // Out when nothing is left that could rebuild or fight. Ships alone cannot hold land.
+            let lives = self.units.iter().any(|u| u.owner == p && (!u.kind.sea() || !u.cargo.is_empty()))
                 || self.bldgs.iter().any(|b| b.owner == p && b.done && b.kind.trains().next().is_some());
             if !lives {
                 self.defeat(p);
@@ -999,12 +1078,12 @@ impl World {
     // ---- persistence ---------------------------------------------------------------
 
     pub fn save(&self) -> Vec<u8> {
-        let mut v = b"CCSAVE01".to_vec();
+        let mut v = b"CCSAVE02".to_vec();
         v.extend(postcard::to_allocvec(self).expect("world serialises"));
         v
     }
     pub fn load(b: &[u8]) -> Result<World, String> {
-        let body = b.strip_prefix(b"CCSAVE01").ok_or("not a Clay & Crown save, or from another version")?;
+        let body = b.strip_prefix(b"CCSAVE02").ok_or("not a Clay & Crown save, or from another version")?;
         let mut w: World = postcard::from_bytes(body).map_err(|e| format!("damaged save: {e}"))?;
         w.map.refresh_comp();
         w.index_units();

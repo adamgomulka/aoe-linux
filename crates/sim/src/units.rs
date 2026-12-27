@@ -28,6 +28,11 @@ pub enum Order {
     Farm { b: Id },
     Build { b: Id },
     DropOff { b: Id },
+    /// Uncover the map until nothing more can be safely reached.
+    Explore,
+    Board { ship: Id },
+    /// Sail to `at`, then set everyone down and send them to `to`.
+    Land { at: V2, to: V2 },
 }
 
 /// What a unit is visibly doing, for the renderer.
@@ -81,9 +86,13 @@ pub struct Unit {
     pub repath: u16,
     /// Interrupted attack-move destination.
     pub resume: Option<V2>,
+    /// Passengers. They keep their handles, and nothing else can find them meanwhile.
+    pub cargo: Vec<Unit>,
 }
 
 pub const REACH: i32 = ONE * 95 / 100;
+/// How far people can be from a ship to climb aboard or jump ashore.
+pub const BOARD: i32 = ONE * 32 / 10;
 
 impl Unit {
     pub fn new(id: Id, kind: UnitKind, owner: u8, pos: V2, hp: i32) -> Unit {
@@ -91,7 +100,7 @@ impl Unit {
             id, kind, owner, pos, was: pos, face: V2::new(0, ONE), hp, max_hp: hp, order: Order::Idle,
             pending: VecDeque::new(), pose: Pose::Stand, cooldown: 0, swing: 999, carry: 0, carry_res: Res::Food,
             acc: 0, returning: false, nav: Nav::Rest, goal: Goal::Point(pos), path: Vec::new(), step: 0, stuck: 0,
-            repath: 0, resume: None,
+            repath: 0, resume: None, cargo: Vec::new(),
         }
     }
     pub fn begin(&mut self, o: Order) {
@@ -124,6 +133,12 @@ impl Unit {
     pub fn idle(&self) -> bool {
         self.order == Order::Idle
     }
+    pub fn aboard(&self) -> i32 {
+        self.cargo.iter().map(|u| u.kind.def().pop).sum()
+    }
+    pub fn room(&self) -> i32 {
+        self.kind.def().hold - self.aboard()
+    }
 }
 
 impl World {
@@ -140,6 +155,7 @@ impl World {
             }
             self.units.put(i, u);
         }
+        self.embark();
         self.solve_paths();
         self.move_all();
     }
@@ -175,6 +191,9 @@ impl World {
             Order::Gather { node, kind, near } => self.gather(u, i, node, kind, near),
             Order::Farm { b } => self.farm(u, b),
             Order::Build { b } => self.build(u, b),
+            Order::Explore => self.explore(u),
+            Order::Board { ship } => self.board(u, i, ship),
+            Order::Land { to, .. } => self.land(u, to),
             Order::DropOff { .. } => {
                 if u.carry == 0 || !self.haul(u) {
                     u.done();
@@ -195,13 +214,33 @@ impl World {
         }
     }
 
+    /// Region of land or sea a unit stands in.
+    pub fn region_of(&self, u: &Unit) -> u16 {
+        self.map.region(u.kind.sea(), u.pos.tx(), u.pos.ty())
+    }
+
+    /// Could this unit ever get close enough to strike something there?
+    pub(crate) fn engages(&self, u: &Unit, r: Rect) -> bool {
+        let (sea, c, body) = (u.kind.sea(), self.region_of(u), u.kind.def().radius);
+        let reach = self.unit_range(u.owner, u.kind) + body;
+        c == 0
+            || self.map.borders(sea, r, c)
+            || r.dist(u.pos) <= reach
+            || reach > ONE && r.grow(reach / ONE).tiles().any(|(x, y)| self.map.region(sea, x, y) == c && r.dist(V2::tile(x, y)) <= reach)
+    }
+
     /// Best enemy to attack within `r`, preferring soldiers over buildings.
     pub(crate) fn acquire(&self, u: &Unit, r: i32) -> Option<Target> {
         let mut best: Option<(i64, Target)> = None;
         let siege = u.kind == UnitKind::Ram;
+        let (sea, c) = (u.kind.sea(), self.region_of(u));
         if !siege {
             self.near(u.pos, r, |o| {
                 if o.owner != u.owner && o.owner != GAIA && o.hp > 0 && self.visible(u.owner, o.pos) {
+                    let (x, y) = (o.pos.tx(), o.pos.ty());
+                    if self.map.region(sea, x, y) != c && !self.engages(u, Rect::sized(x, y, 1)) {
+                        return;
+                    }
                     let bias = if o.kind.military() { 4 } else { 9 };
                     let score = o.pos.dist2(u.pos) / 1024 * bias;
                     if best.is_none_or(|(s, _)| score < s) {
@@ -214,7 +253,7 @@ impl World {
             for b in self.bldgs.iter() {
                 if b.owner != u.owner && b.hp > 0 && b.kind != BuildingKind::Palisade {
                     let d = b.rect().dist(u.pos) as i64;
-                    if d <= r as i64 && self.seen_building(u.owner, b) {
+                    if d <= r as i64 && self.seen_building(u.owner, b) && self.engages(u, b.rect()) {
                         let armed = if b.kind.def().atk > 0 { 2 } else { 3 };
                         let score = d * d / 1024 * armed;
                         if best.is_none_or(|(s, _)| score < s) {
@@ -283,7 +322,8 @@ impl World {
             (a, b) => a != b,
         };
         if u.nav == Nav::There && range > reach {
-            if matches!(goal, Goal::Touch(_)) || u.stuck > 60 {
+            let lost = matches!(goal, Goal::Touch(_)) || u.stuck > 60 || !self.engages(u, Rect::sized(at.tx(), at.ty(), 1));
+            if lost {
                 return self.fight_over(u, home, Some(target));
             }
             u.nav = Nav::Rest;
@@ -299,17 +339,20 @@ impl World {
         }
     }
 
-    fn fight_over(&mut self, u: &mut Unit, home: Option<V2>, _last: Option<Target>) {
+    fn fight_over(&mut self, u: &mut Unit, home: Option<V2>, last: Option<Target>) {
         // Settlers turn to the carcass they just brought down.
         if u.kind == UnitKind::Settler {
-            let c = self.map.comp_at(u.pos.tx(), u.pos.ty());
+            let c = self.region_of(u);
             if let Some(n) = self.nearest_node(NodeKind::Carcass, u.pos, c, 6, 0) {
                 let nd = &self.map.nodes[n as usize];
                 u.begin(Order::Gather { node: n, kind: nd.kind, near: nd.pos() });
                 return;
             }
         }
-        if u.kind.military() && let Some(t) = self.acquire(u, u.kind.def().sight * ONE) {
+        if u.kind.military()
+            && let Some(t) = self.acquire(u, u.kind.def().sight * ONE)
+            && Some(t) != last
+        {
             u.order = Order::Attack { target: t, home };
             u.halt();
             return;
@@ -329,7 +372,7 @@ impl World {
             u.carry = 0;
         }
         u.carry_res = res;
-        let cap = self.carry_cap(u.owner);
+        let cap = self.carry_cap(u.owner, u.kind);
         if u.returning {
             if u.carry > 0 && self.haul(u) {
                 return;
@@ -344,7 +387,7 @@ impl World {
         }
         let live = self.map.nodes.get(node as usize).is_some_and(|n| n.amount > 0);
         if !live || (u.nav == Nav::There && u.pos.dist(self.map.nodes[node as usize].pos()) > REACH + ONE / 2) {
-            let c = self.map.comp_at(u.pos.tx(), u.pos.ty());
+            let c = self.region_of(u);
             match self.nearest_node(kind, near, c, 14, i as i32 % 3) {
                 Some(n) if n != node => {
                     let nd = &self.map.nodes[n as usize];
@@ -368,7 +411,7 @@ impl World {
             NodeKind::ClayPit | NodeKind::Vein => Pose::Dig,
             _ => Pose::Pick,
         };
-        u.acc += self.gather_rate(u.owner, res, kind == NodeKind::Carcass);
+        u.acc += self.gather_rate(u.owner, res, Some(kind));
         if u.pose != Pose::Pick && (self.tick + i as u32) % 28 == 0 {
             self.events.push(Event::Work { at: u.pos, pose: u.pose });
         }
@@ -396,10 +439,12 @@ impl World {
     fn haul(&mut self, u: &mut Unit) -> bool {
         let forced = if let Order::DropOff { b } = u.order { Some(b) } else { None };
         let bit = 1u8 << u.carry_res as u8;
+        let (sea, c) = (u.kind.sea(), self.region_of(u));
         let best = self
             .drops
             .iter()
             .filter(|d| d.owner == u.owner && d.mask & bit != 0 && forced.is_none_or(|f| f == d.id))
+            .filter(|d| c == 0 || if sea { d.sea.contains(&c) } else { d.land.contains(&c) })
             .min_by_key(|d| (d.rect.dist(u.pos), d.id));
         let Some(d) = best else { return false };
         let r = d.rect;
@@ -463,7 +508,7 @@ impl World {
             u.halt();
         }
         u.pose = Pose::Pick;
-        u.acc += self.gather_rate(u.owner, Res::Food, false) * 92 / 100;
+        u.acc += self.gather_rate(u.owner, Res::Food, None) * 92 / 100;
         while u.acc >= 1000 {
             u.acc -= 1000;
             let f = self.bldgs.get_mut(b).unwrap();
@@ -481,9 +526,185 @@ impl World {
                 u.acc = 0;
             }
         }
-        if u.carry >= self.carry_cap(u.owner) {
+        if u.carry >= self.carry_cap(u.owner, u.kind) {
             u.returning = true;
             u.halt();
+        }
+    }
+
+    /// Pick the next stretch of unknown ground, and keep out of trouble on the way.
+    fn explore(&mut self, u: &mut Unit) {
+        // Sight is renewed every fifth tick; decide right after.
+        if self.tick % 5 != 1 || !self.visible(u.owner, u.pos) {
+            return;
+        }
+        let d = u.kind.def();
+        let mut danger: Vec<(V2, i32)> = self
+            .bldgs
+            .iter()
+            .filter(|b| b.owner != u.owner && b.done && b.kind.def().atk > 0 && self.seen_building(u.owner, b))
+            .map(|b| (b.rect().center(), b.kind.def().range + (b.kind.def().size + 5) * ONE / 2))
+            .collect();
+        let fixed = danger.len();
+        self.near(u.pos, (d.sight + 4) * ONE, |o| {
+            if o.owner != u.owner && o.owner != GAIA && o.kind.military() && o.hp > 0 && self.visible(u.owner, o.pos) {
+                let fast = o.kind.def().speed * 10 > d.speed * 8 && o.kind.sea() == u.kind.sea();
+                danger.push((o.pos, o.kind.def().range + if fast { 6 } else { 3 } * ONE));
+            }
+        });
+        let sight = &self.players[u.owner as usize].sight;
+        let feared = |p: V2| danger.iter().any(|(c, r)| p.dist2(*c) < *r as i64 * *r as i64);
+        if u.nav == Nav::Go && !feared(u.pos) {
+            let mut at = u.pos;
+            let safe = u.path[(u.step as usize).min(u.path.len())..].iter().all(|p| {
+                let (a, n) = (at, at.dist(*p) / ONE + 1);
+                at = *p;
+                (1..=n).all(|k| !feared(V2::new(a.x + (p.x - a.x) / n * k, a.y + (p.y - a.y) / n * k)))
+            });
+            let new = matches!(u.goal, Goal::Point(p) if path::unseen(&self.map, sight, d.sight, p.tx(), p.ty()) > 0);
+            if safe && new {
+                return;
+            }
+            // `acc` runs down while keeping away from a danger that may pass.
+            if safe && u.acc > 0 {
+                u.acc -= 1;
+                return;
+            }
+        } else if u.acc > 0 && !feared(u.pos) {
+            u.acc -= 1;
+            return;
+        }
+        let mut taken = Vec::new();
+        for o in self.units.iter().filter(|o| o.owner == u.owner && o.order == Order::Explore && o.kind.sea() == u.kind.sea()) {
+            if let Goal::Point(p) = o.goal {
+                taken.push(p);
+            }
+        }
+        let start = self.players[u.owner as usize].start;
+        let home = V2::tile(start.0, start.1);
+        let survey = path::Survey { sight, who: u.owner, sea: u.kind.sea(), from: u.pos, home, eye: d.sight, danger: &danger, taken: &taken };
+        match path::explore(&self.map, &survey) {
+            Ok(p) => {
+                u.goal = Goal::Point(*p.last().unwrap());
+                u.path = p;
+                u.step = 0;
+                u.stuck = 0;
+                u.acc = 0;
+                u.nav = Nav::Go;
+            }
+            Err(barred) if barred && danger.len() > fixed => {
+                u.nav = Nav::Rest;
+                u.head(Goal::Point(home));
+                u.acc = 20;
+                if u.pos.dist(home) < 6 * ONE {
+                    u.halt();
+                }
+            }
+            Err(_) => {
+                u.acc = 0;
+                self.events.push(Event::Explored { owner: u.owner, at: u.pos });
+                if u.pending.is_empty() && u.pos.dist(home) > 8 * ONE {
+                    u.begin(Order::Move { to: home });
+                } else {
+                    u.done();
+                }
+            }
+        }
+    }
+
+    /// Walk down to the water and climb aboard once the ship is close.
+    fn board(&mut self, u: &mut Unit, i: usize, ship: Id) {
+        let fit = |s: &&Unit| s.owner == u.owner && s.hp > 0 && s.room() >= u.kind.def().pop;
+        let Some(at) = self.units.get(ship).filter(fit).map(|s| s.pos) else { return u.done() };
+        if at.dist(u.pos) <= BOARD {
+            u.halt();
+            self.boarding.push((u.id, ship));
+            return;
+        }
+        let moved = !matches!(u.goal, Goal::Point(p) if p.dist(at) < ONE);
+        if u.nav == Nav::Rest || moved && (self.tick as usize + i).is_multiple_of(12) {
+            u.nav = Nav::Rest;
+            u.head(Goal::Point(at));
+            u.acc = 0;
+        } else if u.nav == Nav::There {
+            // As near as walking allows. Give the ship a while to come in.
+            u.face = at - u.pos;
+            u.acc += 1;
+            if u.acc > 45 * crate::TPS as i32 {
+                u.acc = 0;
+                u.done();
+            }
+        }
+    }
+
+    /// Take everyone who reached their ship this tick aboard.
+    fn embark(&mut self) {
+        for (id, ship) in std::mem::take(&mut self.boarding) {
+            let Some(pop) = self.units.get(id).filter(|u| u.hp > 0).map(|u| u.kind.def().pop) else { continue };
+            if !self.units.get(ship).is_some_and(|s| s.hp > 0 && s.room() >= pop) {
+                continue;
+            }
+            let mut u = self.units.take(id.idx()).unwrap();
+            u.pending.clear();
+            u.begin(Order::Idle);
+            u.pose = Pose::Stand;
+            self.events.push(Event::Boarded { owner: u.owner, at: u.pos });
+            self.units.get_mut(ship).unwrap().cargo.push(u);
+        }
+    }
+
+    /// Set passengers down one after another once the shore is close.
+    fn land(&mut self, u: &mut Unit, to: V2) {
+        if u.cargo.is_empty() {
+            return u.done();
+        }
+        let close = matches!(u.goal, Goal::Point(p) if p.dist(u.pos) < ONE / 2);
+        if u.nav != Nav::There && !close {
+            return;
+        }
+        if self.tick % 4 != 0 {
+            return;
+        }
+        let c = self.map.comp_at(to.tx(), to.ty());
+        let spot = Rect::sized(u.pos.tx(), u.pos.ty(), 1)
+            .grow(3)
+            .tiles()
+            .filter(|(x, y)| self.map.passable(*x, *y, u.owner) && V2::tile(*x, *y).dist(u.pos) <= BOARD && (c == 0 || self.map.comp_at(*x, *y) == c))
+            .min_by_key(|(x, y)| {
+                let at = V2::tile(*x, *y);
+                let mut crowd = 0;
+                self.near(at, ONE / 2, |o| crowd += !o.kind.sea() as i32);
+                (at.dist(to) + (crowd * 2 + self.map.wet(*x, *y) as i32) * ONE, *x, *y)
+            });
+        let Some((x, y)) = spot else {
+            // Jostled out of place: try once more to come alongside.
+            u.acc += 1;
+            if u.acc > 40 {
+                u.acc = 0;
+                u.done();
+            } else {
+                u.nav = Nav::Rest;
+                if let Some(g) = goal_of(&u.order) {
+                    u.head(g);
+                }
+            }
+            return;
+        };
+        u.acc = 0;
+        u.halt();
+        u.nav = Nav::There;
+        let mut p = u.cargo.remove(0);
+        p.pos = V2::tile(x, y);
+        p.was = p.pos;
+        p.face = to - p.pos;
+        let k = u.cargo.len() as i32;
+        let spread = to + V2::new((k % 4 * 2 - 3) * 420, (k / 4 * 2 - 2) * 420);
+        let to = if self.map.passable(spread.tx(), spread.ty(), u.owner) { spread } else { to };
+        p.begin(if p.kind.military() { Order::AttackMove { to } } else { Order::Move { to } });
+        self.events.push(Event::Landed { owner: u.owner, at: p.pos });
+        self.units.put(p.id.idx(), p);
+        if u.cargo.is_empty() {
+            u.done();
         }
     }
 
@@ -583,7 +804,7 @@ impl World {
             let Some(u) = self.units.at_mut(i) else { continue };
             u.repath = u.repath.saturating_sub(1);
             if u.nav == Nav::Need && u.repath == 0 {
-                rq.push(Request { unit: i, from: u.pos, goal: u.goal, who: u.owner });
+                rq.push(Request { unit: i, from: u.pos, goal: u.goal, who: u.owner, sea: u.kind.sea() });
                 if rq.len() >= PATHS_PER_TICK {
                     break;
                 }
@@ -660,7 +881,8 @@ impl World {
             return (u.pos, false, u.step);
         }
         let mut speed = self.unit_speed(u.owner, u.kind);
-        if self.map.inside(u.pos.tx(), u.pos.ty()) && self.map.terrain[self.map.at(u.pos.tx(), u.pos.ty())] == crate::Terrain::Shallow {
+        let sea = u.kind.sea();
+        if !sea && self.map.inside(u.pos.tx(), u.pos.ty()) && self.map.terrain[self.map.at(u.pos.tx(), u.pos.ty())] == crate::Terrain::Shallow {
             speed = speed * 7 / 10;
         }
         let mut at = u.step as usize;
@@ -684,7 +906,7 @@ impl World {
         let me = u.kind.def();
         let mut push = V2::default();
         let settler = u.kind == UnitKind::Settler;
-        self.near(p, me.radius * 2 + 200, |o| {
+        self.near(p, me.radius + RADIUS_MAX, |o| {
             if o.id == u.id || o.hp <= 0 {
                 return;
             }
@@ -722,7 +944,7 @@ impl World {
             push = push.with_len(lim);
         }
         let want = p + push;
-        let free = |q: V2| self.map.passable(q.tx(), q.ty(), u.owner);
+        let free = |q: V2| self.map.free(sea, q.tx(), q.ty(), u.owner);
         let caught = !free(u.pos);
         if caught || free(want) {
             return (want, false, at as u16);

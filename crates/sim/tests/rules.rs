@@ -35,7 +35,11 @@ fn every_map_connects_and_supplies_every_start() {
                 let m = map::generate(kind, 128, players, seed);
                 let at = |i: usize| m.comp_at(m.starts[i].0, m.starts[i].1);
                 for i in 0..players {
-                    assert!(at(i) != 0 && at(i) == at(0), "{kind:?} seed {seed}: start {i} cut off");
+                    if kind == MapKind::BrokenIsles {
+                        assert!(at(i) != 0 && (0..i).all(|j| at(j) != at(i)), "{kind:?} seed {seed}: start {i} shares an island");
+                    } else {
+                        assert!(at(i) != 0 && at(i) == at(0), "{kind:?} seed {seed}: start {i} cut off");
+                    }
                     let (sx, sy) = m.starts[i];
                     for k in [NodeKind::Tree, NodeKind::Berry, NodeKind::ClayPit, NodeKind::Vein] {
                         let n = m.nodes.iter().filter(|n| n.kind == k && (n.x - sx).abs().max((n.y - sy).abs()) < 18).count();

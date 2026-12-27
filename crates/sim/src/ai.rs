@@ -18,9 +18,27 @@ pub struct Ai {
     wave: Vec<Id>,
     wave_no: i32,
     next_wave: u32,
-    scout_leg: u32,
+    /// Earliest tick for the next look around, by land and by sea.
+    scout_next: [u32; 2],
     aim: Option<V2>,
+    crossing: Option<Crossing>,
+    /// Last shore judged fit for a harbour, and when to look again.
+    haven: Option<(i32, i32)>,
+    haven_next: u32,
+    sortie_next: u32,
 }
+
+/// An army being carried over the water.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Crossing {
+    ships: Vec<Id>,
+    troops: Vec<Id>,
+    sailing: bool,
+    since: u32,
+    to: V2,
+}
+
+const KINDS: usize = BuildingKind::ALL.len();
 
 struct View {
     settlers: Vec<Id>,
@@ -28,13 +46,16 @@ struct View {
     on: [i32; 4],
     army: Vec<Id>,
     scouts: Vec<Id>,
-    count: [i32; 15],
-    done: [i32; 15],
+    netters: Vec<Id>,
+    ferries: Vec<Id>,
+    fleet: Vec<Id>,
+    count: [i32; KINDS],
+    done: [i32; KINDS],
 }
 
 impl Ai {
     pub fn new(me: u8, level: Difficulty) -> Ai {
-        Ai { me, level, wave: Vec::new(), wave_no: 0, next_wave: 0, scout_leg: 0, aim: None }
+        Ai { me, level, wave: Vec::new(), wave_no: 0, next_wave: 0, scout_next: [0; 2], aim: None, crossing: None, haven: None, haven_next: 0, sortie_next: 0 }
     }
 
     fn settler_goal(&self, era: Era) -> i32 {
@@ -48,7 +69,8 @@ impl Ai {
 
     fn survey(&self, w: &World) -> View {
         let mut v = View {
-            settlers: vec![], idle: vec![], on: [0; 4], army: vec![], scouts: vec![], count: [0; 15], done: [0; 15],
+            settlers: vec![], idle: vec![], on: [0; 4], army: vec![], scouts: vec![], netters: vec![], ferries: vec![], fleet: vec![],
+            count: [0; KINDS], done: [0; KINDS],
         };
         for u in w.units.iter().filter(|u| u.owner == self.me) {
             match u.kind {
@@ -63,6 +85,12 @@ impl Ai {
                     }
                 }
                 UnitKind::Outrunner => v.scouts.push(u.id),
+                UnitKind::Netter => {
+                    v.netters.push(u.id);
+                    v.on[0] += 1;
+                }
+                UnitKind::Ferry => v.ferries.push(u.id),
+                k if k.sea() => v.fleet.push(u.id),
                 _ => v.army.push(u.id),
             }
         }
@@ -94,6 +122,7 @@ impl Ai {
         self.build(w, &v, &mut out);
         self.work(w, &v, &mut out);
         self.fight(w, &v, &mut out);
+        self.sail(w, &v, &mut out);
         self.scout(w, &v, &mut out);
         out
     }
@@ -101,6 +130,65 @@ impl Ai {
     fn halls<'a>(&self, w: &'a World) -> impl Iterator<Item = &'a Building> {
         let me = self.me;
         w.bldgs.iter().filter(move |b| b.owner == me && b.done && b.kind == BuildingKind::Hearthhall)
+    }
+
+    /// Land region around a player's first hall.
+    fn ground(w: &World, p: u8) -> u16 {
+        let s = w.players[p as usize].start;
+        w.map.nearest_free(s.0, s.1, None, 8).map_or(0, |(x, y)| w.map.comp_at(x, y))
+    }
+
+    /// No living rival can be reached on foot.
+    fn overseas(&self, w: &World) -> bool {
+        let home = Self::ground(w, self.me);
+        (0..w.players.len() as u8).all(|p| p == self.me || w.players[p as usize].defeated || Self::ground(w, p) != home)
+    }
+
+    /// Has anyone else been seen afloat?
+    fn sea_foe(&self, w: &World) -> bool {
+        w.bldgs.iter().any(|b| b.owner != self.me && b.kind == BuildingKind::Harbour && w.seen_building(self.me, b))
+            || w.units.iter().any(|u| u.owner != self.me && u.kind.sea() && w.visible(self.me, u.pos))
+    }
+
+    /// Known fish that boats from a harbour here could work.
+    fn fish_near(&self, w: &World, at: V2, r: i32) -> i32 {
+        w.map.nodes.iter().filter(|n| n.kind == NodeKind::Fish && n.amount > 0 && w.explored(self.me, n.x, n.y) && n.pos().dist(at) < r * ONE).count() as i32
+    }
+
+    /// The best known stretch of shore for a harbour, looked for now and then.
+    fn find_haven(&mut self, w: &World, overseas: bool) -> Option<(i32, i32)> {
+        if let Some((x, y)) = self.haven
+            && w.can_place(self.me, BuildingKind::Harbour, x, y).is_ok()
+        {
+            return self.haven;
+        }
+        if w.tick < self.haven_next {
+            return None;
+        }
+        self.haven_next = w.tick + 300;
+        let (sx, sy) = w.players[self.me as usize].start;
+        let home = Self::ground(w, self.me);
+        let widest = w.map.sea_size.iter().copied().max().unwrap_or(0);
+        let mut best: Option<(i32, (i32, i32))> = None;
+        for d in 3..40 {
+            for (x, y) in ring(sx, sy, d) {
+                let (x, y) = (x - 1, y - 1);
+                if w.can_place(self.me, BuildingKind::Harbour, x, y).is_err() {
+                    continue;
+                }
+                let r = Rect::sized(x, y, BuildingKind::Harbour.def().size);
+                let sea = r.grow(1).tiles().map(|(a, b)| w.map.sea_size_at(a, b)).max().unwrap_or(0);
+                if !w.map.touches(r, home) || overseas && sea * 2 < widest {
+                    continue;
+                }
+                let score = d - 2 * self.fish_near(w, r.center(), 14).min(8);
+                if best.is_none_or(|b| score < b.0) {
+                    best = Some((score, (x, y)));
+                }
+            }
+        }
+        self.haven = best.map(|b| b.1);
+        self.haven
     }
 
     /// Settlers, eras, technologies and soldiers.
@@ -143,19 +231,61 @@ impl Ai {
         }
         let wants: &[Tech] = &[
             Tech::Handcarts, Tech::SharpAxes, Tech::Irrigation, Tech::ForgedBlades, Tech::KilnWorks, Tech::TrueFletching, Tech::HideArmour,
-            Tech::DeepShafts, Tech::TemperedBlades, Tech::ScaleArmour, Tech::SeedStores, Tech::LongLimbs, Tech::HorseBreeding, Tech::FiredBrick,
+            Tech::DeepShafts, Tech::TemperedBlades, Tech::ScaleArmour, Tech::SeedStores, Tech::LongLimbs, Tech::HorseBreeding, Tech::FiredBrick, Tech::DragNets, Tech::TarredHulls, Tech::BroadSails,
         ];
         let mut started = 0;
         for t in wants {
             if self.level == Difficulty::Gentle && pl.techs.count_ones() >= 5 || started > 0 {
                 break;
             }
-            if w.can_research(me, *t).is_ok()
+            let idle_craft = match t {
+                Tech::DragNets => v.netters.len() < 3,
+                Tech::TarredHulls | Tech::BroadSails => v.fleet.len() < 3,
+                _ => false,
+            };
+            if !idle_craft
+                && w.can_research(me, *t).is_ok()
                 && let Some(b) = w.bldgs.iter().find(|b| b.owner == me && b.done && b.kind == t.def().at && b.queue.is_empty())
                 && spend(t.def().cost, [hold[0] + 60, hold[1] + 40, hold[2], hold[3]])
             {
                 out.push(Cmd::Research { building: b.id, tech: *t });
                 started += 1;
+            }
+        }
+        let lv = self.level as usize;
+        let overseas = self.overseas(w);
+        for h in w.bldgs.iter().filter(|b| b.owner == me && b.done && b.kind == BuildingKind::Harbour && b.queue.len() < 2) {
+            let coming = |k: UnitKind| {
+                w.bldgs.iter().filter(|b| b.owner == me && b.kind == BuildingKind::Harbour).flat_map(|b| &b.queue).filter(|j| j.what == Work::Train(k)).count() as i32
+            };
+            let boats = v.netters.len() as i32 + coming(UnitKind::Netter);
+            // Boats sent out under enemy bows are timber thrown away: arm first.
+            let raided = w.units.iter().any(|u| u.owner != me && u.owner != GAIA && u.kind.sea() && u.kind.military() && w.visible(me, u.pos) && h.rect().dist(u.pos) < 16 * ONE);
+            let nets = if raided { 0 } else { self.fish_near(w, h.rect().center(), 30).min([3, 6, 9][lv]).min(n / 3) };
+            let lift = if !overseas || pl.era < Era::Clay { 0 } else { (v.army.len() as i32 / 9 + 1).min([1, 3, 5][lv]) };
+            let ships = v.fleet.len() as i32 + [UnitKind::Longoar, UnitKind::Prowbreaker, UnitKind::StoneBarge].into_iter().map(coming).sum::<i32>();
+            let navy = match (overseas, self.sea_foe(w)) {
+                (true, _) => [2, 6, 12][lv],
+                (false, true) => [1, 3, 6][lv],
+                _ => 0,
+            };
+            let navy = if raided { navy } else if pl.era <= Era::Clay { (navy + 1) / 3 } else { navy };
+            let pick = if boats < nets {
+                UnitKind::Netter
+            } else if (v.ferries.len() as i32) + coming(UnitKind::Ferry) < lift {
+                UnitKind::Ferry
+            } else if ships < navy {
+                let able: Vec<UnitKind> = [UnitKind::Longoar, UnitKind::Prowbreaker, UnitKind::Longoar, UnitKind::StoneBarge].into_iter().filter(|k| w.can_train(me, *k).is_ok()).collect();
+                if able.is_empty() {
+                    continue;
+                }
+                able[ships as usize % able.len()]
+            } else {
+                continue;
+            };
+            let keep = if pick == UnitKind::Netter { [0, 35, 0, 0] } else { [hold[0], hold[1] + 60, hold[2], hold[3]] };
+            if spend(w.unit_cost(me, pick), keep) {
+                out.push(Cmd::Train { building: h.id, kind: pick });
             }
         }
         let cap = match self.level {
@@ -169,7 +299,7 @@ impl Ai {
             return;
         }
         for b in w.bldgs.iter().filter(|b| b.owner == me && b.done && b.queue.len() < 2) {
-            if b.kind == BuildingKind::Hearthhall {
+            if matches!(b.kind, BuildingKind::Hearthhall | BuildingKind::Harbour) {
                 continue;
             }
             let mut picks: Vec<UnitKind> = b.kind.trains().filter(|k| w.can_train(me, *k).is_ok() && *k != UnitKind::Outrunner).collect();
@@ -206,7 +336,13 @@ impl Ai {
         let n = v.settlers.len() as i32;
         let sites = w.bldgs.iter().filter(|b| b.owner == me && !b.done).count() as i32;
         // Someone must be working on every open site.
+        let ground = Self::ground(w, me);
         for b in w.bldgs.iter().filter(|b| b.owner == me && !b.done) {
+            if !w.map.touches(b.rect(), ground) && !v.settlers.iter().any(|s| w.units.get(*s).is_some_and(|u| w.map.touches(b.rect(), w.region_of(u)))) {
+                // Cut off since it was planned: take the materials back.
+                out.push(Cmd::DeleteBuilding { building: b.id });
+                continue;
+            }
             let staffed = v.settlers.iter().any(|s| w.units.get(*s).is_some_and(|u| u.order == Order::Build { b: b.id }));
             if !staffed && let Some(h) = self.hand(w, v, b.rect().center()) {
                 out.push(Cmd::Work { units: vec![h], building: b.id, queue: false });
@@ -241,6 +377,15 @@ impl Ai {
         }
         if cnt(Granary) == 0 && n >= 9 {
             want.push((Granary, start));
+        }
+        let overseas = self.overseas(w);
+        let berths = if overseas && era >= Era::Bronze && self.level != Difficulty::Gentle { 2 } else { 1 };
+        if cnt(Harbour) < berths
+            && n >= if cnt(Harbour) > 0 { 40 } else if overseas { 10 } else { 13 }
+            && (overseas || self.sea_foe(w) || self.fish_near(w, start, 34) >= 3)
+            && let Some((x, y)) = self.find_haven(w, overseas)
+        {
+            want.push((Harbour, V2::tile(x, y)));
         }
         if n >= 13 && cnt(MusterYard) == 0 {
             want.push((MusterYard, start));
@@ -295,7 +440,8 @@ impl Ai {
             })
         };
         let Some((k, at)) = pick else { return };
-        let Some((x, y)) = self.site(w, k, at) else { return };
+        let spot = if k == Harbour { Some((at.tx(), at.ty())) } else { self.site(w, k, at) };
+        let Some((x, y)) = spot else { return };
         let c = V2::tile(x, y);
         let crew = match k {
             Hearthhall | Monument => 6,
@@ -304,7 +450,7 @@ impl Ai {
         };
         let mut units = Vec::new();
         for _ in 0..crew {
-            let mut free = View { settlers: v.settlers.clone(), idle: v.idle.clone(), on: v.on, army: vec![], scouts: vec![], count: v.count, done: v.done };
+            let mut free = View { settlers: v.settlers.clone(), idle: v.idle.clone(), on: v.on, army: vec![], scouts: vec![], netters: vec![], ferries: vec![], fleet: vec![], count: v.count, done: v.done };
             free.settlers.retain(|s| !units.contains(s));
             free.idle.retain(|s| !units.contains(s));
             if let Some(h) = self.hand(w, &free, c) {
@@ -336,13 +482,14 @@ impl Ai {
             BuildingKind::Hearthhall => (2, 6),
             _ => (1, 4),
         };
+        let ground = Self::ground(w, self.me);
         for r in first..26 {
             let mut spots: Vec<(i32, i32)> = ring(at.tx(), at.ty(), r).map(|(x, y)| (x - s / 2, y - s / 2)).collect();
             // Not always the same corner first.
             let turn = (self.me as usize * 5 + w.bldgs.len() * 3) % spots.len();
             spots.rotate_left(turn);
             for (x, y) in spots {
-                if w.can_place(self.me, k, x, y).is_err() {
+                if w.can_place(self.me, k, x, y).is_err() || !w.map.touches(Rect::sized(x, y, s), ground) {
                     continue;
                 }
                 let clear = Rect::sized(x, y, s).grow(gap).tiles().all(|(a, b)| {
@@ -420,6 +567,13 @@ impl Ai {
         for u in &v.idle {
             assign(*u, &mut on, out);
         }
+        for u in v.netters.iter().filter_map(|i| w.units.get(*i)).filter(|u| u.idle()) {
+            if let Some(i) = w.nearest_node(NodeKind::Fish, u.pos, w.region_of(u), 40, u.id.idx() as i32 % 3)
+                && w.explored(self.me, w.map.nodes[i as usize].x, w.map.nodes[i as usize].y)
+            {
+                out.push(Cmd::Gather { units: vec![u.id], node: i, queue: false });
+            }
+        }
         // Move one or two workers from the fattest job to the leanest.
         if v.idle.is_empty() && w.tick % 120 < 24 && n > 6 {
             let gap = |r: usize| on[r] - share[r] * n / 100;
@@ -445,24 +599,31 @@ impl Ai {
     fn fight(&mut self, w: &World, v: &View, out: &mut Vec<Cmd>) {
         let me = self.me;
         let home = V2::tile(w.players[me as usize].start.0, w.players[me as usize].start.1);
+        let ground = Self::ground(w, me);
+        let overseas = self.overseas(w);
         self.wave.retain(|i| w.units.get(*i).is_some());
+        // Whoever stands on a foreign shore is part of the attack.
+        let crossing = |i: &Id| self.crossing.as_ref().is_some_and(|c| c.troops.contains(i));
+        let ashore: Vec<Id> = v.army.iter().copied().filter(|i| !self.wave.contains(i) && !crossing(i) && w.units.get(*i).is_some_and(|u| overseas && w.region_of(u) != ground && w.region_of(u) != 0)).collect();
+        let waiting: Vec<Id> = v.army.iter().copied().filter(crossing).collect();
+        self.wave.extend(ashore);
         // Defence comes first: everyone at home answers a raid.
-        let mut threat: Option<(i32, V2)> = None;
+        let mut threat: Option<(i32, V2, bool)> = None;
         for u in w.units.iter().filter(|u| u.owner != me && u.owner != GAIA && w.visible(me, u.pos)) {
             let near = w.bldgs.iter().filter(|b| b.owner == me).map(|b| b.rect().dist(u.pos)).min().unwrap_or(i32::MAX);
             let far = if u.kind.military() { 9 } else { 4 };
             if near < far * ONE && threat.is_none_or(|t| near < t.0) {
-                threat = Some((near, u.pos));
+                threat = Some((near, u.pos, u.kind.sea()));
             }
         }
-        let guard: Vec<Id> = v.army.iter().copied().filter(|i| !self.wave.contains(i)).collect();
-        if let Some((_, at)) = threat {
-            let free: Vec<Id> = guard.iter().copied().filter(|i| w.units.get(*i).is_some_and(|u| matches!(u.order, Order::Idle | Order::Move { .. }))).collect();
+        let guard: Vec<Id> = v.army.iter().copied().filter(|i| !self.wave.contains(i) && !waiting.contains(i)).collect();
+        if let Some((_, at, afloat)) = threat {
+            let free: Vec<Id> = guard.iter().copied().filter(|i| w.units.get(*i).is_some_and(|u| matches!(u.order, Order::Idle | Order::Move { .. }) && (!afloat || u.kind.def().shot.is_some()))).collect();
             if !free.is_empty() {
                 out.push(Cmd::Move { units: free, to: at, attack: true, queue: false });
             }
             // A town with no soldiers defends itself with tools.
-            if guard.is_empty() && v.army.is_empty() {
+            if guard.is_empty() && v.army.is_empty() && !afloat {
                 let mob: Vec<Id> = v.settlers.iter().copied().filter(|s| w.units.get(*s).is_some_and(|u| u.pos.dist(at) < 7 * ONE && !matches!(u.order, Order::Attack { .. }))).take(8).collect();
                 let foe = w.units.iter().filter(|u| u.owner != me && u.owner != GAIA && w.visible(me, u.pos)).min_by_key(|u| (u.pos.dist(at), u.id));
                 if let Some(f) = foe && !mob.is_empty() {
@@ -490,8 +651,12 @@ impl Ai {
         });
         let calm = threat.is_none();
         let urgent = w.monument.is_some_and(|(p, _)| p != me);
+        if overseas {
+            self.cross(w, v, &guard, need, calm || urgent, wait, out);
+            return;
+        }
         if self.wave.is_empty() && (calm || urgent) && w.tick >= self.next_wave && (guard.len() as i32 >= need || (urgent && guard.len() >= 6)) {
-            self.aim = self.pick_aim(w, home);
+            self.aim = self.pick_aim(w, home, None);
             if self.aim.is_some() {
                 self.wave = guard;
                 self.wave_no += 1;
@@ -502,7 +667,7 @@ impl Ai {
             // Press on to the next target as each falls.
             let idle: Vec<Id> = self.wave.iter().copied().filter(|i| w.units.get(*i).is_some_and(|u| u.idle())).collect();
             if idle.len() * 2 >= self.wave.len() {
-                self.aim = self.pick_aim(w, self.center(w).unwrap_or(home));
+                self.aim = self.pick_aim(w, self.center(w).unwrap_or(home), None);
             }
             match self.aim {
                 Some(at) if !idle.is_empty() => out.push(Cmd::Move { units: idle, to: at, attack: true, queue: false }),
@@ -512,28 +677,175 @@ impl Ai {
         }
     }
 
+    /// Attack a rival on another island: load, sail, land, and fight on from there.
+    #[allow(clippy::too_many_arguments)]
+    fn cross(&mut self, w: &World, v: &View, guard: &[Id], need: i32, clear: bool, wait: u32, out: &mut Vec<Cmd>) {
+        // Those already over there press on toward whatever they can walk to.
+        let idle: Vec<Id> = self.wave.iter().copied().filter(|i| w.units.get(*i).is_some_and(|u| u.idle())).collect();
+        let mut stuck = Vec::new();
+        if idle.len() * 2 >= self.wave.len() && let Some(u) = idle.first().and_then(|i| w.units.get(*i)) {
+            let c = w.region_of(u);
+            let (here, other): (Vec<Id>, Vec<Id>) = idle.iter().partition(|i| w.units.get(**i).is_some_and(|o| w.region_of(o) == c));
+            match self.pick_aim(w, u.pos, Some(c)) {
+                Some(at) => out.push(Cmd::Move { units: here, to: at, attack: true, queue: false }),
+                None => stuck = here,
+            }
+            self.wave.retain(|i| !other.contains(i));
+        }
+        if let Some(mut c) = self.crossing.take() {
+            c.ships.retain(|i| w.units.get(*i).is_some());
+            c.troops.retain(|i| w.units.held(*i));
+            let aboard: i32 = c.ships.iter().filter_map(|i| w.units.get(*i)).map(|s| s.cargo.len() as i32).sum();
+            let waiting: Vec<Id> = c.troops.iter().copied().filter(|i| w.units.get(*i).is_some()).collect();
+            if !c.sailing {
+                let late = w.tick > c.since + 1500;
+                if c.ships.is_empty() || late && aboard == 0 {
+                    return;
+                }
+                if waiting.is_empty() || late {
+                    c.sailing = true;
+                    c.since = w.tick;
+                    c.troops.retain(|i| !waiting.contains(i));
+                    out.push(Cmd::Land { units: c.ships.clone(), to: c.to, queue: false });
+                    if let Some((at, _)) = w.landing_for(c.ships[0], c.to) {
+                        let escort: Vec<Id> = v.fleet.iter().copied().filter(|i| w.units.get(*i).is_some_and(|u| u.order != Order::Explore)).collect();
+                        if !escort.is_empty() {
+                            out.push(Cmd::Move { units: escort, to: at, attack: true, queue: false });
+                        }
+                    }
+                } else if (w.tick - c.since) % 200 < 12 {
+                    let slack: Vec<Id> = waiting.into_iter().filter(|i| w.units.get(*i).is_some_and(|u| !matches!(u.order, Order::Board { .. }))).collect();
+                    if let Some(s) = c.ships.iter().filter_map(|i| w.units.get(*i)).max_by_key(|s| (s.room(), s.id))
+                        && !slack.is_empty()
+                    {
+                        out.push(Cmd::Board { units: slack, ship: s.id, queue: false });
+                    }
+                }
+            } else if aboard == 0 {
+                // Everyone is down (or drowned): bring the ships back for the next load.
+                if let Some(h) = w.bldgs.iter().find(|b| b.owner == self.me && b.kind == BuildingKind::Harbour) {
+                    out.push(Cmd::Move { units: c.ships, to: h.rect().center(), attack: false, queue: false });
+                }
+                return;
+            } else {
+                let slack: Vec<Id> = c.ships.iter().copied().filter(|i| w.units.get(*i).is_some_and(|s| s.idle() && !s.cargo.is_empty())).collect();
+                if !slack.is_empty() {
+                    out.push(Cmd::Land { units: slack, to: c.to, queue: false });
+                }
+            }
+            self.crossing = Some(c);
+            return;
+        }
+        let ships: Vec<&Unit> = v.ferries.iter().filter_map(|i| w.units.get(*i)).collect();
+        let room: i32 = ships.iter().map(|s| s.room()).sum();
+        let (mut troops, from) = if !stuck.is_empty() {
+            (stuck, self.center(w))
+        } else if clear && w.tick >= self.next_wave && guard.len() as i32 >= need.min(room.max(8)) {
+            (guard.to_vec(), None)
+        } else {
+            return;
+        };
+        let Some(first) = ships.iter().max_by_key(|s| (s.room(), s.id)).filter(|_| room > 0) else { return };
+        let near = from.unwrap_or(first.pos);
+        let Some(aim) = self.pick_aim(w, near, None) else { return };
+        let Some(to) = self.beach(w, first.id, aim) else { return };
+        troops.sort_by_key(|i| (w.units.get(*i).map(|u| u.pos.dist(first.pos)), *i));
+        let mut left = room;
+        troops.retain(|i| {
+            left -= w.units.get(*i).map_or(99, |u| u.kind.def().pop);
+            left >= 0
+        });
+        if from.is_none() {
+            self.wave_no += 1;
+            self.next_wave = w.tick + wait;
+        }
+        self.wave.retain(|i| !troops.contains(i));
+        out.push(Cmd::Board { units: troops.clone(), ship: first.id, queue: false });
+        self.aim = Some(aim);
+        self.crossing = Some(Crossing { ships: ships.iter().map(|s| s.id).collect(), troops, sailing: false, since: w.tick, to });
+    }
+
+    /// A landing place within reach of the target, out of range of known towers if possible.
+    fn beach(&self, w: &World, ship: Id, aim: V2) -> Option<V2> {
+        let (ax, ay) = w.map.nearest_free(aim.tx(), aim.ty(), None, 8)?;
+        let (c, s) = (w.map.comp_at(ax, ay), w.units.get(ship)?);
+        let mut spots = vec![aim];
+        for d in [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)] {
+            spots.push(aim + V2::new(d.0 * ONE, d.1 * ONE).with_len(13 * ONE));
+        }
+        spots
+            .into_iter()
+            .filter_map(|p| w.map.landing(w.region_of(s), c, p))
+            .map(|(at, to)| {
+                let (at, to) = (V2::tile(at.0, at.1), V2::tile(to.0, to.1));
+                let guns = w.bldgs.iter().filter(|b| b.owner != self.me && b.kind.def().atk > 0 && w.seen_building(self.me, b) && b.rect().dist(at) < b.kind.def().range + 2 * ONE).count() as i32;
+                (guns * 40 + (at.dist(aim) + at.dist(s.pos) / 2) / ONE, to)
+            })
+            .min_by_key(|b| (b.0, b.1.x, b.1.y))
+            .map(|b| b.1)
+    }
+
+    /// Warships guard the boats and the harbour, and raid the enemy's shores.
+    fn sail(&mut self, w: &World, v: &View, out: &mut Vec<Cmd>) {
+        let free: Vec<Id> = v.fleet.iter().copied().filter(|i| w.units.get(*i).is_some_and(|u| matches!(u.order, Order::Idle | Order::Move { .. }))).collect();
+        let Some(lead) = free.first().and_then(|i| w.units.get(*i)) else { return };
+        let sea = w.region_of(lead);
+        let me = self.me;
+        let mine: Vec<V2> = w.units.iter().filter(|u| u.owner == me && u.kind.sea() && !u.kind.military()).map(|u| u.pos)
+            .chain(w.bldgs.iter().filter(|b| b.owner == me).map(|b| b.rect().center())).collect();
+        let foe = w.units.iter()
+            .filter(|u| u.owner != me && u.owner != GAIA && w.visible(me, u.pos) && w.engages(lead, Rect::sized(u.pos.tx(), u.pos.ty(), 1)))
+            .filter_map(|u| mine.iter().map(|m| m.dist(u.pos)).min().map(|d| (d, u.id, u.pos)))
+            .filter(|f| f.0 < 10 * ONE)
+            .min_by_key(|f| (f.0, f.1));
+        if let Some((_, _, at)) = foe {
+            out.push(Cmd::Move { units: free, to: at, attack: true, queue: false });
+            return;
+        }
+        let ready = [3, 4, 5][self.level as usize];
+        if w.tick < self.sortie_next || free.len() < ready || self.crossing.as_ref().is_some_and(|c| !c.sailing) {
+            return;
+        }
+        self.sortie_next = w.tick + [4000, 2400, 1500][self.level as usize];
+        let shore = w.bldgs.iter()
+            .filter(|b| b.owner != me && w.seen_building(me, b) && b.kind != BuildingKind::Palisade && w.engages(lead, b.rect()))
+            .min_by_key(|b| (b.rect().dist(lead.pos), b.id))
+            .map(|b| b.rect().center());
+        let to = shore.or_else(|| {
+            w.map.starts.iter().filter(|s| !w.explored(me, s.0, s.1))
+                .filter_map(|s| w.map.nearest(true, s.0, s.1, Some(sea), 30))
+                .map(|(x, y)| V2::tile(x, y))
+                .min_by_key(|p| p.dist(lead.pos))
+        });
+        if let Some(at) = to {
+            out.push(Cmd::Move { units: free, to: at, attack: true, queue: false });
+        }
+    }
+
     fn center(&self, w: &World) -> Option<V2> {
         let us: Vec<V2> = self.wave.iter().filter_map(|i| w.units.get(*i)).map(|u| u.pos).collect();
         let n = us.len() as i64;
         (n > 0).then(|| V2::new((us.iter().map(|p| p.x as i64).sum::<i64>() / n) as i32, (us.iter().map(|p| p.y as i64).sum::<i64>() / n) as i32))
     }
 
-    /// Nearest known enemy building, else an unexplored likely start.
-    fn pick_aim(&self, w: &World, from: V2) -> Option<V2> {
+    /// Nearest known enemy building, else an unexplored likely start. With `only`, just
+    /// what can be walked to from that region.
+    fn pick_aim(&self, w: &World, from: V2, only: Option<u16>) -> Option<V2> {
+        let near = |r: Rect| only.is_none_or(|c| w.map.touches(r, c));
         if let Some((p, _)) = w.monument && p != self.me
-            && let Some(b) = w.bldgs.iter().find(|b| b.kind == BuildingKind::Monument && b.owner == p)
+            && let Some(b) = w.bldgs.iter().find(|b| b.kind == BuildingKind::Monument && b.owner == p && near(b.rect()))
         {
             return Some(b.rect().center());
         }
         let known = w
             .bldgs
             .iter()
-            .filter(|b| b.owner != self.me && w.seen_building(self.me, b) && b.kind != BuildingKind::Palisade)
+            .filter(|b| b.owner != self.me && w.seen_building(self.me, b) && b.kind != BuildingKind::Palisade && near(b.rect()))
             .min_by_key(|b| (b.rect().dist(from), b.id))
             .map(|b| b.rect().center());
         known.or_else(|| {
             let c = w.map.comp_at(from.tx(), from.ty());
-            let start = w.map.starts.iter().filter(|s| !w.explored(self.me, s.0, s.1)).map(|s| V2::tile(s.0, s.1)).min_by_key(|s| s.dist(from));
+            let start = w.map.starts.iter().filter(|s| !w.explored(self.me, s.0, s.1) && near(Rect::sized(s.0, s.1, 1).grow(2))).map(|s| V2::tile(s.0, s.1)).min_by_key(|s| s.dist(from));
             start.or_else(|| {
                 // Sweep the dark corners for survivors.
                 let n = w.map.n;
@@ -554,28 +866,20 @@ impl Ai {
         })
     }
 
+    /// Idle scouts look around by themselves; a warship does the same where land ends.
     fn scout(&mut self, w: &World, v: &View, out: &mut Vec<Cmd>) {
-        for s in &v.scouts {
-            let Some(u) = w.units.get(*s).filter(|u| u.idle()) else { continue };
-            let home = V2::tile(w.players[self.me as usize].start.0, w.players[self.me as usize].start.1);
-            let c = w.map.comp_at(u.pos.tx(), u.pos.ty());
-            let n = w.map.n;
-            // Widening rings around home first, then the nearest unseen ground.
-            self.scout_leg += 1;
-            let to = if self.scout_leg <= 8 {
-                let d = [(1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1)][self.scout_leg as usize % 8];
-                Some(home + V2::new(d.0 * 15 * ONE, d.1 * 15 * ONE))
-            } else {
-                (0..(n / 5) * (n / 5))
-                    .map(|i| ((i % (n / 5)) * 5 + 2, (i / (n / 5)) * 5 + 2))
-                    .filter(|(x, y)| !w.explored(self.me, *x, *y) && w.map.comp_at(*x, *y) == c)
-                    .map(|(x, y)| V2::tile(x, y))
-                    .min_by_key(|p| p.dist(u.pos) + p.dist(home) / 2)
-            };
-            if let Some(t) = to {
-                let t = V2::new(t.x.clamp(ONE, (n - 1) * ONE), t.y.clamp(ONE, (n - 1) * ONE));
-                out.push(Cmd::Move { units: vec![*s], to: t, attack: false, queue: false });
-            }
+        let free = |ids: &[Id], k: UnitKind| ids.iter().copied().filter(|i| w.units.get(*i).is_some_and(|u| u.idle() && u.kind == k)).collect::<Vec<_>>();
+        let land = free(&v.scouts, UnitKind::Outrunner);
+        if !land.is_empty() && w.tick >= self.scout_next[0] {
+            self.scout_next[0] = w.tick + 4800;
+            out.push(Cmd::Explore { units: land });
+        }
+        let busy = v.fleet.iter().any(|i| w.units.get(*i).is_some_and(|u| u.order == Order::Explore));
+        if !busy && w.tick >= self.scout_next[1] && self.overseas(w)
+            && let Some(s) = free(&v.fleet, UnitKind::Longoar).first()
+        {
+            self.scout_next[1] = w.tick + 3000;
+            out.push(Cmd::Explore { units: vec![*s] });
         }
     }
 }

@@ -21,12 +21,13 @@ pub enum NodeKind {
     ClayPit,
     Vein,
     Carcass,
+    Fish,
 }
 impl NodeKind {
     pub fn res(self) -> crate::Res {
         match self {
             NodeKind::Tree => crate::Res::Timber,
-            NodeKind::Berry | NodeKind::Carcass => crate::Res::Food,
+            NodeKind::Berry | NodeKind::Carcass | NodeKind::Fish => crate::Res::Food,
             NodeKind::ClayPit => crate::Res::Clay,
             NodeKind::Vein => crate::Res::Metal,
         }
@@ -37,6 +38,7 @@ impl NodeKind {
             NodeKind::Berry => 180,
             NodeKind::ClayPit | NodeKind::Vein => 450,
             NodeKind::Carcass => 130,
+            NodeKind::Fish => 320,
         }
     }
     pub fn name(self) -> &'static str {
@@ -46,7 +48,12 @@ impl NodeKind {
             NodeKind::ClayPit => "Clay Pit",
             NodeKind::Vein => "Metal Vein",
             NodeKind::Carcass => "Carcass",
+            NodeKind::Fish => "Fish Shoal",
         }
+    }
+    /// Lies in open water, out of reach on foot.
+    pub fn sea(self) -> bool {
+        self == NodeKind::Fish
     }
 }
 
@@ -73,11 +80,14 @@ pub enum MapKind {
     OpenSteppe,
     DeepWood,
     LakeCountry,
+    MiddleSea,
+    BrokenIsles,
 }
 impl MapKind {
-    pub const ALL: [MapKind; 4] = [MapKind::Riverlands, MapKind::OpenSteppe, MapKind::DeepWood, MapKind::LakeCountry];
+    pub const ALL: [MapKind; 6] =
+        [MapKind::Riverlands, MapKind::OpenSteppe, MapKind::DeepWood, MapKind::LakeCountry, MapKind::MiddleSea, MapKind::BrokenIsles];
     pub fn name(self) -> &'static str {
-        ["Riverlands", "Open Steppe", "Deep Wood", "Lake Country"][self as usize]
+        ["Riverlands", "Open Steppe", "Deep Wood", "Lake Country", "Middle Sea", "Broken Isles"][self as usize]
     }
     pub fn desc(self) -> &'static str {
         [
@@ -85,6 +95,8 @@ impl MapKind {
             "Wide grass, few trees, nowhere to hide.",
             "Dense forest with narrow clearings.",
             "Scattered lakes shape every approach.",
+            "One great water with every people on its shore. March around or sail across.",
+            "Each people has an island of its own. Nobody arrives except by ship.",
         ][self as usize]
     }
 }
@@ -95,6 +107,8 @@ pub const B_BUILDING: u8 = 4;
 /// Blocked for everyone except the gate's owner.
 pub const B_GATE: u8 = 8;
 pub const NONE: u32 = u32::MAX;
+/// Smallest water worth a harbour, in tiles.
+pub const SEA_MIN: u32 = 40;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Map {
@@ -115,6 +129,17 @@ pub struct Map {
     pub comp: Vec<u16>,
     #[serde(skip)]
     pub comp_ok: bool,
+    /// Water with room for a hull: no dry land beside it. Derived.
+    #[serde(skip)]
+    pub sail: Vec<bool>,
+    /// Like `comp`, for ships.
+    #[serde(skip)]
+    pub sea: Vec<u16>,
+    /// Tiles in each sea region.
+    #[serde(skip)]
+    pub sea_size: Vec<u32>,
+    #[serde(skip)]
+    pub sea_ok: bool,
 }
 
 impl Map {
@@ -131,6 +156,42 @@ impl Map {
         let i = self.at(x, y);
         let b = self.block[i];
         b == 0 || (b == B_GATE && self.gate[i] == who)
+    }
+    pub fn wet(&self, x: i32, y: i32) -> bool {
+        self.terrain[self.at(x, y)] as u8 >= Terrain::Shallow as u8
+    }
+    /// Open to a unit that walks, or to one that sails.
+    pub fn free(&self, sea: bool, x: i32, y: i32, who: u8) -> bool {
+        if !sea {
+            return self.passable(x, y, who);
+        }
+        self.inside(x, y) && {
+            let i = self.at(x, y);
+            self.sail[i] && self.block[i] & !B_TERRAIN == 0
+        }
+    }
+    /// Room for a building that stands with its feet in the water: some shore a settler
+    /// can reach on one side, and water big enough to be worth launching into.
+    pub fn moorable(&self, r: Rect) -> bool {
+        let mut wet = 0;
+        for (x, y) in r.tiles() {
+            if x < 1 || y < 1 || x >= self.n - 1 || y >= self.n - 1 {
+                return false;
+            }
+            let i = self.at(x, y);
+            if self.block[i] & !B_TERRAIN != 0 || self.bld_at[i] != NONE || self.node_at[i] != NONE {
+                return false;
+            }
+            wet += self.wet(x, y) as i32;
+        }
+        let near = r.grow(1);
+        wet * 9 >= r.tiles().count() as i32 * 4
+            && near.tiles().any(|(x, y)| self.passable(x, y, 255) && !self.wet(x, y))
+            && near.tiles().any(|(x, y)| self.sea_size_at(x, y) >= SEA_MIN)
+    }
+    /// Room for this building here, whatever it stands on.
+    pub fn fits(&self, k: crate::BuildingKind, r: Rect) -> bool {
+        if k == crate::BuildingKind::Harbour { self.moorable(r) } else { r.tiles().all(|(x, y)| self.buildable(x, y)) }
     }
     pub fn buildable(&self, x: i32, y: i32) -> bool {
         if x < 1 || y < 1 || x >= self.n - 1 || y >= self.n - 1 {
@@ -159,13 +220,14 @@ impl Map {
             return None;
         }
         let i = self.at(x, y);
-        if self.node_at[i] != NONE || self.bld_at[i] != NONE || self.block[i] != 0 {
+        let open = if kind.sea() { self.free(true, x, y, 255) } else { self.block[i] == 0 };
+        if self.node_at[i] != NONE || self.bld_at[i] != NONE || !open {
             return None;
         }
         let id = self.nodes.len() as u32;
         self.nodes.push(Node { kind, x, y, amount: kind.amount() });
         self.node_at[i] = id;
-        if kind != NodeKind::Carcass {
+        if !matches!(kind, NodeKind::Carcass | NodeKind::Fish) {
             self.block[i] |= B_NODE;
             self.comp_ok = false;
         }
@@ -176,52 +238,83 @@ impl Map {
         let i = self.at(x, y);
         self.nodes[id as usize].amount = 0;
         self.node_at[i] = NONE;
-        self.block[i] &= !B_NODE;
-        self.comp_ok = false;
+        if self.block[i] & B_NODE != 0 {
+            self.block[i] &= !B_NODE;
+            self.comp_ok = false;
+        }
     }
-    /// Relabel connected walkable regions if occupancy changed. Gates count as open.
+    /// Relabel connected regions of land and sea if occupancy changed. Gates count as open.
     pub fn refresh_comp(&mut self) {
-        if self.comp_ok {
-            return;
+        let nn = (self.n * self.n) as usize;
+        if self.sail.len() != nn {
+            self.sail = (0..nn as i32)
+                .map(|i| {
+                    let r = Rect::sized(i % self.n, i / self.n, 1).grow(1);
+                    r.tiles().all(|(x, y)| !self.inside(x, y) || self.wet(x, y))
+                })
+                .collect();
+            self.sea_ok = false;
         }
-        let n = self.n;
-        self.comp.clear();
-        self.comp.resize((n * n) as usize, 0);
-        let mut next = 0u16;
-        let mut stack = Vec::new();
-        for s in 0..(n * n) as usize {
-            if self.comp[s] != 0 || self.block[s] & !B_GATE != 0 {
-                continue;
-            }
-            next = next.saturating_add(1);
-            self.comp[s] = next;
-            stack.push(s as i32);
-            while let Some(c) = stack.pop() {
-                let (x, y) = (c % n, c / n);
-                for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                    let (nx, ny) = (x + dx, y + dy);
-                    if self.inside(nx, ny) {
-                        let i = self.at(nx, ny);
-                        if self.comp[i] == 0 && self.block[i] & !B_GATE == 0 {
-                            self.comp[i] = next;
-                            stack.push(i as i32);
-                        }
-                    }
-                }
-            }
+        if !self.sea_ok {
+            let mut l = std::mem::take(&mut self.sea);
+            self.sea_size = label(self.n, &mut l, |i| self.sail[i] && self.block[i] & !B_TERRAIN == 0);
+            self.sea = l;
+            self.sea_ok = true;
         }
-        self.comp_ok = true;
+        if !self.comp_ok {
+            let mut l = std::mem::take(&mut self.comp);
+            label(self.n, &mut l, |i| self.block[i] & !B_GATE == 0);
+            self.comp = l;
+            self.comp_ok = true;
+        }
+    }
+    pub fn region(&self, sea: bool, x: i32, y: i32) -> u16 {
+        if !self.inside(x, y) {
+            return 0;
+        }
+        if sea { self.sea[self.at(x, y)] } else { self.comp[self.at(x, y)] }
+    }
+    pub fn sea_size_at(&self, x: i32, y: i32) -> u32 {
+        self.sea_size[self.region(true, x, y) as usize]
     }
     pub fn comp_at(&self, x: i32, y: i32) -> u16 {
         if self.inside(x, y) { self.comp[self.at(x, y)] } else { 0 }
     }
     /// Can someone standing in region `c` touch this rectangle?
     pub fn touches(&self, r: Rect, c: u16) -> bool {
-        r.grow(1).tiles().any(|(x, y)| self.comp_at(x, y) == c)
+        self.borders(false, r, c)
+    }
+    pub fn borders(&self, sea: bool, r: Rect, c: u16) -> bool {
+        c != 0 && r.grow(1).tiles().any(|(x, y)| self.region(sea, x, y) == c)
+    }
+    /// Where a ship in sea region `s` can set people down in land region `c`, as close to
+    /// `near` as possible: the ship's tile and the landing tile.
+    pub fn landing(&self, s: u16, c: u16, near: V2) -> Option<((i32, i32), (i32, i32))> {
+        if s == 0 || c == 0 {
+            return None;
+        }
+        let (nx, ny) = (near.tx(), near.ty());
+        for r in 0..self.n {
+            let best = crate::cmd::ring(nx, ny, r)
+                .filter(|(x, y)| self.comp_at(*x, *y) == c)
+                .filter_map(|(x, y)| {
+                    let hull = Rect::sized(x, y, 1).grow(2);
+                    let t = hull.tiles().filter(|(a, b)| self.region(true, *a, *b) == s).min_by_key(|(a, b)| ((a - x).pow(2) + (b - y).pow(2), *a, *b))?;
+                    Some((V2::tile(x, y).dist2(near), t, (x, y)))
+                })
+                .min();
+            if let Some((_, t, l)) = best {
+                return Some((t, l));
+            }
+        }
+        None
     }
     /// Nearest free tile to (x, y), optionally in a given region.
     pub fn nearest_free(&self, x: i32, y: i32, comp: Option<u16>, max: i32) -> Option<(i32, i32)> {
-        let ok = |a: i32, b: i32| self.passable(a, b, 255) && comp.is_none_or(|c| self.comp_at(a, b) == c);
+        self.nearest(false, x, y, comp, max)
+    }
+    pub fn nearest(&self, sea: bool, x: i32, y: i32, comp: Option<u16>, max: i32) -> Option<(i32, i32)> {
+        let ok = |a: i32, b: i32| self.free(sea, a, b, 255) && comp.is_none_or(|c| self.region(sea, a, b) == c);
         for r in 0..=max {
             let mut best: Option<(i32, (i32, i32))> = None;
             let mut see = |a: i32, b: i32| {
@@ -244,6 +337,40 @@ impl Map {
         }
         None
     }
+}
+
+/// Flood-fill labels, from 1, over open tiles. Returns the size of each region.
+fn label(n: i32, out: &mut Vec<u16>, open: impl Fn(usize) -> bool) -> Vec<u32> {
+    out.clear();
+    out.resize((n * n) as usize, 0);
+    let mut sizes = vec![0u32];
+    let mut stack = Vec::new();
+    for s in 0..(n * n) as usize {
+        if out[s] != 0 || !open(s) {
+            continue;
+        }
+        if sizes.len() < u16::MAX as usize {
+            sizes.push(0);
+        }
+        let l = sizes.len() - 1;
+        out[s] = l as u16;
+        stack.push(s as i32);
+        while let Some(c) = stack.pop() {
+            sizes[l] += 1;
+            let (x, y) = (c % n, c / n);
+            for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                let (nx, ny) = (x + dx, y + dy);
+                if nx >= 0 && ny >= 0 && nx < n && ny < n {
+                    let i = (ny * n + nx) as usize;
+                    if out[i] == 0 && open(i) {
+                        out[i] = l as u16;
+                        stack.push(i as i32);
+                    }
+                }
+            }
+        }
+    }
+    sizes
 }
 
 /// Smooth value noise in 0..1.
@@ -289,6 +416,10 @@ pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
         elk: Vec::new(),
         comp: Vec::new(),
         comp_ok: false,
+        sail: Vec::new(),
+        sea: Vec::new(),
+        sea_size: Vec::new(),
+        sea_ok: false,
     };
     let (n_wet, n_wood, n_tone, n_hill) = (Noise(rng.next()), Noise(rng.next()), Noise(rng.next()), Noise(rng.next()));
 
@@ -304,6 +435,8 @@ pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
     let start_d = |m: &Map, x: i32, y: i32| {
         m.starts.iter().map(|s| (((s.0 - x).pow(2) + (s.1 - y).pow(2)) as f32).sqrt()).fold(1e9f32, f32::min)
     };
+
+    let isles = if kind == MapKind::BrokenIsles { islands(&m, &mut rng) } else { Vec::new() };
 
     // A river bends through the middle, across the line between starts.
     let ra = turn + std::f32::consts::PI / players.max(2) as f32;
@@ -324,9 +457,23 @@ pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
                 MapKind::LakeCountry => (n_wet.fbm(x as f32 * 0.045, y as f32 * 0.045) - 0.60) * 9.0,
                 MapKind::OpenSteppe => (n_wet.fbm(x as f32 * 0.05, y as f32 * 0.05) - 0.74) * 9.0,
                 MapKind::DeepWood => (n_wet.fbm(x as f32 * 0.05, y as f32 * 0.05) - 0.70) * 9.0,
+                MapKind::MiddleSea => {
+                    // The shore keeps about the same distance from every start on any size.
+                    let wob = 0.84 + 0.34 * n_wet.fbm(x as f32 * 0.07, y as f32 * 0.07);
+                    let (d, r) = ((fx * fx + fy * fy).sqrt(), (c * 0.66 - 9.0) * wob);
+                    let sea = (r - d) / 4.5;
+                    if r > 22.0 { sea.min((d - r * 0.24) / 3.0) } else { sea }
+                }
+                MapKind::BrokenIsles => {
+                    let wob = 0.84 + 0.34 * n_wet.fbm(x as f32 * 0.09, y as f32 * 0.09);
+                    let land = isles.iter().map(|i| (i.2 * wob - ((x as f32 - i.0).powi(2) + (y as f32 - i.1).powi(2)).sqrt()) / 3.6);
+                    // Open water all along the rim, so no bay is ever cut off.
+                    let rim = x.min(y).min(n - 1 - x).min(n - 1 - y) as f32;
+                    (-land.fold(-9.0f32, f32::max)).max((3.0 + 4.0 * n_wet.at(x as f32 * 0.13 + 90.0, y as f32 * 0.13) - rim) / 1.8)
+                }
             };
             let d = start_d(&m, x, y);
-            if d < 17.0 {
+            if d < 17.0 && kind != MapKind::BrokenIsles {
                 w -= (17.0 - d) * 0.35;
             }
             wet[i] = w;
@@ -424,6 +571,11 @@ pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
         clump(&mut m, &mut rng, NodeKind::ClayPit, spot(0.95, 21.0), 6);
         clump(&mut m, &mut rng, NodeKind::Vein, spot(0.40, 22.0), 7);
         clump(&mut m, &mut rng, NodeKind::Berry, spot(0.72, 20.0), 6);
+        if kind == MapKind::BrokenIsles {
+            // No forest to walk to, so an island brings its own.
+            clump(&mut m, &mut rng, NodeKind::Tree, spot(0.08, 14.0), 26);
+            clump(&mut m, &mut rng, NodeKind::Tree, spot(0.56, 14.0), 26);
+        }
         for (k, r) in [(0.88, 13.0), (0.22, 16.0)] {
             let (ex, ey) = spot(k, r);
             for _ in 0..4 {
@@ -439,12 +591,17 @@ pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
         MapKind::Riverlands => (0.575, 0.075),
         MapKind::OpenSteppe => (0.66, 0.09),
         MapKind::DeepWood => (0.475, 0.07),
-        MapKind::LakeCountry => (0.57, 0.08),
+        MapKind::LakeCountry | MapKind::MiddleSea => (0.57, 0.08),
+        MapKind::BrokenIsles => (0.50, 0.09),
     };
     for y in 1..n - 1 {
         for x in 1..n - 1 {
             let d = start_d(&m, x, y);
             if d < 13.0 || !m.buildable(x, y) {
+                continue;
+            }
+            // Seafarers need open beaches.
+            if matches!(kind, MapKind::MiddleSea | MapKind::BrokenIsles) && wet[(y * n + x) as usize] > -0.95 {
                 continue;
             }
             let f = n_wood.fbm(x as f32 * freq, y as f32 * freq);
@@ -473,8 +630,136 @@ pub fn generate(kind: MapKind, n: i32, players: usize, seed: u64) -> Map {
             }
         }
     }
-    connect(&mut m);
+    // Small islands are worth the voyage.
+    for (i, isle) in isles.iter().enumerate().skip(players) {
+        let kinds = if i % 2 == 0 { [NodeKind::Vein, NodeKind::Berry] } else { [NodeKind::ClayPit, NodeKind::Vein] };
+        for (k, count) in kinds.into_iter().zip([9, 5]) {
+            let (a, mut left) = (rng.unit() * std::f32::consts::TAU, count);
+            let at = ((isle.0 + a.cos() * isle.2 * 0.4) as i32, (isle.1 + a.sin() * isle.2 * 0.4) as i32);
+            for (x, y) in (0..5).flat_map(|r| crate::cmd::ring(at.0, at.1, r)) {
+                if left > 0 && m.inside(x, y) && m.buildable(x, y) {
+                    m.add_node(k, x, y);
+                    left -= 1;
+                }
+            }
+        }
+    }
+    if kind == MapKind::MiddleSea {
+        // The rock in the middle holds metal for whoever gets there.
+        let mut left = 10;
+        for (x, y) in (0..6).flat_map(|r| crate::cmd::ring(n / 2, n / 2, r)) {
+            if left > 0 && m.buildable(x, y) {
+                m.add_node(NodeKind::Vein, x, y);
+                left -= 1;
+            }
+        }
+    }
+    if kind != MapKind::BrokenIsles {
+        connect(&mut m);
+    }
+    m.refresh_comp();
+    if matches!(kind, MapKind::MiddleSea | MapKind::BrokenIsles) {
+        open_shores(&mut m);
+    }
+    stock_fish(&mut m, &mut rng);
     m
+}
+
+/// Centres and sizes: one island for each start, then as many small ones as fit.
+fn islands(m: &Map, rng: &mut Rng) -> Vec<(f32, f32, f32)> {
+    let gap = |a: (f32, f32), b: (f32, f32)| ((a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)).sqrt();
+    let at: Vec<(f32, f32)> = m.starts.iter().map(|s| (s.0 as f32, s.1 as f32)).collect();
+    let mut close = f32::MAX;
+    for i in 0..at.len() {
+        for j in 0..i {
+            close = close.min(gap(at[i], at[j]));
+        }
+    }
+    let n = m.n as f32;
+    let r = (n * 0.215).min(close * 0.5 - 4.0).min(27.0);
+    let mut out: Vec<(f32, f32, f32)> = at.iter().map(|a| (a.0, a.1, r)).collect();
+    for _ in 0..160 {
+        let size = 5.5 + rng.unit() * 4.0;
+        let edge = size + 3.0;
+        let p = (edge + rng.unit() * (n - 2.0 * edge), edge + rng.unit() * (n - 2.0 * edge));
+        if out.len() < at.len() + (m.n / 14) as usize && out.iter().all(|o| gap((o.0, o.1), p) > o.2 + size + 6.5) {
+            out.push((p.0, p.1, size));
+        }
+    }
+    out
+}
+
+/// Fell a way through the trees from any start that cannot walk to a shore fit for a harbour.
+fn open_shores(m: &mut Map) {
+    let main = (0..m.sea_size.len()).max_by_key(|i| (m.sea_size[*i], *i)).unwrap_or(0) as u16;
+    for s in m.starts.clone() {
+        m.refresh_comp();
+        let home = m.comp_at(s.0, s.1);
+        let spots: Vec<Rect> = (4..m.n / 2)
+            .flat_map(|r| crate::cmd::ring(s.0, s.1, r))
+            .map(|(x, y)| Rect::sized(x, y, 3))
+            .filter(|r| m.moorable(*r) && m.borders(true, *r, main))
+            .collect();
+        if spots.iter().any(|r| m.touches(*r, home)) {
+            continue;
+        }
+        let Some(r) = spots.first() else { continue };
+        let (tx, ty) = (r.center().tx(), r.center().ty());
+        let steps = (tx - s.0).abs().max((ty - s.1).abs()).max(1);
+        for k in 0..=steps {
+            let (x, y) = (s.0 + (tx - s.0) * k / steps, s.1 + (ty - s.1) * k / steps);
+            for (a, b) in Rect::sized(x, y, 1).grow(1).tiles() {
+                if m.inside(a, b) && m.node_at[m.at(a, b)] != NONE {
+                    m.drop_node(m.node_at[m.at(a, b)]);
+                }
+            }
+        }
+    }
+    m.nodes.retain(|n| n.amount > 0);
+    m.node_at.fill(NONE);
+    for (i, nd) in m.nodes.iter().enumerate() {
+        m.node_at[(nd.y * m.n + nd.x) as usize] = i as u32;
+    }
+    m.comp_ok = false;
+    m.refresh_comp();
+}
+
+/// Shoals in every water big enough to sail: some near each start, the rest anywhere.
+fn stock_fish(m: &mut Map, rng: &mut Rng) {
+    let open: Vec<(i32, i32)> = (0..m.n * m.n).map(|i| (i % m.n, i / m.n)).filter(|(x, y)| m.sea_size_at(*x, *y) >= SEA_MIN).collect();
+    let shoal = |m: &mut Map, rng: &mut Rng, at: (i32, i32), count: i32| {
+        let mut left = count;
+        for _ in 0..40 {
+            let (x, y) = (at.0 + rng.range(-3, 3), at.1 + rng.range(-3, 3));
+            // Spaced out, so boats can work side by side.
+            let crowded = Rect::sized(x, y, 1).grow(1).tiles().any(|(a, b)| m.inside(a, b) && m.node_at[m.at(a, b)] != NONE);
+            if left > 0 && !crowded && m.add_node(NodeKind::Fish, x, y).is_some() {
+                left -= 1;
+            }
+        }
+    };
+    for s in m.starts.clone() {
+        for (lo, hi) in [(9.0, 23.0), (17.0, 32.0)] {
+            let near: Vec<(i32, i32)> = open
+                .iter()
+                .copied()
+                .filter(|t| {
+                    let d = |s: &(i32, i32)| (((s.0 - t.0).pow(2) + (s.1 - t.1).pow(2)) as f32).sqrt();
+                    d(&s) > lo && d(&s) < hi && m.starts.iter().all(|o| *o == s || d(o) > d(&s) + 4.0)
+                })
+                .collect();
+            if !near.is_empty() {
+                let at = near[rng.below(near.len() as i32) as usize];
+                shoal(m, rng, at, 4);
+            }
+        }
+    }
+    for _ in 0..open.len() / 260 {
+        let at = open[rng.below(open.len() as i32) as usize];
+        if m.starts.iter().all(|s| (s.0 - at.0).pow(2) + (s.1 - at.1).pow(2) > 26 * 26) {
+            shoal(m, rng, at, 4);
+        }
+    }
 }
 
 /// Make sure every start can walk to every other: cut a track where it cannot.
@@ -534,5 +819,6 @@ fn connect(m: &mut Map) {
         m.node_at[(nd.y * m.n + nd.x) as usize] = i as u32;
     }
     m.comp_ok = false;
-    m.refresh_comp();
+    // Fords may have changed what can be sailed.
+    m.sail.clear();
 }

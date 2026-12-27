@@ -21,6 +21,8 @@ pub struct Request {
     pub from: V2,
     pub goal: Goal,
     pub who: u8,
+    /// Sails rather than walks.
+    pub sea: bool,
 }
 
 #[derive(Default)]
@@ -44,7 +46,7 @@ fn octile(dx: i32, dy: i32) -> u32 {
 /// Waypoints from `from` to the goal, or as near as can be walked.
 pub fn solve(m: &Map, rq: &Request) -> Vec<V2> {
     let (sx, sy) = (rq.from.tx().clamp(0, m.n - 1), rq.from.ty().clamp(0, m.n - 1));
-    let here = m.comp_at(sx, sy);
+    let here = m.region(rq.sea, sx, sy);
     let mut end = None;
     let target = match rq.goal {
         Goal::Touch(r) => r.grow(1),
@@ -52,15 +54,15 @@ pub fn solve(m: &Map, rq: &Request) -> Vec<V2> {
             let (mut tx, mut ty) = (p.tx().clamp(0, m.n - 1), p.ty().clamp(0, m.n - 1));
             end = Some(p);
             // Aim for the closest reachable tile when the exact one is not.
-            if here != 0 && m.comp_at(tx, ty) != here || !m.passable(tx, ty, rq.who) {
+            if here != 0 && m.region(rq.sea, tx, ty) != here || !m.free(rq.sea, tx, ty, rq.who) {
                 let c = if here != 0 { Some(here) } else { None };
-                match m.nearest_free(tx, ty, c, 40) {
+                match m.nearest(rq.sea, tx, ty, c, if rq.sea { m.n } else { 40 }) {
                     Some(t) => (tx, ty) = t,
                     None => return Vec::new(),
                 }
                 end = Some(V2::tile(tx, ty));
             }
-            if los(m, rq.from, end.unwrap(), rq.who) {
+            if los(m, rq.sea, rq.from, end.unwrap(), rq.who) {
                 return vec![end.unwrap()];
             }
             Rect { x0: tx, y0: ty, x1: tx, y1: ty }
@@ -83,7 +85,9 @@ pub fn solve(m: &Map, rq: &Request) -> Vec<V2> {
         s.g[start] = 0;
         s.prev[start] = start as u32;
         s.heap.push(Reverse((hx(sx, sy), start as u32)));
-        let mut best = (hx(sx, sy), start);
+        // Someone caught in a new footprint touches it already, but still has to step out.
+        let caught = touch && !m.free(rq.sea, sx, sy, rq.who);
+        let mut best = (if caught { u32::MAX } else { hx(sx, sy) }, start);
         let mut expanded = 0;
         while let Some(Reverse((_, cur))) = s.heap.pop() {
             let cur = cur as usize;
@@ -93,14 +97,14 @@ pub fn solve(m: &Map, rq: &Request) -> Vec<V2> {
             s.closed[cur] = st;
             let (x, y) = (cur as i32 % m.n, cur as i32 / m.n);
             let h = hx(x, y);
-            if h < best.0 {
+            let free_here = m.free(rq.sea, x, y, rq.who);
+            if h < best.0 && (free_here || !caught) {
                 best = (h, cur);
             }
             expanded += 1;
-            if h == 0 || expanded > CAP {
+            if best.0 == 0 || expanded > CAP {
                 break;
             }
-            let free_here = m.passable(x, y, rq.who);
             for (dx, dy, c) in [(1, 0, 10), (-1, 0, 10), (0, 1, 10), (0, -1, 10), (1, 1, 14), (1, -1, 14), (-1, 1, 14), (-1, -1, 14)] {
                 let (nx, ny) = (x + dx, y + dy);
                 if !m.inside(nx, ny) {
@@ -108,10 +112,10 @@ pub fn solve(m: &Map, rq: &Request) -> Vec<V2> {
                 }
                 let ni = m.at(nx, ny);
                 // A unit caught inside a new building may walk out through it.
-                if !m.passable(nx, ny, rq.who) && (free_here || m.bld_at[ni] == crate::map::NONE) {
+                if !m.free(rq.sea, nx, ny, rq.who) && (free_here || m.bld_at[ni] == crate::map::NONE) {
                     continue;
                 }
-                if dx != 0 && dy != 0 && !(m.passable(x + dx, y, rq.who) && m.passable(x, y + dy, rq.who)) {
+                if dx != 0 && dy != 0 && !(m.free(rq.sea, x + dx, y, rq.who) && m.free(rq.sea, x, y + dy, rq.who)) {
                     continue;
                 }
                 let ng = s.g[cur] + c;
@@ -133,18 +137,18 @@ pub fn solve(m: &Map, rq: &Request) -> Vec<V2> {
         if best.0 == 0 && !touch && let (Some(e), Some(l)) = (end, tiles.last_mut()) {
             *l = e;
         }
-        pull(m, rq.from, &tiles, rq.who)
+        pull(rq.from, &tiles, |a, b| los(m, rq.sea, a, b, rq.who))
     })
 }
 
 /// Drop waypoints that can be skipped by walking straight.
-fn pull(m: &Map, from: V2, pts: &[V2], who: u8) -> Vec<V2> {
+fn pull(from: V2, pts: &[V2], clear: impl Fn(V2, V2) -> bool) -> Vec<V2> {
     let mut out = Vec::new();
     let mut at = from;
     let mut i = 0;
     while i < pts.len() {
         let mut j = i;
-        while j + 1 < pts.len() && j - i < 24 && los(m, at, pts[j + 1], who) {
+        while j + 1 < pts.len() && j - i < 24 && clear(at, pts[j + 1]) {
             j += 1;
         }
         out.push(pts[j]);
@@ -155,7 +159,7 @@ fn pull(m: &Map, from: V2, pts: &[V2], who: u8) -> Vec<V2> {
 }
 
 /// Clear walk for a body with some width.
-pub fn los(m: &Map, a: V2, b: V2, who: u8) -> bool {
+pub fn los(m: &Map, sea: bool, a: V2, b: V2, who: u8) -> bool {
     let d = b - a;
     let l = d.len();
     if l == 0 {
@@ -172,10 +176,119 @@ pub fn los(m: &Map, a: V2, b: V2, who: u8) -> bool {
             a.y + (d.y as i64 * s as i64 / steps as i64) as i32,
         );
         for q in [p + side, p - side] {
-            if !m.passable(q.tx(), q.ty(), who) {
+            if !m.free(sea, q.tx(), q.ty(), who) {
                 return false;
             }
         }
     }
     true
+}
+
+/// What an explorer needs to know to pick its next leg.
+pub struct Survey<'a> {
+    pub sight: &'a [u8],
+    pub who: u8,
+    pub sea: bool,
+    pub from: V2,
+    pub home: V2,
+    /// Tiles seen in each direction on arrival.
+    pub eye: i32,
+    /// Places to stay out of: centre and radius.
+    pub danger: &'a [(V2, i32)],
+    /// Where other explorers are already headed.
+    pub taken: &'a [V2],
+}
+
+/// How much unexplored ground would be seen from this tile, in samples.
+pub fn unseen(m: &Map, sight: &[u8], eye: i32, x: i32, y: i32) -> i32 {
+    let s = eye * 6 / 10;
+    let mut n = 0;
+    for dy in [-s, -s / 2, 0, s / 2, s] {
+        for dx in [-s, -s / 2, 0, s / 2, s] {
+            n += (m.inside(x + dx, y + dy) && sight[m.at(x + dx, y + dy)] == 0) as i32;
+        }
+    }
+    n
+}
+
+/// Route to the most worthwhile unexplored edge that can be reached across known, safe
+/// ground. `Err(true)` when only danger bars the way, `Err(false)` when all is seen.
+pub fn explore(m: &Map, q: &Survey) -> Result<Vec<V2>, bool> {
+    let nn = (m.n * m.n) as usize;
+    let (sx, sy) = (q.from.tx().clamp(0, m.n - 1), q.from.ty().clamp(0, m.n - 1));
+    // How deep inside the worst danger a place lies; 0 is safe.
+    let depth = |p: V2| q.danger.iter().map(|(c, r)| (r - p.dist(*c)).max(0)).max().unwrap_or(0);
+    let mut prev = vec![u32::MAX; nn];
+    let mut far = vec![0i32; nn];
+    let start = m.at(sx, sy);
+    prev[start] = start as u32;
+    let mut line = std::collections::VecDeque::from([start]);
+    let mut best: Option<(i32, usize)> = None;
+    let mut barred = false;
+    while let Some(c) = line.pop_front() {
+        let (x, y) = (c as i32 % m.n, c as i32 / m.n);
+        let at = V2::tile(x, y);
+        // A coarse lattice of candidates is plenty at these sight ranges.
+        if x % 3 == 1 && y % 3 == 1 {
+            let gain = unseen(m, q.sight, q.eye, x, y);
+            if gain > 0 {
+                let shared = q.taken.iter().filter(|t| t.dist2(at) < (16 * ONE as i64).pow(2)).count() as i32;
+                let cost = far[c] * 2 + at.dist(q.home) / ONE - gain * 2 + shared * 60;
+                if best.is_none_or(|b| cost < b.0) {
+                    best = Some((cost, c));
+                }
+            }
+        }
+        // Nothing further on can beat a saving of every sample at once.
+        if best.is_some_and(|b| far[c] * 2 - 50 > b.0) {
+            break;
+        }
+        let fear = depth(at);
+        for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)] {
+            let (nx, ny) = (x + dx, y + dy);
+            if !m.free(q.sea, nx, ny, q.who) {
+                continue;
+            }
+            let i = m.at(nx, ny);
+            // Only ground already seen can be planned across.
+            if prev[i] != u32::MAX || q.sight[i] == 0 {
+                continue;
+            }
+            if dx != 0 && dy != 0 && !(m.free(q.sea, x + dx, y, q.who) && m.free(q.sea, x, y + dy, q.who)) {
+                continue;
+            }
+            // Leaving danger is allowed; walking into it, or deeper into it, is not.
+            if depth(V2::tile(nx, ny)) > (fear - 1).max(0) {
+                barred = true;
+                continue;
+            }
+            prev[i] = c as u32;
+            far[i] = far[c] + 1;
+            line.push_back(i);
+        }
+    }
+    if best.is_none() {
+        // Narrow ways can slip between the candidates: look at every tile before giving up.
+        for c in (0..nn).filter(|c| prev[*c] != u32::MAX) {
+            let (x, y) = (c as i32 % m.n, c as i32 / m.n);
+            if unseen(m, q.sight, q.eye, x, y) > 0 && best.is_none_or(|b| far[c] < b.0) {
+                best = Some((far[c], c));
+            }
+        }
+    }
+    let Some((_, mut c)) = best else { return Err(barred) };
+    let mut tiles = vec![V2::tile(c as i32 % m.n, c as i32 / m.n)];
+    while c != start {
+        c = prev[c] as usize;
+        tiles.push(V2::tile(c as i32 % m.n, c as i32 / m.n));
+    }
+    tiles.reverse();
+    let clear = |a: V2, b: V2| {
+        los(m, q.sea, a, b, q.who) && {
+            let steps = a.dist(b) / ONE + 1;
+            let worst = depth(a);
+            (1..=steps).all(|s| depth(a + V2::new((b.x - a.x) / steps * s, (b.y - a.y) / steps * s)) <= worst)
+        }
+    };
+    Ok(pull(q.from, &tiles[1.min(tiles.len() - 1)..], clear))
 }
