@@ -59,6 +59,8 @@ pub enum Cmd {
     AllClear { building: Option<Id> },
     /// A computer king takes over from a player who left.
     Regent,
+    /// Close the roads to a rival's merchants, together with one's brother.
+    Embargo { on: u8 },
 }
 
 /// Tiles of a straight wall between two points, connected orthogonally.
@@ -319,6 +321,7 @@ impl World {
             Cmd::Treaty { with } => self.swear(p, with),
             Cmd::Decline { from } => self.decline(p, from),
             Cmd::Renounce { with } => self.renounce(p, with),
+            Cmd::Embargo { on } => self.shut(p, on),
         }
     }
 

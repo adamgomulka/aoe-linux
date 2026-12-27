@@ -301,6 +301,11 @@ brings by the Tin Road is counted as copper.
   the king of Amurru, which also closed Amurru to the merchants of Assyria [C1, ch. 3]. That one
   was between a lord and his vassal. Attested. For equals, the best known is the Silver Treaty
   that Hattusili III and Ramses II swore in 1259 BC, fifteen years after Qadesh [C1, ch. 3].
+- **Closing the roads** follows the same treaty. No merchant of Amurru was to go to Assyria, and
+  none of Assyria's was to be let in. A damaged line says that no ship of Ahhiyawa may go to the
+  Assyrian king; the words "you shall not allow" are restored there, and many scholars take it for
+  an embargo [C1, ch. 3]. Attested. That a ban lasts four minutes, costs 30% of the trade and
+  takes away what the brothers' own treaty adds is invented.
 - **Merchants of brothers earn more**: kings were held to answer for merchants on their land. When
   Burna-Buriash's were attacked and killed, he complained to Akhenaten [C1, ch. 2]. That a treaty
   made trade pay better, and by how much, is an inference.
@@ -363,7 +368,8 @@ What the sources say:
   Others reject such a run of them for want of firm evidence at the sites [KM].
 - **Climate** grew drier between the 13th and 10th centuries, but Knapp and Manning see it as
   a catalyst, not the one cause, and the dating as too loose to order the events [KM].
-- **Embargo.** A Hittite treaty shut Mycenaean ships out of the way to Assyria [C1, ch. 3].
+- **Embargo.** A Hittite treaty shut Mycenaean ships out of the way to Assyria [C1, ch. 3]. In the
+  game two sworn kings can do the same to a rival's merchants (see "Kings and envoys").
 - **Iron** spread after the collapse. It was a response, not a cause [C2, ch. 3]. About 1100 BC
   the king of Assyria mentions killing wild bulls with an iron spear [OL, p. 178].
 

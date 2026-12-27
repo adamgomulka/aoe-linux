@@ -157,6 +157,13 @@ impl Ai {
             if w.players[b as usize].stock[0] < 100 && pl.stock[0] > 600 {
                 out.push(Cmd::Gift { to: b, res: Res::Food, n: 200 });
             }
+            // Close the roads to a rival, while there is little trade of their own to lose by it.
+            let ours = |o: u8| o == me || o == b;
+            let trade = w.units.iter().chain(w.abroad.iter().map(|a| &a.1)).filter(|u| ours(u.owner) && matches!(u.order, Order::Venture { .. })).count();
+            let rival = |o: &u8| w.can_shut(me, *o).is_ok() && (w.regard(me, *o) <= -10 || w.score(*o) > w.score(me) * 6 / 5);
+            if self.level != Difficulty::Gentle && trade <= 3 && let Some(on) = (0..w.peoples()).filter(rival).max_by_key(|o| (w.score(*o), *o)) {
+                out.push(Cmd::Embargo { on });
+            }
             return;
         }
         // Two computers do not gang up on the last one standing outside.

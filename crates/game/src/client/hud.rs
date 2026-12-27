@@ -275,7 +275,7 @@ impl Game {
                 cx.over |= row.has(cx.m);
             }
             if hot {
-                cx.tip = Some(Tip { title: name, body: "Click to send envoys: gifts, or the offer of a treaty.".into(), cost: None, why: None });
+                cx.tip = Some(Tip { title: name, body: "Click to send envoys: gifts, a treaty, or a ban on their merchants.".into(), cost: None, why: None });
                 if cx.click {
                     cx.click = false;
                     cx.au.play(crate::audio::Sfx::Click);

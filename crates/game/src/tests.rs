@@ -1630,12 +1630,15 @@ fn kings_write_to_each_other() {
     b.run(16);
     b.shot("letter-sworn");
     assert!(b.has("Call off the treaty"));
-    // Who has a brother gets no second.
+    // Who has a brother gets no second, but the two can close the roads to a third.
     b.press(&hatti);
     b.run(1);
-    b.press("Offer a treaty");
-    b.run(4);
-    assert!(b.game().w.court.offers.is_empty());
+    assert!(!b.has("Offer a treaty"));
+    b.shot("roads-open");
+    b.press("Close the roads to them");
+    b.run(14);
+    assert!(b.game().w.shut_out(2).is_some() && !b.has("Close the roads to them"));
+    b.shot("roads-closed");
     b.press(&mycenae);
     b.run(1);
     b.press("Call off the treaty");

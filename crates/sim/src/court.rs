@@ -14,6 +14,9 @@ use serde::{Deserialize, Serialize};
 pub const OFFER: u32 = 60 * TPS;
 /// How long peace lasts once a treaty has been called off.
 pub const NOTICE: u32 = 45 * TPS;
+/// How long two brothers keep a rival's merchants out, and what is left of their trade in percent.
+pub const EMBARGO: u32 = 240 * TPS;
+pub const SHUT_OUT: i32 = 70;
 /// The usual gift.
 pub const GIFT: i32 = 100;
 
@@ -51,6 +54,9 @@ pub enum Letter {
     Renounce,
     /// The treaty is over, and so is the peace.
     Parted,
+    /// The roads are closed to your merchants, and are open again.
+    Shut,
+    Opened,
 }
 
 impl World {
@@ -100,6 +106,24 @@ impl World {
             Err(No::Alone)
         } else {
             Ok(())
+        }
+    }
+
+    /// The ban that keeps this people's merchants out, if there is one.
+    pub fn shut_out(&self, p: u8) -> Option<Errand> {
+        self.embargo.iter().find(|e| e.to == p).copied()
+    }
+    /// The ban this people upholds, its own or its brother's.
+    pub fn shutting(&self, p: u8) -> Option<Errand> {
+        self.embargo.iter().find(|e| e.from == p || self.friends(e.from, p)).copied()
+    }
+    /// May this king close the roads to that one? It takes two who trust each other.
+    pub fn can_shut(&self, p: u8, on: u8) -> Result<(), No> {
+        self.can_write(p, on)?;
+        match self.brother(p) {
+            _ if self.friends(p, on) => Err(No::Envoys),
+            Some(b) if self.parting(p, b).is_none() => if self.shutting(p).is_some() || self.shut_out(on).is_some() { Err(No::Shut) } else { Ok(()) },
+            _ => Err(No::Brother),
         }
     }
 
@@ -154,6 +178,19 @@ impl World {
         self.post(p, to, Letter::Renounce);
     }
 
+    /// "No merchant of yours is to go to him." Both brothers give up what their treaty adds meanwhile.
+    pub(crate) fn shut(&mut self, p: u8, on: u8) {
+        if self.can_shut(p, on).is_err() {
+            return;
+        }
+        self.embargo.push(Errand { from: p, to: on, until: self.tick + EMBARGO });
+        self.feel(on, p, -25);
+        if let Some(b) = self.brother(p) {
+            self.feel(on, b, -10);
+        }
+        self.post(p, on, Letter::Shut);
+    }
+
     pub(crate) fn step_court(&mut self) {
         if self.story.is_some() {
             return;
@@ -180,6 +217,13 @@ impl World {
                     self.part(p, o);
                 }
                 self.court.ending.retain(|e| e.from != p && e.to != p);
+            }
+        }
+        for e in self.embargo.clone() {
+            // A brother who has gone takes his half of the wall with him.
+            if now >= e.until || !self.alive(e.to) || !self.alive(e.from) || self.brother(e.from).is_none() {
+                self.embargo.retain(|x| *x != e);
+                self.post(e.from, e.to, Letter::Opened);
             }
         }
         if now.is_multiple_of(15 * TPS) {

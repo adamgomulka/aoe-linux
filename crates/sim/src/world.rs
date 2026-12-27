@@ -280,6 +280,8 @@ pub struct World {
     /// People who reached their ship this tick.
     #[serde(skip)]
     pub(crate) boarding: Vec<(Id, Id)>,
+    /// Who keeps whose merchants out, and until when.
+    pub embargo: Vec<crate::court::Errand>,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, Debug)]
@@ -306,6 +308,10 @@ pub enum No {
     Taken,
     /// Nobody would be left to stand against.
     Alone,
+    /// It takes a brother.
+    Brother,
+    /// The roads are closed to somebody already.
+    Shut,
 }
 
 impl World {
@@ -344,7 +350,7 @@ impl World {
             fall: None, how: None, pacts: [0; 8], story: None, roads: Vec::new(), abroad: Vec::new(), court: Court::default(), within: Vec::new(), entering: Vec::new(), leaving: Vec::new(),
             ais: cfg.seats.iter().enumerate().map(|(i, s)| s.ai.map(|d| Ai::new(i as u8, d))).collect(),
             rng: Rng(cfg.seed ^ 0x5EED), tick: 0, map, units: Pool::default(), bldgs: Pool::default(), shots: Vec::new(),
-            ghosts: Vec::new(), winner: None, monument: None, events: Vec::new(), grid: Grid::default(), drops: Vec::new(), boarding: Vec::new(), cfg,
+            ghosts: Vec::new(), winner: None, monument: None, events: Vec::new(), grid: Grid::default(), drops: Vec::new(), boarding: Vec::new(), embargo: Vec::new(), cfg,
         }
     }
 
@@ -1279,6 +1285,9 @@ impl World {
         }
         let known = |o: u8| (o as usize) <= seats || o == GAIA;
         let here = |p: V2| m.inside(p.tx(), p.ty());
+        if self.embargo.iter().any(|e| e.from as usize >= seats || e.to as usize >= seats) {
+            return Err("nobody closed those roads");
+        }
         if !self.units.whole(|u| u.id) || !self.bldgs.whole(|b| b.id) {
             return Err("some are listed twice");
         }

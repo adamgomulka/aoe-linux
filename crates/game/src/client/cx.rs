@@ -215,6 +215,8 @@ pub fn no_text(n: No) -> String {
         No::Quarter => "Envoys travel with merchants. Build a Merchants' Quarter".into(),
         No::Sworn => "You already have a treaty, and nobody keeps two".into(),
         No::Taken => "They are sworn to another".into(),
+        No::Brother => "That takes two: swear a treaty with somebody first".into(),
+        No::Shut => "One ban at a time: wait until the last is lifted".into(),
         No::Alone => "Nobody else is left to stand against".into(),
     }
 }

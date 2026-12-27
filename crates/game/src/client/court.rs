@@ -20,6 +20,8 @@ fn wording(l: Letter) -> String {
         Letter::Sworn => "The tablet is sealed. From this day your enemy is my enemy, and my gates stand open to you.".into(),
         Letter::Renounce => "I take back my oath. Call your people home before our armies meet.".into(),
         Letter::Parted => "There is no oath between us now.".into(),
+        Letter::Shut => "No merchant of mine shall go to you, and no ship of yours shall pass along my shore. My brother has given his word on it as well.".into(),
+        Letter::Opened => "Let the merchants go to and fro between us again.".into(),
     }
 }
 fn temper(r: i32) -> (&'static str, Rgba) {
@@ -40,6 +42,8 @@ impl Game {
             match what {
                 Letter::Sworn => self.note(format!("{} and {} have sworn a treaty", self.pname(from), self.pname(to)), OCHRE),
                 Letter::Renounce => self.note(format!("{} breaks with {}", self.pname(from), self.pname(to)), OCHRE),
+                Letter::Shut if self.w.friends(me, from) => self.note(format!("Your brother closes the roads to the {}, and you with him", self.pname(to)), OCHRE),
+                Letter::Shut => self.note(format!("{} closes the roads to {}", self.pname(from), self.pname(to)), OCHRE),
                 _ => {}
             }
             return;
@@ -51,21 +55,26 @@ impl Game {
             Letter::Sworn => self.note(format!("You have a treaty with the {who}"), GOOD),
             Letter::Renounce => self.note(format!("The treaty with the {who} ends in {}", clock(court::NOTICE)), BAD),
             Letter::Parted => self.note(format!("The peace with the {who} is over"), BAD),
+            Letter::Shut if to == me => self.note(format!("The {who} close the roads: your merchants bring {}% less", 100 - court::SHUT_OUT), BAD),
+            Letter::Shut => self.note(format!("The roads are closed to the {who} for {}", clock(court::EMBARGO)), GOOD),
+            Letter::Opened if to == me => self.note("The roads are open to your merchants again", GOOD),
+            Letter::Opened => self.note(format!("The roads are open to the {who} again"), OCHRE),
             _ => {}
         }
         au.play(match what {
             Letter::Gift(..) => Sfx::Trade,
             Letter::Offer => Sfx::Ready,
-            Letter::Sworn => Sfx::Learned,
+            Letter::Sworn | Letter::Opened => Sfx::Learned,
             Letter::Decline => Sfx::Deny,
             Letter::Renounce | Letter::Parted => Sfx::Alarm,
+            Letter::Shut => if to == me { Sfx::Alarm } else { Sfx::Learned },
         });
         // Gifts are too many to read a letter with each; the first from a king says enough.
         let read = match what {
             Letter::Gift(..) => from != me && self.greeted & 1 << from == 0,
             Letter::Sworn => true,
-            Letter::Decline | Letter::Renounce => from != me,
-            Letter::Offer | Letter::Parted => false,
+            Letter::Decline | Letter::Renounce | Letter::Shut => from != me,
+            Letter::Offer | Letter::Parted | Letter::Opened => false,
         };
         if read {
             self.greeted |= 1 << other;
@@ -186,13 +195,29 @@ impl Game {
             }
         }
         let y = q.y + 200.0;
-        let why = if friend { None } else { self.w.can_swear(me, p).err().or(ready.err()) };
+        // Who has a brother already needs no second, but can ask more of the first.
+        let sworn = !friend && self.w.brother(me).is_some();
+        let ban = self.w.shutting(me).filter(|e| e.to == p);
+        let why = match () {
+            _ if friend || ban.is_some() => None,
+            _ if sworn => self.w.can_shut(me, p).err(),
+            _ => self.w.can_swear(me, p).err().or(ready.err()),
+        };
         let wide = R::new(q.x + 14.0, y, q.w - 28.0, 46.0);
         if friend && self.w.parting(me, p).is_none() {
             if cx.button(wide, "Call off the treaty", false) {
                 self.cmds.push(Cmd::Renounce { with: p });
             }
         } else if friend {
+        } else if let Some(e) = ban {
+            cx.center(Font::Bold, 19.0, q.x + q.w / 2.0, y + 11.0, OCHRE, &format!("Roads closed to them for {}", clock(e.until.saturating_sub(self.w.tick))));
+        } else if sworn {
+            if cx.button(wide, "Close the roads to them", why.is_none()) {
+                match why {
+                    None => self.cmds.push(Cmd::Embargo { on: p }),
+                    Some(_) => cx.au.play(Sfx::Deny),
+                }
+            }
         } else if self.w.offered(me, p) {
             cx.center(Font::Bold, 19.0, q.x + q.w / 2.0, y + 11.0, OCHRE, "Your envoy waits for an answer");
         } else if cx.button(wide, "Offer a treaty", why.is_none()) {
@@ -204,6 +229,8 @@ impl Game {
         let line = match why {
             Some(w) => no_text(w),
             None if friend => "Brothers share what they see, open their gates and win together. Merchants of both earn more.".into(),
+            None if ban.is_some() => format!("Their merchants bring {}% less. Yours and your brother's lose the 15% a treaty adds.", 100 - court::SHUT_OUT),
+            None if sworn => format!("Their merchants bring {}% less for {}, but the treaty adds nothing to yours meanwhile.", 100 - court::SHUT_OUT, clock(court::EMBARGO)),
             None => "Brothers do not fight, share what they see and win together. Each king may have one.".into(),
         };
         cx.para(16.0, q.x + 14.0, y + 54.0, q.w - 28.0, if why.is_some() { BAD } else { DIM }, &line);

@@ -1297,7 +1297,10 @@ impl Game {
                         for (i, road) in self.w.roads.iter().enumerate().filter(|(_, r)| r.end(u.kind.sea()).is_some()) {
                             let who = self.merchants(Some(i as u8));
                             let worth = match market {
-                                Some(at) => format!("About {} {} a journey.", self.w.fetch(self.me, u.kind, road, at), road.gives.name().to_lowercase()),
+                                Some(at) => {
+                                    let ban = self.w.shut_out(self.me).map_or(String::new(), |e| format!(" The {} keep some of it back for another {}.", self.pname(e.from), clock(e.until.saturating_sub(self.w.tick))));
+                                    format!("About {} {} a journey.{ban}", self.w.fetch(self.me, u.kind, road, at), road.gives.name().to_lowercase())
+                                }
                                 None => format!("There is no {} to bring them to.", if u.kind.sea() { "Harbour" } else { "Merchants' Quarter" }),
                             };
                             let mut c = cell(i, res_icon(road.gives), &self.road_name(i as u8), &format!("{} {worth}", road.desc()), Act::Venture(i as u8));

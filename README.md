@@ -174,6 +174,10 @@ Brothers do not fight, share what they see, open their gates to each other and w
 their merchants earn more. Each king may have only one. A treaty can be called off, which ends the
 peace 45 seconds later and is held against you everywhere.
 
+While you have a brother, you can also close the roads to one rival at a time. For four minutes
+their merchants bring home 30% less, but the treaty adds nothing to your trade or your brother's
+until the ban is over. Computer kings can do the same to you.
+
 The New Game menu can also put one or two rivals on your side from the start, or do away with
 treaties.
 
@@ -227,7 +231,7 @@ whose work it follows. Select anything during a match and press F2 to read about
 | Ctrl + 1 to 9, then 1 to 9 | Make a group; recall it |
 | `.`, H, Space | Next idle settler or fishing boat; your Palace; the latest alarm |
 | Delete | Destroy what is selected |
-| Click a rival's score | Send gifts or offer a treaty |
+| Click a rival's score | Send gifts, offer a treaty or close the roads |
 | Enter; Alt + click | Write to the other players; show allies a place, on the land or the map |
 | P, + and - | Pause; change game speed |
 | F5, F9 | Quick save, quick load |
